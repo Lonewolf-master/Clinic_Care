@@ -1,0 +1,523 @@
+openapi: 3.0.3
+info:
+  title: ClinicCare Pharmacy & Inventory Service (pharmacy-svc, Module M5)
+  version: 0.1.0
+  description: |
+    Drug formulary, real-time inventory with an append-only stock history, and low-stock alerts (CC-SRS-v1.0 §4.5).
+    Prescriptions and dispensing arrive in the next batch.
+
+    **Status.** Paths follow `docs/03-interfaces/api.md` under the repository's `/api/v1` prefix and are `[PROPOSED]` until the
+    Product Owner approves this contract. Endpoints marked *derived* are not listed in api.md but are needed by FR-PHA-03/06.
+
+    **Envelope.** Success `{ status: "success", data, meta: { requestId, timestamp } }`; error
+    `{ status: "error", error: { code, message, fields?, details?, requestId, timestamp } }`. `fields` only on 422 ERR_VALIDATION;
+    `details` is PHI-free context (rule id, drugId, stock). Messages follow `Accept-Language` (`fr` → French).
+
+    **Auth.** Every `/api/v1` operation needs an identity-svc access token: log in at identity-svc `POST /api/v1/auth/login`,
+    copy `data.accessToken`, click **Authorize**. Roles: `PHARMACY` and `ADMIN` (formulary changes: `ADMIN` only). Other roles get 403.
+  contact:
+    name: ClinicCare M5 team
+servers:
+  - url: http://localhost:3005
+    description: pharmacy-svc directly
+  - url: http://localhost:8000
+    description: Through the API Gateway
+tags:
+  - name: Formulary
+    description: Drug catalogue (FR-PHA-06)
+  - name: Inventory
+    description: Stock levels, receipts, adjustments and history (FR-PHA-03, FR-PHA-04, INT-PHA-03)
+  - name: Health
+    description: Liveness and readiness probes. Unauthenticated.
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/drugs:
+    get:
+      tags: [Formulary]
+      operationId: listDrugs
+      summary: List the formulary (derived)
+      x-requirements: [FR-PHA-06, SRS-INT-31]
+      x-decision-status: proposed
+      description: |
+        Read-only. **PHARMACY, ADMIN.** Active and inactive drugs (filter with `isActive`), sorted by name. Also the source for
+        caching the catalogue on tablets (SRS-INT-31). Derived endpoint: api.md lists only POST/PATCH.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { in: query, name: search, description: Part of the generic or brand name, case-insensitive, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: category, description: Exact category, case-insensitive, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: isActive, schema: { type: boolean } }
+      responses:
+        '200':
+          description: One page of drugs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/Drug' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Formulary]
+      operationId: createDrug
+      summary: Add a drug to the formulary
+      x-requirements: [FR-PHA-06]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** Creates the drug (active) and its inventory row at stock 0. An active drug name must be
+        unique, case-insensitive (`409 ERR_DUPLICATE`). `minimumStockLevel` defaults to 0, which means no low-stock alert.
+        Unknown fields are refused. Audit `DRUG_CREATED` (sent to identity-svc). Not idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DrugCreate' }
+            example: { drugName: Amoxicillin 500mg, brandName: Amoxil, unit: capsule, category: Antibiotic, dosageForms: 'capsule, suspension', isControlledSubstance: false, minimumStockLevel: 50 }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Drug' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/drugs/categories:
+    get:
+      tags: [Formulary]
+      operationId: listDrugCategories
+      summary: Categories in use (derived, OD-PHA-005)
+      x-requirements: [FR-PHA-06]
+      x-decision-status: proposed
+      description: |
+        Read-only. **PHARMACY, ADMIN.** Categories stay free text (OD-PHA-005 Option A); this lists those used by active
+        drugs, one entry per case-insensitive name (the most used spelling), so screens can offer autocomplete and keep
+        spellings consistent.
+      responses:
+        '200':
+          description: Categories, alphabetical.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                category: { type: string }
+                                drugCount: { type: integer }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/drugs/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Formulary]
+      operationId: getDrug
+      summary: Get one drug (derived)
+      x-requirements: [FR-PHA-06]
+      x-decision-status: proposed
+      description: Read-only. **PHARMACY, ADMIN.** `404` for an unknown or malformed id.
+      responses:
+        '200':
+          description: The drug.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Drug' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Formulary]
+      operationId: updateDrug
+      summary: Update a drug, its low-stock threshold, or deactivate / reactivate it
+      x-requirements: [FR-PHA-06, FR-PHA-04, SM-PHA-03]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** Send any formulary field (at least one). `isActive: false` deactivates (not dispensable,
+        no stock movements; never deleted); `true` reactivates, which fails with `409` if another active drug now has the name.
+        A new `minimumStockLevel` is checked at once and may raise `pharmacy.stock.low.v1`. Audit `DRUG_UPDATED`,
+        `DRUG_DEACTIVATED`, `DRUG_REACTIVATED`. Idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DrugUpdate' }
+            example: { minimumStockLevel: 100 }
+      responses:
+        '200':
+          description: Updated drug.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Drug' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/inventory:
+    get:
+      tags: [Inventory]
+      operationId: listInventory
+      summary: Current stock per drug (INT-PHA-03)
+      x-requirements: [INT-PHA-03, FR-PHA-03, FR-PHA-04]
+      x-decision-status: proposed
+      description: |
+        Read-only. **PHARMACY, ADMIN.** Current stock is the running total of every stock movement. `isLowStock` is true when
+        `minimumStockLevel > 0` and `currentStock ≤ minimumStockLevel` (FR-PHA-04). Only active drugs unless `isActive=false`.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { in: query, name: lowStock, description: 'true: only low-stock drugs; false: only the others', schema: { type: boolean } }
+        - { in: query, name: category, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: search, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: isActive, schema: { type: boolean, default: true } }
+      responses:
+        '200':
+          description: One page of inventory.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/InventoryItem' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/inventory/receive:
+    post:
+      tags: [Inventory]
+      operationId: receiveStock
+      summary: Record a stock delivery
+      x-requirements: [FR-PHA-03]
+      x-decision-status: proposed
+      description: |
+        **PHARMACY, ADMIN. Changes state.** Adds `quantity` (1–1 000 000) to the drug's stock and appends a `RECEIVED` movement.
+        The drug must exist (`404`) and be active (`422 ERR_BUSINESS_RULE`). Publishes `pharmacy.stock.received.v1`; audit
+        `STOCK_RECEIVED`. Concurrent movements on one drug are serialised. Not idempotent: each call is a new delivery.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [drugId, quantity, reason]
+              additionalProperties: false
+              properties:
+                drugId: { type: string, format: uuid }
+                quantity: { type: integer, minimum: 1, maximum: 1000000 }
+                reason: { type: string, maxLength: 500 }
+                batchNumber: { type: string, maxLength: 100, nullable: true }
+            example: { drugId: 7d3f8c2a-1b4e-4c6d-9e0f-a1b2c3d4e5f6, quantity: 200, reason: Monthly delivery from supplier, batchNumber: BATCH-2027-001 }
+      responses:
+        '201':
+          description: Movement recorded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Movement' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/inventory/adjust:
+    post:
+      tags: [Inventory]
+      operationId: adjustStock
+      summary: Record a correction or write-off (derived)
+      x-requirements: [FR-PHA-03, SRS-BRL-12, SRS-BRL-13]
+      x-decision-status: proposed
+      description: |
+        **PHARMACY, ADMIN. Changes state.** `quantity` is the signed change to stock, exactly as shown in the history:
+        `ADJUSTED` may be positive or negative (count correction); `EXPIRED` and `DAMAGED` remove stock, so must be negative.
+        Stock can never go below 0 (`422 ERR_BUSINESS_RULE`, rule SRS-BRL-12). Movements are never edited: to correct one,
+        record another `ADJUSTED` movement (SRS-BRL-13). Audit `STOCK_ADJUSTED` / `STOCK_EXPIRED` / `STOCK_DAMAGED`.
+        Derived endpoint: FR-PHA-03 requires these movement types but api.md defines no route for them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [drugId, movementType, quantity, reason]
+              additionalProperties: false
+              properties:
+                drugId: { type: string, format: uuid }
+                movementType: { type: string, enum: [ADJUSTED, EXPIRED, DAMAGED] }
+                quantity: { type: integer, minimum: -1000000, maximum: 1000000, description: 'Signed; not 0; negative for EXPIRED and DAMAGED' }
+                reason: { type: string, maxLength: 500 }
+                batchNumber: { type: string, maxLength: 100, nullable: true }
+            example: { drugId: 7d3f8c2a-1b4e-4c6d-9e0f-a1b2c3d4e5f6, movementType: EXPIRED, quantity: -12, reason: Batch expired 2027-01-31, batchNumber: BATCH-2026-044 }
+      responses:
+        '201':
+          description: Movement recorded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Movement' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/inventory/{drugId}/movements:
+    parameters:
+      - { in: path, name: drugId, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Inventory]
+      operationId: listStockMovements
+      summary: Stock history of one drug
+      x-requirements: [FR-PHA-03, SRS-BRL-13]
+      x-decision-status: proposed
+      description: Read-only. **PHARMACY, ADMIN.** Append-only movements, newest first, with the stock after each one.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { in: query, name: from, description: 'ISO 8601, inclusive', schema: { type: string, format: date-time } }
+        - { in: query, name: to, description: 'ISO 8601, inclusive', schema: { type: string, format: date-time } }
+        - { in: query, name: type, schema: { $ref: '#/components/schemas/MovementType' } }
+      responses:
+        '200':
+          description: The drug's history.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          drugId: { type: string, format: uuid }
+                          drugName: { type: string }
+                          currentStock: { type: integer }
+                          items: { type: array, items: { $ref: '#/components/schemas/Movement' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: healthLive
+      summary: Liveness — the process is running
+      description: Always 200 while the process serves HTTP. Never touches the database. Unauthenticated.
+      security: []
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Success' }
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: healthReady
+      summary: Readiness — database reachable and migrations applied
+      description: 200 when PostgreSQL answers and every migration is applied; otherwise 503 with the failing check. Unauthenticated.
+      security: []
+      responses:
+        '200': { description: Ready., content: { application/json: { schema: { $ref: '#/components/schemas/Success' } } } }
+        '503': { description: Not ready; error.details holds the checks., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /health:
+    get:
+      tags: [Health]
+      operationId: health
+      summary: Readiness (alias)
+      description: Same as `/health/ready`.
+      security: []
+      responses:
+        '200': { description: Ready., content: { application/json: { schema: { $ref: '#/components/schemas/Success' } } } }
+        '503': { description: Not ready., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token from identity-svc POST /api/v1/auth/login (RS256, verified with its JWKS).
+  parameters:
+    Page: { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+  schemas:
+    Success:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: {}
+        meta:
+          type: object
+          properties:
+            requestId: { type: string }
+            timestamp: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [status, error]
+      properties:
+        status: { type: string, enum: [error] }
+        error:
+          type: object
+          required: [code, message, requestId, timestamp]
+          properties:
+            code:
+              type: string
+              enum: [ERR_VALIDATION, ERR_AUTH_REQUIRED, ERR_TOKEN_INVALID, ERR_FORBIDDEN, ERR_NOT_FOUND, ERR_DUPLICATE,
+                ERR_BUSINESS_RULE, ERR_INTERNAL, ERR_SERVICE_UNAVAILABLE]
+            message: { type: string, description: 'In the caller''s language. Never contains PHI (SRS-SEC-12).' }
+            fields:
+              type: array
+              items: { type: object, properties: { field: { type: string }, message: { type: string } } }
+            details: { type: object, description: 'PHI-free context, e.g. { rule, drugId, currentStock }' }
+            requestId: { type: string }
+            timestamp: { type: string, format: date-time }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+    DrugCreate:
+      type: object
+      required: [drugName, unit, category, dosageForms, isControlledSubstance]
+      additionalProperties: false
+      properties:
+        drugName: { type: string, maxLength: 200, description: Generic name }
+        brandName: { type: string, maxLength: 200, nullable: true }
+        unit: { type: string, maxLength: 50, example: tablet }
+        category: { type: string, maxLength: 100, description: 'Free text for now (OD-PHA-005)' }
+        dosageForms: { type: string, maxLength: 200, example: 'tablet, capsule' }
+        isControlledSubstance: { type: boolean, description: 'Stored only; workflow pending OD-PHA-003' }
+        minimumStockLevel: { type: integer, minimum: 0, default: 0, description: '0 = no low-stock alert' }
+    DrugUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        drugName: { type: string, maxLength: 200 }
+        brandName: { type: string, maxLength: 200, nullable: true }
+        unit: { type: string, maxLength: 50 }
+        category: { type: string, maxLength: 100 }
+        dosageForms: { type: string, maxLength: 200 }
+        isControlledSubstance: { type: boolean }
+        minimumStockLevel: { type: integer, minimum: 0 }
+        isActive: { type: boolean }
+    Drug:
+      type: object
+      properties:
+        drugId: { type: string, format: uuid }
+        drugName: { type: string }
+        brandName: { type: string, nullable: true }
+        unit: { type: string }
+        category: { type: string }
+        dosageForms: { type: string }
+        isControlledSubstance: { type: boolean }
+        minimumStockLevel: { type: integer }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InventoryItem:
+      type: object
+      properties:
+        drugId: { type: string, format: uuid }
+        drugName: { type: string }
+        brandName: { type: string, nullable: true }
+        unit: { type: string }
+        category: { type: string }
+        currentStock: { type: integer, minimum: 0 }
+        minimumStockLevel: { type: integer }
+        isLowStock: { type: boolean }
+        isActive: { type: boolean }
+        isControlledSubstance: { type: boolean }
+    MovementType:
+      type: string
+      enum: [RECEIVED, DISPENSED, ADJUSTED, EXPIRED, DAMAGED]
+    Movement:
+      type: object
+      properties:
+        movementId: { type: string, format: uuid }
+        drugId: { type: string, format: uuid }
+        movementType: { $ref: '#/components/schemas/MovementType' }
+        quantity: { type: integer, description: Signed change to stock }
+        stockAfter: { type: integer }
+        reason: { type: string }
+        batchNumber: { type: string, nullable: true }
+        userId: { type: string, format: uuid }
+        movedAt: { type: string, format: date-time }
+        referenceId: { type: string, format: uuid, nullable: true, description: dispenseId for DISPENSED }
+  responses:
+    ValidationError:
+      description: Missing or invalid fields (`fields` lists each).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    BusinessOrValidation:
+      description: '`ERR_VALIDATION` (fields), or `ERR_BUSINESS_RULE`: inactive drug (SM-PHA-03) or stock would go below 0 (SRS-BRL-12).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            status: error
+            error:
+              code: ERR_BUSINESS_RULE
+              message: 'Cannot remove 41 of Amoxicillin 500mg: current stock is 40'
+              details: { rule: SRS-BRL-12, drugId: 7d3f8c2a-1b4e-4c6d-9e0f-a1b2c3d4e5f6, currentStock: 40 }
+              requestId: 3f2b9c1e-1111-4222-8333-944455556666
+              timestamp: '2027-01-04T08:15:00.000Z'
+    AuthRequired:
+      description: Missing (`ERR_AUTH_REQUIRED`) or invalid / expired / restricted (`ERR_TOKEN_INVALID`) token.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: The caller's role may not do this.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Unknown (or malformed) id.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Duplicate:
+      description: Another active drug has this name.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

@@ -1,0 +1,120 @@
+# Open Decisions — M5 Pharmacy and Inventory Management
+
+---
+
+## Decision Log
+
+### OD-PHA-001: Partial Dispense Quantity Strategy
+
+**Status:** Open  
+**Priority:** High — affects dispensing UX  
+**SRS Reference:** FR-PHA-02, SRS-BRL-05
+
+**Context:** When a prescription item requests 30 tablets but only 5 are in stock, partial dispense is permitted (stock > 0). The SRS does not define whether the system should:
+
+- **Option A:** Automatically dispense all available stock (5 tablets)
+- **Option B:** Prompt the pharmacy staff to enter the quantity they want to partially dispense (must be ≤ available stock)
+- **Option C:** Reject entirely and require ADMIN override to allow partial dispense
+
+**Recommendation:** Option A for MVP; Option B as enhancement for clinical accuracy  
+**Decision needed from:** Clinical Lead, Pharmacy Head  
+**Deadline:** Before Sprint 5 implementation
+
+---
+
+### OD-PHA-002: Offline Partial Dispense Deferral
+
+**Status:** Open  
+**Priority:** Medium  
+**SRS Reference:** FR-PHA-04 (offline), SRS §7.1
+
+**Context:** Dispensing is NOT supported offline (requires real-time stock check per SRS §7.1). However, the SRS allows prescription *viewing* offline. If a patient presents at the pharmacy when the server is unreachable:
+
+- **Option A:** Show prescription as read-only; block dispense; display "Server required for dispensing"
+- **Option B:** Queue the dispense action offline and sync when reconnected (risk: stock over-commitment)
+- **Option C:** Allow emergency override with a paper-based fallback
+
+**Recommendation:** Option A is safest and consistent with SRS §7.1  
+**Decision needed from:** Pharmacy Head, Clinical Lead  
+**Deadline:** Before Sprint 5
+
+---
+
+### OD-PHA-003: Controlled Substance Workflow
+
+**Status:** Open  
+**Priority:** Medium  
+**SRS Reference:** FR-PHA-01 (drug.isControlledSubstance field exists)
+
+**Context:** The SRS includes an `isControlledSubstance` boolean on the drug entity but does not define additional workflow requirements for controlled substances (e.g., double-sign-off, enhanced audit logging, quantity limits). The field is in the schema but unused beyond storage.
+
+**Decision needed:** Define the controlled substance workflow for a future sprint, or leave as a placeholder for now.  
+**Decision needed from:** Regulatory Compliance, Pharmacy Head  
+**Deadline:** Before Sprint 6 (not blocking Sprint 5)
+
+---
+
+### OD-PHA-004: Prescription Cancellation Flow
+
+**Status:** Open  
+**Priority:** Medium  
+**SRS Reference:** SM-PHA-01 (CANCELLED is a valid terminal state)
+
+**Context:** The state machine allows `PENDING → CANCELLED` but the SRS does not specify:
+- Who can cancel (PHARMACY role, ADMIN role, or Clinical Service via event?)
+- Whether cancelled prescriptions can be un-cancelled
+- What happens to any partially dispensed items if a prescription is cancelled mid-dispense
+
+**Recommendation:** Only PHARMACY and ADMIN roles can cancel PENDING prescriptions; CANCELLED is terminal; partial dispense prevents cancellation (must fully dispense remaining items or leave as PARTIALLY_DISPENSED).  
+**Decision needed from:** Clinical Lead, Pharmacy Head  
+**Deadline:** Before Sprint 5
+
+---
+
+### OD-PHA-005: Drug Category Taxonomy
+
+**Status:** Open  
+**Priority:** Low  
+**SRS Reference:** `drug.category` field (free text)
+
+**Context:** `drug.category` is currently a free-text VARCHAR(100). This can lead to inconsistencies (e.g., "Antibiotic" vs "Antibiotics" vs "Anti-infective"). Options:
+
+- **Option A:** Keep free text; validate at the UI layer with an autocomplete
+- **Option B:** Enumerate allowed categories in a lookup table with its own CRUD API
+- **Option C:** Use an external drug classification standard (e.g., ATC codes)
+
+**Recommendation:** Option A for Sprint 5 MVP; Option B as a Sprint 6 enhancement  
+**Decision needed from:** Pharmacy Head  
+**Deadline:** Not blocking Sprint 5
+
+---
+
+### OD-PHA-006: Low-Stock Alert Delivery Channel
+
+**Status:** Open  
+**Priority:** Low  
+**SRS Reference:** FR-PHA-05 (in-app notification to PHARMACY + ADMIN roles)
+
+**Context:** The SRS specifies in-app notifications only. Future question: should low-stock alerts also be sent via SMS or email for critical drugs when pharmacy staff are not logged in?
+
+**Decision needed from:** Facility Management  
+**Deadline:** Post-Sprint 5 backlog item
+
+## Implementation notes (batch 1, [PROPOSED] — confirm with the Product Owner)
+
+- **Low-stock alert frequency.** `pharmacy.stock.low.v1` is raised when a drug *enters* the low state (stock ≤ threshold, threshold > 0), not on every later movement while it stays low. It fires again after the drug is replenished above the threshold and drops back. Raising a threshold above current stock also raises it.
+- **Threshold 0** means "no alert" (FR-PHA-06 default).
+- **Adjustment sign convention.** `POST /inventory/adjust` takes the signed change to stock (as stored in the history). EXPIRED and DAMAGED must be negative; ADJUSTED may be either sign.
+- **Movement size guard.** One movement is limited to ±1 000 000 units (technical overflow guard, not a business rule).
+- **Inactive drugs** accept no stock movements (SM-PHA-03 read as covering receipts and write-offs too).
+
+## Implementation status of the open decisions ([PROPOSED] — the recommended options are implemented until the named owners decide)
+
+| Decision | Implemented as | Where |
+|---|---|---|
+| OD-PHA-001 | Option A, with B as the input: staff send `quantityDispensed`; if stock is lower but above 0, the available stock is dispensed and the shortfall reported; zero stock rejects that item (SRS-BRL-05). | dispense (batch 2) |
+| OD-PHA-002 | Option A: dispensing is a server call with a real-time stock check; nothing is queued offline. | by design |
+| OD-PHA-003 | Not decided: the flag is stored, returned, and copied into dispense audit details; no extra workflow. | — |
+| OD-PHA-004 | Recommendation: PHARMACY or ADMIN cancel a PENDING prescription; CANCELLED is terminal; PARTIALLY_DISPENSED cannot be cancelled. | cancel (batch 2) |
+| OD-PHA-005 | Option A: free text, filtered case-insensitively; `GET /api/v1/drugs/categories` lists categories in use for UI autocomplete. | formulary |
+| OD-PHA-006 | Out of scope: the service publishes `pharmacy.stock.low.v1`; channels belong to the Notification Service. | — |
