@@ -1,0 +1,4 @@
+<%# WHAT: Displays an escaped field-specific validation message. %>
+<% if (errors?.some((item) => item.field === field)) { %>
+<p class="field-error" role="alert"><%= t('validation.invalid') %></p>
+<% } %>

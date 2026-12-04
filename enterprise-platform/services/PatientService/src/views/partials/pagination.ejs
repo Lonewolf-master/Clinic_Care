@@ -1,0 +1,5 @@
+<%# WHAT: Provides simple previous and next links for a page of results. %>
+<nav aria-label="<%= t('pagination.label') %>">
+<% if (page > 1) { %><a href="?q=<%= encodeURIComponent(query) %>&page=<%= page - 1 %>"><%= t('pagination.previous') %></a><% } %>
+<% if (page * pageSize < total) { %><a href="?q=<%= encodeURIComponent(query) %>&page=<%= page + 1 %>"><%= t('pagination.next') %></a><% } %>
+</nav>

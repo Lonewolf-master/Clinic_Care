@@ -1,0 +1,4 @@
+<%# WHAT: Shows printable text card information without rendering a barcode image. %>
+<%- include('../../partials/head', { title: t('action.card') }) %><main class="card"><h1><%= t('action.card') %></h1>
+<p><%= card.clinicId %></p><p><%= card.fullName %></p><p><%= formatDate(card.dateOfBirth) %></p><p><%= card.barcode.value %></p></main>
+<%- include('../../partials/footer') %>

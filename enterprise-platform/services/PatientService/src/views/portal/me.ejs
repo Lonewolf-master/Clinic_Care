@@ -1,0 +1,5 @@
+<%# WHAT: Shows a patient's own portal profile and printable digital card. %>
+<%- include('../partials/head', { title: t('portal.profile') }) %><%- include('../partials/header') %>
+<main><h1><%= t('portal.profile') %></h1><p><%= patient.firstName %> <%= patient.lastName %></p><p><%= patient.clinicId %></p><p><%= t(`status.${patient.status}`) %></p>
+<section class="card"><h2><%= t('portal.card') %></h2><p><%= patient.card.clinicId %></p><p><%= patient.card.fullName %></p><p><%= formatDate(patient.card.dateOfBirth) %></p><p><%= patient.card.barcode.value %></p></section>
+<a class="button" href="/portal/me/edit"><%= t('portal.edit') %></a><form method="post" action="/portal/logout"><button type="submit"><%= t('action.logout') %></button></form></main><%- include('../partials/footer') %>

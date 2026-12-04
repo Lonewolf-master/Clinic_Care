@@ -1,0 +1,20 @@
+<%# WHAT: Searches patients and lists role-filtered results. %>
+<%- include('../../partials/head', { title: t('page.search.title') }) %>
+<%- include('../../partials/header') %>
+<main>
+  <h1><%= t('page.search.title') %></h1>
+  <form method="get" action="/staff/patients">
+    <label for="q"><%= t('page.search.query') %></label>
+    <input id="q" name="q" value="<%= query %>" autocomplete="off">
+    <button type="submit"><%= t('action.search') %></button>
+  </form>
+  <% if (results.length) { %>
+  <table><thead><tr><th><%= t('field.clinicId') %></th><th><%= t('field.firstName') %></th><th><%= t('field.dateOfBirth') %></th><th><%= t('field.status') %></th></tr></thead>
+  <tbody><% for (const patient of results) { %><tr>
+    <td><a href="/staff/patients/<%= patient.patientId ?? patient.clinicId %>"><%= patient.clinicId %></a></td>
+    <td><%= patient.firstName %> <%= patient.lastName %></td><td><%= formatDate(patient.dateOfBirth) %></td><td><%= t(`status.${patient.status}`) %></td>
+  </tr><% } %></tbody></table>
+  <% } else { %><p><%= t('page.search.none') %></p><% } %>
+  <% if (canRegister) { %><a class="button" href="/staff/patients/new"><%= t('action.register') %></a><% } %>
+</main>
+<%- include('../../partials/footer') %>

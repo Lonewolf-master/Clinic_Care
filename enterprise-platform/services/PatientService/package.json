@@ -1,0 +1,39 @@
+{
+  "name": "PatientService",
+  "version": "1.0.0",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --env-file=.env src/server.js",
+    "dev": "node --watch --env-file=.env src/server.js",
+    "migrate": "node --env-file-if-exists=.env scripts/migrate.js",
+    "seed:perf": "node --env-file-if-exists=.env scripts/seed-performance-data.js",
+    "test": "vitest run tests/unit tests/api tests/views tests/security",
+    "test:unit": "vitest run tests/unit",
+    "test:api": "vitest run tests/api",
+    "test:views": "vitest run tests/views",
+    "test:security": "vitest run tests/security",
+    "test:integration": "node --env-file-if-exists=.env ./node_modules/vitest/vitest.mjs run tests/integration",
+    "test:perf": "node --env-file-if-exists=.env ./node_modules/vitest/vitest.mjs run tests/performance",
+    "test:coverage": "vitest run tests/unit tests/api tests/views tests/security --coverage"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
+    "bcryptjs": "3.0.3",
+    "ejs": "7.0.2",
+    "express": "4.22.3",
+    "helmet": "7.2.0",
+    "jsonwebtoken": "9.0.3",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "supertest": "7.3.2",
+    "vitest": "5.1.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}

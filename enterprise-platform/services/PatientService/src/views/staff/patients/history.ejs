@@ -1,0 +1,4 @@
+<%# WHAT: Lists aggregated history items supplied by the history service. %>
+<%- include('../../partials/head', { title: t('action.history') }) %><%- include('../../partials/header') %>
+<main><h1><%= t('action.history') %></h1><% for (const category of unavailableCategories) { %><p><%= t('history.unavailable', { category }) %></p><% } %>
+<ul><% for (const item of items) { %><li><%= formatDate(item.occurredAt) %> — <%= item.category %> — <%= item.summary %></li><% } %></ul></main><%- include('../../partials/footer') %>

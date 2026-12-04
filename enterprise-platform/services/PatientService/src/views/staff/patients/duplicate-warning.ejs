@@ -1,0 +1,12 @@
+<%# WHAT: Shows duplicate candidates and requires explicit proceed confirmation. %>
+<%- include('../../partials/head', { title: t('page.duplicate.title') }) %>
+<%- include('../../partials/header') %>
+<main><h1><%= t('page.duplicate.title') %></h1>
+<ul><% for (const candidate of duplicate) { %><li><a href="/staff/patients/<%= candidate.patientId %>"><%= candidate.clinicId %> — <%= candidate.firstName %> <%= candidate.lastName %></a> <%= candidate.matchReasons.join(', ') %></li><% } %></ul>
+<form method="post" action="/staff/patients">
+<% for (const [key,value] of Object.entries(values)) { %><input type="hidden" name="<%= key %>" value="<%= value %>"><% } %>
+<input type="hidden" name="duplicateResolution" value="{&quot;decision&quot;:&quot;PROCEED_AS_NEW&quot;}">
+<label for="confirmedDistinctPerson"><input id="confirmedDistinctPerson" name="confirmedDistinctPerson" type="checkbox" required><%= t('page.duplicate.distinct') %></label>
+<button type="submit"><%= t('action.continue') %></button>
+</form>
+</main><%- include('../../partials/footer') %>

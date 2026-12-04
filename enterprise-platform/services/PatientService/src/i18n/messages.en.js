@@ -1,0 +1,46 @@
+// WHAT: Defines English user-facing messages.
+// COVERS: English localization
+// USES: translate.js
+export default {
+  'error.ERR_NOT_FOUND': 'Patient not found.', 'error.ERR_FORBIDDEN': 'You are not allowed to perform this action.',
+  'error.ERR_UNAUTHENTICATED': 'Authentication is required.', 'error.ERR_INTERNAL': 'An unexpected error occurred.',
+  'page.search.title': 'Find a patient', 'page.search.query': 'Search patients', 'page.search.none': 'No patient found',
+  'page.register.title': 'Register patient', 'page.detail.title': 'Patient details', 'page.portal.title': 'Patient portal',
+  'field.firstName': 'First name', 'field.lastName': 'Last name', 'field.dateOfBirth': 'Date of birth',
+  'field.sex': 'Sex', 'field.phoneNumber': 'Phone number', 'field.nextOfKinName': 'Next of kin name',
+  'field.nextOfKinPhone': 'Next of kin phone', 'field.villageNeighbourhood': 'Village / neighbourhood',
+  'field.emergencyContactName': 'Emergency contact name', 'field.emergencyContactPhone': 'Emergency contact phone',
+  'action.search': 'Search', 'action.register': 'Register new patient', 'action.save': 'Save', 'action.edit': 'Edit',
+  'action.login': 'Sign in', 'action.logout': 'Sign out', 'group.identity': 'Identity', 'group.contact': 'Contact',
+  'group.nextOfKin': 'Next of kin (required)', 'group.emergencyContact': 'Emergency contact (optional)',
+  'status.ACTIVE': 'ACTIVE', 'status.INACTIVE': 'INACTIVE', 'status.DECEASED': 'DECEASED',
+  'notice.genericError': 'An unexpected error occurred.', 'notice.noPatient': 'No patient found.',
+  'nav.language': 'Language', 'validation.invalid': 'Please correct this field.', 'validation.summary': 'Please correct the marked fields.',
+  'page.duplicate.title': 'Possible duplicate patients', 'page.duplicate.distinct': 'I confirm this is a different person.',
+  'page.photo.none': 'No photo uploaded.', 'field.clinicId': 'Clinic ID', 'field.patientId': 'Patient ID',
+  'field.address': 'Address', 'field.nationalIdNumber': 'National ID number', 'field.insuranceNumber': 'Insurance number',
+  'field.bloodGroup': 'Blood group', 'field.preferredLanguage': 'Preferred language', 'field.status': 'Status',
+  'field.deactivationReason': 'Reason for deactivation', 'action.continue': 'Continue', 'action.confirm': 'Confirm',
+  'action.card': 'Patient card', 'action.deactivate': 'Deactivate', 'action.history': 'History',
+  'history.unavailable': '{category} history is temporarily unavailable.',
+  'language.en': 'English', 'language.fr': 'French',
+  'portal.register': 'Create portal account', 'portal.login': 'Sign in to your account',
+  'portal.verify': 'Verify phone number', 'portal.forgot': 'Reset password', 'portal.edit': 'Edit my details',
+  'portal.profile': 'My profile', 'portal.code': 'Verification code', 'portal.identifier': 'Clinic ID or phone number',
+  'portal.password': 'Password', 'portal.newPassword': 'New password', 'portal.currentPassword': 'Current password',
+  'portal.registerNotice': 'Create a patient portal account.', 'portal.generic': 'If the account exists, instructions will be sent.',
+  'portal.save': 'Save changes', 'portal.photo': 'Upload a JPEG photo', 'portal.card': 'Digital patient card'
+  ,'error.ERR_VALIDATION': 'Please check the provided information.', 'error.ERR_INVALID_CLINIC_ID_CHECK_DIGIT': 'The clinic identifier is invalid.',
+  'error.ERR_DUPLICATE_CANDIDATES': 'Possible matching records exist.', 'error.ERR_ALREADY_INACTIVE': 'The patient is already inactive.',
+  'error.ERR_DELETION_NOT_ALLOWED': 'Patients cannot be deleted.', 'error.ERR_PAYLOAD_TOO_LARGE': 'The uploaded content is too large.',
+  'error.ERR_UNSUPPORTED_MEDIA_TYPE': 'This content type is not supported.', 'error.ERR_ID_GENERATION_FAILED': 'Unable to register the patient.',
+  'error.ERR_NOT_IMPLEMENTED': 'This operation is not available.', 'error.ERR_SERVICE_UNAVAILABLE': 'The service is temporarily unavailable.',
+  'error.ERR_REGISTRATION_NOT_POSSIBLE': 'Please visit the clinic desk to register.',
+  'error.ERR_INVALID_CREDENTIALS': 'The identifier or password is incorrect.', 'error.ERR_ACCOUNT_LOCKED': 'This account is locked.',
+  'error.ERR_PHONE_NOT_VERIFIED': 'Verify your phone number before signing in.', 'error.ERR_OTP_INVALID': 'The code is invalid or expired.',
+  'error.ERR_OTP_TOO_MANY_ATTEMPTS': 'Too many code attempts.'
+  ,'fieldError.REQUIRED': 'This field is required.', 'fieldError.INVALID_FORMAT': 'Enter a valid value.',
+  'fieldError.TOO_LONG': 'This value is too long.', 'fieldError.FUTURE_DATE': 'Date cannot be in the future.',
+  'fieldError.TOO_OLD': 'Date is outside the allowed age range.', 'fieldError.INVALID_ENUM': 'Choose a valid option.',
+  'fieldError.UNKNOWN_FIELD': 'This field is not recognized.', 'fieldError.READ_ONLY_FIELD': 'This field cannot be changed.'
+};

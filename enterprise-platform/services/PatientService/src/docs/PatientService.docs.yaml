@@ -1,0 +1,31 @@
+paths:
+  /api/v1/PatientServices:
+    get:
+      summary: Get all PatientServices
+      tags: [PatientService]
+      responses:
+        200:
+          description: List of PatientServices retrieved successfully
+    post:
+      summary: Create a new PatientService
+      tags: [PatientService]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientServiceInput'
+      responses:
+        201:
+          description: PatientService created successfully
+
+components:
+  schemas:
+    CreatePatientServiceInput:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          example: Sample PatientService

@@ -1,0 +1,123 @@
+import { z } from 'zod';
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(8008),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  STAFF_JWT_SECRET: z.string().refine((value) => Buffer.byteLength(value) >= 32, 'STAFF_JWT_SECRET must contain at least 32 bytes'),
+  STAFF_JWT_AUDIENCE: z.string().min(1).default('cliniccare-staff-portal'),
+  STAFF_JWT_ISSUER: z.string().optional().default(''),
+  PATIENT_SERVICE_URL: z.string().url().default('http://localhost:8002'),
+  EVENT_BUS_URL: z.string().default(''),
+  EVENT_BUS_TOKEN: z.string().optional().default(''),
+  API_DOCS_ENABLED: z.enum(['true', 'false']).optional(),
+  CLINIC_TIMEZONE: z.string().default('Africa/Douala'),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
+  OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().positive().default(8),
+  OUTBOX_BASE_DELAY_MS: z.coerce.number().int().positive().default(1000),
+  OUTBOX_MAX_DELAY_MS: z.coerce.number().int().positive().default(300000),
+  ANC_PROTOCOLS_JSON: z.string().default('[]'),
+  REMINDERS_ENABLED: z.enum(['true', 'false']).default('false'),
+  UPCOMING_REMINDER_HOURS: z.coerce.number().int().positive().default(24),
+  MISSED_REMINDER_HOURS: z.coerce.number().int().positive().default(48),
+  PARTOGRAPH_ENABLED: z.enum(['true', 'false']).default('false'),
+  PARTOGRAPH_TEMPLATE_JSON: z.string().optional().default(''),
+  DELIVERY_CAPTURE_ENABLED: z.enum(['true', 'false']).default('false'),
+});
+
+function parseJson(value, name, fallback) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error(`${name} must be valid JSON`);
+  }
+}
+
+function validateProtocolList(value) {
+  if (!Array.isArray(value)) throw new Error('ANC_PROTOCOLS_JSON must be a JSON array');
+  const seen = new Set();
+  for (const protocol of value) {
+    if (!protocol || typeof protocol.protocolId !== 'string' || typeof protocol.version !== 'string' ||
+      !Array.isArray(protocol.milestones)) throw new Error('Each ANC protocol requires protocolId, version, and milestones');
+    const key = `${protocol.protocolId}@${protocol.version}`;
+    if (seen.has(key)) throw new Error(`Duplicate ANC protocol ${key}`);
+    seen.add(key);
+    for (const milestone of protocol.milestones) {
+      if (!Number.isInteger(milestone.visitNumber) || milestone.visitNumber < 1 ||
+        !Number.isInteger(milestone.gestationalAgeWeeks) || milestone.gestationalAgeWeeks < 0 ||
+        milestone.gestationalAgeWeeks > 42) {
+        throw new Error(`Invalid milestone in ANC protocol ${key}`);
+      }
+    }
+  }
+  return value;
+}
+
+function validateTemplate(value) {
+  if (!value) return null;
+  const template = parseJson(value, 'PARTOGRAPH_TEMPLATE_JSON');
+  const allowedFields = new Set([
+    'cervicalDilation', 'foetalDescent', 'uterineContractions', 'maternalPulse',
+    'foetalHeartRate', 'liquor', 'moulding', 'oxytocin', 'drugs', 'urine',
+  ]);
+  if (!template || typeof template.version !== 'string' || !Array.isArray(template.fields) ||
+    template.fields.some((field) => typeof field !== 'string' || !allowedFields.has(field))) {
+    throw new Error('PARTOGRAPH_TEMPLATE_JSON requires a version and an array of field names');
+  }
+  return template;
+}
+
+export function loadConfig(env = process.env) {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new Error(`Invalid configuration: ${first.path.join('.')}: ${first.message}`);
+  }
+  const value = parsed.data;
+  if (value.EVENT_BUS_URL && !z.string().url().safeParse(value.EVENT_BUS_URL).success) {
+    throw new Error('Invalid configuration: EVENT_BUS_URL');
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value.CLINIC_TIMEZONE });
+  } catch {
+    throw new Error('Invalid configuration: CLINIC_TIMEZONE');
+  }
+  if (value.NODE_ENV === 'production' && !value.EVENT_BUS_URL) {
+    throw new Error('Production requires EVENT_BUS_URL');
+  }
+  const protocols = validateProtocolList(parseJson(value.ANC_PROTOCOLS_JSON, 'ANC_PROTOCOLS_JSON', []));
+  const partographTemplate = validateTemplate(value.PARTOGRAPH_TEMPLATE_JSON);
+  if (value.PARTOGRAPH_ENABLED === 'true' && !partographTemplate) {
+    throw new Error('PARTOGRAPH_ENABLED requires an approved PARTOGRAPH_TEMPLATE_JSON');
+  }
+  return {
+    nodeEnv: value.NODE_ENV,
+    port: value.PORT,
+    databaseUrl: value.DATABASE_URL,
+    dbSchema: 'maternity_db',
+    staffJwtSecret: value.STAFF_JWT_SECRET,
+    staffJwtAudience: value.STAFF_JWT_AUDIENCE,
+    staffJwtIssuer: value.STAFF_JWT_ISSUER || undefined,
+    patientServiceUrl: value.PATIENT_SERVICE_URL,
+    eventBusUrl: value.EVENT_BUS_URL,
+    eventBusToken: value.EVENT_BUS_TOKEN,
+    apiDocsEnabled: value.API_DOCS_ENABLED === undefined
+      ? value.NODE_ENV !== 'production' : value.API_DOCS_ENABLED === 'true',
+    clinicTimezone: value.CLINIC_TIMEZONE,
+    logLevel: value.LOG_LEVEL,
+    outbox: {
+      pollIntervalMs: value.OUTBOX_POLL_INTERVAL_MS,
+      maxAttempts: value.OUTBOX_MAX_ATTEMPTS,
+      baseDelayMs: value.OUTBOX_BASE_DELAY_MS,
+      maxDelayMs: value.OUTBOX_MAX_DELAY_MS,
+    },
+    ancProtocols: protocols,
+    remindersEnabled: value.REMINDERS_ENABLED === 'true',
+    upcomingReminderHours: value.UPCOMING_REMINDER_HOURS,
+    missedReminderHours: value.MISSED_REMINDER_HOURS,
+    partographEnabled: value.PARTOGRAPH_ENABLED === 'true',
+    partographTemplate,
+    deliveryCaptureEnabled: value.DELIVERY_CAPTURE_ENABLED === 'true',
+  };
+}

@@ -1,0 +1,762 @@
+openapi: 3.0.3
+info:
+  title: ClinicCare Maternity Service
+  version: 0.1.0
+  description: |
+    Staff-only pregnancy and antenatal-care service. Owns maternity records only; patient identity is resolved
+    through Patient Service and no patient-plane routes are mounted here.
+
+    All operations under `/maternity` require a STAFF JWT with audience `cliniccare-staff-portal`.
+    NURSE and DOCTOR are the only clinical writers. ADMIN is read-only. Patient tokens are rejected.
+
+    Responses follow the ClinicCare envelope: success `{status,data,meta}` and error
+    `{status,error:{code,message,fields,requestId,timestamp}}`. `Correlation-ID` is propagated to
+    Patient Service calls and outbox events.
+
+    Requirements: CMP-MAT-01..15 and source FRS FR-ANC-01..07 / SRS FR-MAT-01..05,
+    SRS-INT-11/23/24/25/26, SRS-BRL-10. See `docs/06-decisions/open-decisions.md`.
+  contact:
+    name: ClinicCare Maternity Service
+servers:
+  - url: http://localhost:8008/api/v1
+    description: Local direct staff-service access
+  - url: http://localhost:8000/api/v1
+    description: Staff API Gateway only; never route through Patient Edge Gateway
+tags:
+  - name: Maternity
+    description: Staff-only pregnancy and ANC records (CMP-MAT-01..15)
+  - name: Labour and delivery
+    description: Disabled unless approved clinical configuration is supplied (OD-MAT-06/07)
+  - name: Health
+    description: Unauthenticated process and database probes; do not expose through patient gateway
+security:
+  - staffBearer: []
+paths:
+  /maternity/pregnancies:
+    post:
+      tags: [Maternity]
+      operationId: enrollPregnancy
+      summary: Enroll an existing patient in ANC
+      x-requirements: [CMP-MAT-01, CMP-MAT-02, CMP-MAT-05, CMP-MAT-14, FR-ANC-01, FR-ANC-02, SRS-FR-MAT-01]
+      x-decision-status: implemented with OD-MAT-02 default requiring explicit LMP+280 calculation intent
+      description: |
+        Creates a distinct pregnancy episode for an existing female patient. State changes. Requires a valid
+        Patient Service lookup using the caller's staff token; no patient demographics are copied into this database.
+        Provide an EDD entered by the clinician or explicitly set `calculateEdd: true` to calculate LMP + 280 days.
+        A new pregnancy never overwrites an earlier episode.
+
+        **Who:** NURSE or DOCTOR. ADMIN and non-clinical roles cannot write.
+        **Preconditions:** existing eligible patient; LMP in the past; gravidity >= 1; parity >= 0.
+        **Audit/events:** transactionally queues an Identity audit reference and
+        `maternity.pregnancy.enrolled.v1` after the record commits.
+        **Idempotency:** optional `Idempotency-Key` (1–128 printable ASCII); exact replay returns the prior body.
+        Without the key, a retry may create a separate pregnancy episode.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollmentRequest' }
+            example:
+              patientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+              lmpDate: '2026-03-01'
+              calculateEdd: true
+              gravidity: 2
+              parity: 1
+      responses:
+        '201':
+          description: Pregnancy created (CMP-MAT-01).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PregnancySuccess' }
+              example:
+                status: success
+                data:
+                  pregnancyId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17
+                  patientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+                  lmpDate: '2026-03-01'
+                  eddDate: '2026-12-06'
+                  eddProvenance: LMP_PLUS_280
+                meta: { requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419, timestamp: '2026-03-03T08:30:00.000Z' }
+        '200': { $ref: '#/components/responses/IdempotentReplay' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/PatientNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/IneligiblePatient' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    get:
+      tags: [Maternity]
+      operationId: listPregnanciesByPatient
+      summary: List pregnancy episodes for a patient
+      x-requirements: [CMP-MAT-02, CMP-MAT-05, CMP-MAT-13, CMP-MAT-14, FR-ANC-05, SRS-FR-MAT-01]
+      x-decision-status: approved read capability; resource access revalidated through Patient Service
+      description: |
+        Read-only, paginated list ordered by most recently created episode. Caller must have patient read access
+        through Patient Service. ADMIN may read; response contains no patient master data.
+        **Who:** DOCTOR, NURSE, ADMIN. **Side effects:** queues a minimal access-audit reference.
+        **Pagination:** page defaults to 1; pageSize defaults to 20 and is capped at 100.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - name: patientId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+          description: Canonical Patient Service UUID; not trusted without a Patient Service lookup.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Pregnancy list and pagination metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PregnancyListSuccess' }
+              example:
+                status: success
+                data: [{ pregnancyId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17, patientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11, lmpDate: '2026-03-01', eddDate: '2026-12-06', status: ACTIVE }]
+                meta: { requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419, timestamp: '2026-03-03T08:30:00.000Z', page: 1, pageSize: 20, total: 1 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/PatientNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /maternity/pregnancies/{pregnancyId}:
+    get:
+      tags: [Maternity]
+      operationId: getPregnancySummary
+      summary: Read pregnancy summary
+      x-requirements: [CMP-MAT-02, CMP-MAT-06, CMP-MAT-13, CMP-MAT-14, FR-ANC-04, FR-ANC-06, SRS-FR-MAT-01]
+      x-decision-status: risk categories unresolved under OD-MAT-04; only flag/description stored without taxonomy
+      description: |
+        Read-only summary of one pregnancy episode, latest risk indicator, and latest configured schedule.
+        Caller and patient reference are checked through Patient Service on every request.
+        **Who:** DOCTOR, NURSE, ADMIN. ADMIN receives a limited risk summary without free-text risk description.
+        **Side effects:** minimal access-audit reference. No mutation or event about clinical contents.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PregnancyId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Pregnancy summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PregnancySummarySuccess' }
+              example:
+                status: success
+                data: { pregnancyId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17, patientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11, eddDate: '2026-12-06', status: ACTIVE, latestRisk: null, schedule: null }
+                meta: { requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419, timestamp: '2026-03-03T08:30:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /maternity/pregnancies/{pregnancyId}/visits:
+    post:
+      tags: [Maternity]
+      operationId: recordAncVisit
+      summary: Record an ANC visit
+      x-requirements: [CMP-MAT-03, CMP-MAT-06, CMP-MAT-08, CMP-MAT-14, FR-ANC-03, FR-ANC-04, FR-ANC-06, SRS-FR-MAT-02, SRS-BRL-10]
+      x-decision-status: clinical ranges/vocabularies OD-MAT-01; schedule protocol OD-MAT-03; gestational age provided pending OD-MAT-02
+      description: |
+        Adds an immutable, timestamped visit linked to the pregnancy and canonical patient UUID. No visit update route
+        is provided; corrections require an approved amendment policy. Observations accept only named fields and do not
+        enforce unapproved clinical ranges. `riskDescription` is required when `riskFlag` is true.
+
+        **Who:** NURSE or DOCTOR. **Preconditions:** pregnancy exists and patient is accessible through Patient Service.
+        If the configured schedule contains an earlier milestone, the request returns a warning conflict. Retry with
+        `confirmEarlyVisit: true` and a non-empty `overrideReason`; reason is retained on the visit and the override is audited.
+        **Idempotency:** optional `Idempotency-Key`; domain event and audit reference are committed with the visit.
+        Events minimize PHI: risk free text and clinical observations are not published.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PregnancyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VisitRequest' }
+            example:
+              visitNumber: 1
+              visitDate: '2026-03-03T08:30:00.000Z'
+              gestationalAgeWeeks: 1
+              observations: { bloodPressure: 'Not recorded' }
+              riskFlag: false
+      responses:
+        '201': { description: Visit stored; returns visit and recorder attribution., content: { application/json: { schema: { $ref: '#/components/schemas/VisitSuccess' } } } }
+        '200': { $ref: '#/components/responses/IdempotentReplay' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/EarlyVisit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    get:
+      tags: [Maternity]
+      operationId: listAncVisits
+      summary: Read chronological ANC history
+      x-requirements: [CMP-MAT-04, CMP-MAT-05, CMP-MAT-13, CMP-MAT-14, FR-ANC-04, FR-ANC-05, SRS-FR-MAT-02]
+      x-decision-status: approved record retrieval; ADMIN response omits free-text clinical fields
+      description: |
+        Returns visits ordered by visit timestamp ascending and paginated. Every request revalidates the patient
+        through Patient Service. **Who:** DOCTOR, NURSE, ADMIN. ADMIN receives no observations, notes, or risk description.
+        **Side effects:** access-audit reference. No visit data is changed.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PregnancyId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Chronological history with page metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisitListSuccess' }
+              example:
+                status: success
+                data: [{ visitId: 10c813d8-6efa-4bb5-b96c-c08d32b0d5df, visitNumber: 1, visitDate: '2026-03-03T08:30:00.000Z', gestationalAgeWeeks: 1, riskFlag: false }]
+                meta: { requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419, timestamp: '2026-03-03T08:30:00.000Z', page: 1, pageSize: 20, total: 1 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /maternity/pregnancies/{pregnancyId}/schedule/recalculate:
+    post:
+      tags: [Maternity]
+      operationId: recalculateAncSchedule
+      summary: Calculate a schedule using a configured protocol version
+      x-requirements: [CMP-MAT-07, CMP-MAT-08, CMP-MAT-09, CMP-MAT-14, SRS-FR-MAT-05, SRS-BRL-10, SRS-INT-19]
+      x-decision-status: blocked until OD-MAT-03 protocol and dating method are approved/configured
+      description: |
+        Appends a schedule snapshot calculated from configured `protocolId`, `version`, and LMP dating method.
+        No WHO or local schedule is bundled or implied. It creates recommended dates only; Appointment Service owns
+        appointment booking (OD-MAT-09). When reminder policy is enabled and Patient Service returns a phone,
+        a privacy-minimized reminder request event is queued with configurable 24-hour-upcoming and 48-hour-missed
+        timing (OD-MAT-05); delivery/retry is Notification Service responsibility.
+
+        **Who:** NURSE or DOCTOR. **Idempotency:** optional `Idempotency-Key`. Schedule history is append-only.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PregnancyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScheduleRequest' }
+            example: { protocolId: LOCAL-APPROVED-PROTOCOL, version: '1.0', datingMethod: LMP }
+      responses:
+        '201': { description: New schedule snapshot appended., content: { application/json: { schema: { $ref: '#/components/schemas/ScheduleSuccess' } } }
+        '200': { $ref: '#/components/responses/IdempotentReplay' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ProtocolUnavailable' }
+  /maternity/labour-episodes:
+    post:
+      tags: [Labour and delivery]
+      operationId: openLabourEpisode
+      summary: Open a labour episode
+      x-requirements: [CMP-MAT-10, CMP-MAT-14, SRS-FR-MAT-03]
+      x-decision-status: disabled unless PARTOGRAPH_ENABLED and approved template configured; OD-MAT-06
+      description: |
+        Creates a labour episode for an existing pregnancy. **Who:** NURSE or DOCTOR only.
+        The feature returns `ERR_DECISION_REQUIRED` until partograph scope and clinical standard have been approved.
+        No episode lifecycle or monitoring cadence is inferred. State change writes an outbox event and audit reference.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LabourEpisodeRequest' }
+            example: { pregnancyId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17, startedAt: '2026-11-20T04:30:00.000Z' }
+      responses:
+        '201': { description: Episode created., content: { application/json: { schema: { $ref: '#/components/schemas/LabourSuccess' } } }
+        '200': { $ref: '#/components/responses/IdempotentReplay' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DecisionRequired' }
+  /maternity/labour-episodes/{labourEpisodeId}/observations:
+    post:
+      tags: [Labour and delivery]
+      operationId: recordPartographObservation
+      summary: Record a timestamped partograph observation
+      x-requirements: [CMP-MAT-10, CMP-MAT-14, SRS-FR-MAT-03, BR-MAT-09]
+      x-decision-status: disabled unless approved OD-MAT-06 configuration supplied
+      description: |
+        Stores an observation point for an existing episode, preserving its UTC observation time and recorder.
+        **Who:** NURSE or DOCTOR. No clinical units, valid ranges, cadence, or chart standard are inferred.
+        Writes an event/audit reference in the same transaction. Use `Idempotency-Key` to make retries safe.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/LabourEpisodeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PartographRequest' }
+            example: { observedAt: '2026-11-20T05:00:00.000Z', observations: { cervicalDilation: 3, maternalPulse: 80 } }
+      responses:
+        '201': { description: Observation stored., content: { application/json: { schema: { $ref: '#/components/schemas/PartographSuccess' } } }
+        '200': { $ref: '#/components/responses/IdempotentReplay' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DecisionRequired' }
+  /maternity/labour-episodes/{labourEpisodeId}/partograph/print:
+    get:
+      tags: [Labour and delivery]
+      operationId: printPartograph
+      summary: Render a printable partograph from stored observations
+      x-requirements: [CMP-MAT-11, CMP-MAT-14, SRS-FR-MAT-03]
+      x-decision-status: disabled unless approved template/version supplied; OD-MAT-06
+      description: |
+        Returns a printable HTML representation inside the standard JSON envelope. The approved template version and
+        displayed field order come from configuration. Missing observations render blank; no values are inferred.
+        **Who:** NURSE or DOCTOR (ADMIN cannot print/export). Logs an audit reference; no event contains clinical values.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/LabourEpisodeId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Printable output.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrintSuccess' }
+              example:
+                status: success
+                data: { templateVersion: 'approved-template-1', printableHtml: '<!doctype html>…' }
+                meta: { requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419, timestamp: '2026-03-03T08:30:00.000Z' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DecisionRequired' }
+  /maternity/pregnancies/{pregnancyId}/delivery:
+    post:
+      tags: [Labour and delivery]
+      operationId: recordDeliveryOutcome
+      summary: Record a delivery outcome
+      x-requirements: [CMP-MAT-12, CMP-MAT-14, SRS-FR-MAT-04, BR-MAT-09]
+      x-decision-status: disabled unless DELIVERY_CAPTURE_ENABLED; multiple births/newborn links unresolved OD-MAT-07
+      description: |
+        Stores the submitted delivery values and attending staff for a pregnancy, optionally linked to a labour episode.
+        **Who:** NURSE or DOCTOR only. Endpoint returns `ERR_DECISION_REQUIRED` until delivery/newborn scope is approved.
+        Unapproved vocabulary/ranges remain optional and are not invented. No billing event is generated.
+        Writes versioned event and audit reference transactionally; optional Idempotency-Key makes retries safe.
+      security: [{ staffBearer: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PregnancyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryRequest' }
+            example: { deliveredAt: '2026-11-20T12:15:00.000Z', modeOfDelivery: null, birthWeight: null, babySex: null }
+      responses:
+        '201': { description: Delivery outcome stored., content: { application/json: { schema: { $ref: '#/components/schemas/DeliverySuccess' } } }
+        '200': { $ref: '#/components/responses/IdempotentReplay' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DecisionRequired' }
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: maternityLiveness
+      summary: Check process liveness
+      description: Unauthenticated process probe. No database call and no PHI returned. Not routed to the patient plane.
+      security: []
+      responses:
+        '200': { description: Process is alive., content: { application/json: { schema: { $ref: '#/components/schemas/HealthSuccess' } } }
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: maternityReadiness
+      summary: Check database readiness
+      description: Unauthenticated probe that checks the Maternity schema/table. Returns 503 unless migrations have run and database is reachable.
+      security: []
+      responses:
+        '200': { description: Database is ready., content: { application/json: { schema: { $ref: '#/components/schemas/HealthSuccess' } } }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+components:
+  securitySchemes:
+    staffBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Staff JWT signed by Identity; audience cliniccare-staff-portal. Patient tokens are rejected.
+  parameters:
+    PregnancyId:
+      name: pregnancyId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      description: Maternity-owned pregnancy UUID; patient context is revalidated by Patient Service.
+    LabourEpisodeId:
+      name: labourEpisodeId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CorrelationId:
+      name: Correlation-ID
+      in: header
+      required: false
+      schema: { type: string, format: uuid }
+      description: Propagated to Patient Service and event outbox.
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$' }
+      description: Optional bounded replay key. Required if the client must safely retry a create.
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  schemas:
+    Meta:
+      type: object
+      required: [requestId, timestamp]
+      properties:
+        requestId: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+    Error:
+      type: object
+      required: [status, error]
+      properties:
+        status: { type: string, enum: [error] }
+        error:
+          type: object
+          required: [code, message, fields, requestId, timestamp]
+          properties:
+            code: { type: string, example: ERR_VALIDATION }
+            message: { type: string }
+            fields:
+              type: array
+              items:
+                type: object
+                required: [field, code, message]
+                properties:
+                  field: { type: string }
+                  code: { type: string }
+                  message: { type: string }
+            details: { type: object, additionalProperties: true }
+            requestId: { type: string, format: uuid }
+            timestamp: { type: string, format: date-time }
+    Pregnancy:
+      type: object
+      required: [pregnancyId, patientId, enrollmentDate, lmpDate, eddDate, eddProvenance, gravidity, parity, status, createdBy, createdAt]
+      properties:
+        pregnancyId: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        enrollmentDate: { type: string, format: date }
+        lmpDate: { type: string, format: date }
+        eddDate: { type: string, format: date }
+        eddProvenance: { type: string, enum: [LMP_PLUS_280, CLINICIAN_ENTERED] }
+        gravidity: { type: integer, minimum: 1 }
+        parity: { type: integer, minimum: 0 }
+        bloodGroup: { type: string, nullable: true }
+        rhesusFactor: { type: string, nullable: true }
+        previousObstetricHistory: { type: string, nullable: true }
+        status: { type: string, enum: [ACTIVE, DELIVERED, TERMINATED, LOST_TO_FOLLOW_UP] }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedBy: { type: string, format: uuid }
+        updatedAt: { type: string, format: date-time }
+    PregnancySuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/Pregnancy' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    PregnancyListSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { type: array, items: { $ref: '#/components/schemas/Pregnancy' } }
+        meta: { $ref: '#/components/schemas/Meta' }
+    PregnancySummarySuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          allOf:
+            - $ref: '#/components/schemas/Pregnancy'
+            - type: object
+              properties:
+                latestRisk: { type: object, nullable: true, additionalProperties: true }
+                schedule: { type: object, nullable: true, additionalProperties: true }
+        meta: { $ref: '#/components/schemas/Meta' }
+    EnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required: [patientId, lmpDate, gravidity, parity]
+      properties:
+        patientId: { type: string, format: uuid }
+        lmpDate: { type: string, format: date }
+        eddDate: { type: string, format: date }
+        calculateEdd: { type: boolean, description: Set true to explicitly request LMP + 280 days; mutually exclusive with eddDate. }
+        gravidity: { type: integer, minimum: 1 }
+        parity: { type: integer, minimum: 0 }
+        bloodGroup: { type: string, nullable: true, description: Vocabulary pending OD-MAT-01. }
+        rhesusFactor: { type: string, nullable: true, description: Vocabulary pending OD-MAT-01. }
+        previousObstetricHistory: { type: string, nullable: true, description: Format pending OD-MAT-01. }
+    Visit:
+      type: object
+      required: [visitId, pregnancyId, patientId, visitNumber, visitDate, gestationalAgeWeeks, observations, riskFlag, recordedBy, recordedAt]
+      properties:
+        visitId: { type: string, format: uuid }
+        pregnancyId: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        visitNumber: { type: integer, minimum: 1 }
+        visitDate: { type: string, format: date-time }
+        gestationalAgeWeeks: { type: integer, minimum: 0, maximum: 42 }
+        observations: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }, { type: boolean }, { type: 'null' }] } }
+        riskFlag: { type: boolean }
+        riskDescription: { type: string, nullable: true }
+        clinicalNotes: { type: string, nullable: true }
+        nextVisitDate: { type: string, format: date, nullable: true }
+        scheduleOverrideReason: { type: string, nullable: true }
+        recordedBy: { type: string, format: uuid }
+        recordedAt: { type: string, format: date-time }
+    VisitRequest:
+      type: object
+      additionalProperties: false
+      required: [visitNumber, visitDate, gestationalAgeWeeks, riskFlag]
+      properties:
+        visitNumber: { type: integer, minimum: 1 }
+        visitDate: { type: string, format: date-time, description: ISO 8601 timestamp with timezone; stored UTC. }
+        gestationalAgeWeeks: { type: integer, minimum: 0, maximum: 42, description: Clinician-supplied pending approved dating calculation. }
+        observations: { type: object, additionalProperties: true, description: Only named ANC observation fields are accepted; clinical ranges pending OD-MAT-01. }
+        riskFlag: { type: boolean }
+        riskDescription: { type: string, description: Required when riskFlag is true; no category taxonomy is assumed. }
+        clinicalNotes: { type: string, nullable: true }
+        nextVisitDate: { type: string, format: date }
+        confirmEarlyVisit: { type: boolean, description: Must be true to override an early-visit warning. }
+        overrideReason: { type: string, description: Required when confirming an early visit. }
+    VisitSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/Visit' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    VisitListSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { type: array, items: { $ref: '#/components/schemas/Visit' } }
+        meta: { $ref: '#/components/schemas/Meta' }
+    ScheduleRequest:
+      type: object
+      additionalProperties: false
+      required: [protocolId, version, datingMethod]
+      properties:
+        protocolId: { type: string }
+        version: { type: string }
+        datingMethod: { type: string, enum: [LMP] }
+    Schedule:
+      type: object
+      properties:
+        scheduleId: { type: string, format: uuid }
+        pregnancyId: { type: string, format: uuid }
+        protocolId: { type: string }
+        protocolVersion: { type: string }
+        datingMethod: { type: string }
+        scheduledDates:
+          type: array
+          items:
+            type: object
+            required: [visitNumber, gestationalAgeWeeks, scheduledDate]
+            properties:
+              visitNumber: { type: integer }
+              gestationalAgeWeeks: { type: integer }
+              scheduledDate: { type: string, format: date }
+    ScheduleSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/Schedule' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    LabourEpisodeRequest:
+      type: object
+      additionalProperties: false
+      required: [pregnancyId, startedAt]
+      properties:
+        pregnancyId: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time }
+        location: { type: string, nullable: true }
+    LabourEpisode:
+      type: object
+      properties:
+        labourEpisodeId: { type: string, format: uuid }
+        pregnancyId: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+        location: { type: string, nullable: true }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    LabourSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/LabourEpisode' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    PartographRequest:
+      type: object
+      additionalProperties: false
+      required: [observedAt, observations]
+      properties:
+        observedAt: { type: string, format: date-time }
+        timeScale: { type: string, nullable: true }
+        observations: { type: object, additionalProperties: true, description: Approved field names only; units/ranges/cadence are not assumed. }
+    PartographObservation:
+      type: object
+      properties:
+        observationId: { type: string, format: uuid }
+        labourEpisodeId: { type: string, format: uuid }
+        observedAt: { type: string, format: date-time }
+        timeScale: { type: string, nullable: true }
+        observations: { type: object, additionalProperties: true }
+        recordedBy: { type: string, format: uuid }
+        recordedAt: { type: string, format: date-time }
+    PartographSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/PartographObservation' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    PrintSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          type: object
+          required: [templateVersion, printableHtml]
+          properties:
+            templateVersion: { type: string }
+            printableHtml: { type: string }
+        meta: { $ref: '#/components/schemas/Meta' }
+    DeliveryRequest:
+      type: object
+      additionalProperties: false
+      required: [deliveredAt]
+      properties:
+        labourEpisodeId: { type: string, format: uuid }
+        modeOfDelivery: { type: string, nullable: true }
+        deliveredAt: { type: string, format: date-time }
+        birthWeight: { type: number, minimum: 0, nullable: true }
+        babySex: { type: string, nullable: true }
+        apgar1Minute: { type: integer, nullable: true }
+        apgar5Minute: { type: integer, nullable: true }
+        complications: { type: string, nullable: true }
+    Delivery:
+      type: object
+      properties:
+        deliveryRecordId: { type: string, format: uuid }
+        pregnancyId: { type: string, format: uuid }
+        labourEpisodeId: { type: string, format: uuid, nullable: true }
+        modeOfDelivery: { type: string, nullable: true }
+        deliveredAt: { type: string, format: date-time }
+        birthWeight: { type: number, nullable: true }
+        babySex: { type: string, nullable: true }
+        apgar1Minute: { type: integer, nullable: true }
+        apgar5Minute: { type: integer, nullable: true }
+        complications: { type: string, nullable: true }
+        attendingStaff: { type: string, format: uuid }
+    DeliverySuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/Delivery' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    HealthSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { type: object, additionalProperties: true }
+        meta: { $ref: '#/components/schemas/Meta' }
+  responses:
+    BadRequest:
+      description: Validation or query error.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Missing, expired, wrong-audience, or patient-plane token.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Role or resource permission denied; denial audit is queued.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    PatientNotFound:
+      description: Patient Service confirms no such patient.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    IneligiblePatient:
+      description: Patient is not marked female by Patient Service.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Pregnancy, visit context, or labour episode not found.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Domain conflict.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    EarlyVisit:
+      description: Early-visit warning; explicit confirmation plus reason required.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    InternalError:
+      description: Unexpected server error; no internals or clinical details disclosed.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    DependencyUnavailable:
+      description: Database or required cross-service dependency is unavailable.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ProtocolUnavailable:
+      description: Requested approved ANC protocol/version is not configured.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    DecisionRequired:
+      description: Feature is disabled until required clinical decision/configuration exists.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    IdempotentReplay:
+      description: Existing idempotency key replay; returns the previously saved body without creating a second resource.
+      content: { application/json: { schema: { $ref: '#/components/schemas/PregnancySuccess' } } }

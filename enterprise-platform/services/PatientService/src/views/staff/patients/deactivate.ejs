@@ -1,0 +1,7 @@
+<%# WHAT: Confirms a soft deactivation and requires its reason. %>
+<%- include('../../partials/head', { title: t('action.deactivate') }) %><%- include('../../partials/header') %>
+<main><h1><%= t('action.deactivate') %></h1>
+<form method="post" action="/staff/patients/<%= patient.patientId %>/deactivate">
+<label for="status"><%= t('field.status') %></label><select id="status" name="status"><option value="INACTIVE"><%= t('status.INACTIVE') %></option><option value="DECEASED"><%= t('status.DECEASED') %></option></select>
+<label for="deactivationReason"><%= t('field.deactivationReason') %></label><textarea id="deactivationReason" name="deactivationReason" required></textarea>
+<button type="submit"><%= t('action.confirm') %></button></form></main><%- include('../../partials/footer') %>

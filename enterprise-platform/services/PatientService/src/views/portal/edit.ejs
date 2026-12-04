@@ -1,0 +1,6 @@
+<%# WHAT: Edits only contact details owned by the signed-in patient. %>
+<%- include('../partials/head', { title: t('portal.edit') }) %><%- include('../partials/header') %>
+<main><h1><%= t('portal.edit') %></h1><% if (errors.length) { %><div role="alert"><%= errors[0].message %></div><% } %>
+<form method="post" action="/portal/me/edit"><% for (const field of ['phoneNumber','alternatePhone','address','nextOfKinName','nextOfKinPhone','preferredLanguage']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label><input id="<%= field %>" name="<%= field %>" value="<%= patient[field] ?? '' %>"><% } %>
+<label for="currentPassword"><%= t('portal.currentPassword') %></label><input id="currentPassword" name="currentPassword" type="password"><button type="submit"><%= t('portal.save') %></button></form></main><%- include('../partials/footer') %>

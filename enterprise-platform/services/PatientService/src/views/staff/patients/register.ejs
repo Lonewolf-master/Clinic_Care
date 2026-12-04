@@ -1,0 +1,33 @@
+<%# WHAT: Collects mandatory patient registration details and separate contact groups. %>
+<%- include('../../partials/head', { title: t('page.register.title') }) %>
+<%- include('../../partials/header') %>
+<main>
+<h1><%= t('page.register.title') %></h1>
+<% if (errors.length) { %><div role="alert"><p><%= t('validation.summary') %></p></div><% } %>
+<form method="post" action="/staff/patients">
+<fieldset><legend><%= t('group.identity') %></legend>
+<% for (const field of ['firstName','lastName','dateOfBirth','sex']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label>
+<input id="<%= field %>" name="<%= field %>" value="<%= values[field] ?? '' %>" <%= field === 'dateOfBirth' ? 'type=date' : 'type=text' %> required>
+<%- include('../../partials/field-error', { field, errors }) %>
+<% } %>
+</fieldset>
+<fieldset><legend><%= t('group.contact') %></legend>
+<% for (const field of ['phoneNumber','alternatePhone','address','villageNeighbourhood','email']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label><input id="<%= field %>" name="<%= field %>" value="<%= values[field] ?? '' %>">
+<%- include('../../partials/field-error', { field, errors }) %><% } %>
+</fieldset>
+<fieldset><legend><%= t('group.nextOfKin') %></legend>
+<% for (const field of ['nextOfKinName','nextOfKinPhone']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label><input id="<%= field %>" name="<%= field %>" value="<%= values[field] ?? '' %>" required>
+<%- include('../../partials/field-error', { field, errors }) %><% } %>
+</fieldset>
+<fieldset><legend><%= t('group.emergencyContact') %></legend>
+<% for (const field of ['emergencyContactName','emergencyContactPhone']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label><input id="<%= field %>" name="<%= field %>" value="<%= values[field] ?? '' %>">
+<%- include('../../partials/field-error', { field, errors }) %><% } %>
+</fieldset>
+<button type="submit"><%= t('action.register') %></button>
+</form>
+</main>
+<%- include('../../partials/footer') %>

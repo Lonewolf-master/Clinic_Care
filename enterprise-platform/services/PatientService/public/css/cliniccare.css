@@ -1,0 +1,22 @@
+/* WHAT: Provides a monochrome, high-contrast and tablet-friendly interface. */
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#000000;background:#FFFFFF}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:70rem;padding:1rem;background:#FFFFFF;color:#000000}
+.site-header,nav,form{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.site-header{justify-content:space-between;border-bottom:2px solid #000000;padding:.5rem 0 1rem}
+main{padding:1rem 0}
+label{display:block;font-weight:700;margin:.5rem 0}
+input,select,textarea,button,.button{font:inherit;min-height: 44px;padding:.6rem;border:2px solid #000000;color:#000000;background:#FFFFFF}
+textarea{min-width:16rem;min-height:6rem}
+button,.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
+a{color:#000000}
+a:focus,button:focus,input:focus,select:focus,textarea:focus{outline:3px solid #000000;outline-offset:3px}
+fieldset{border:2px solid #000000;margin:1rem 0;padding:1rem}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.6rem;border-bottom:1px solid #000000}
+tbody tr:nth-child(even){background:#F2F2F2}
+.clinic-id{font-size:1.75rem;font-weight:800}
+.status{border:2px solid #000000;padding:.2rem .5rem;font-weight:800}
+.field-error{font-weight:700;text-decoration:underline}
+.card{border:3px solid #000000;padding:1rem;max-width:34rem}
+@media print{.site-header,nav,button,.button{display:none!important}.card{display:block;border:2px solid #000000}body{max-width:none}}

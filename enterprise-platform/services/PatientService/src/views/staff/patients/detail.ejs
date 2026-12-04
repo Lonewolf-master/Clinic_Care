@@ -1,0 +1,18 @@
+<%# WHAT: Shows the patient record using the controller's role-filtered projection. %>
+<%- include('../../partials/head', { title: t('page.detail.title') }) %>
+<%- include('../../partials/header') %>
+<main><h1><%= t('page.detail.title') %></h1>
+<p class="clinic-id"><%= patient.clinicId %></p>
+<% if (patient.patientId) { %><p><%= t('field.patientId') %>: <%= patient.patientId %></p><% } %>
+<% for (const field of ['firstName','lastName','dateOfBirth','sex','phoneNumber','alternatePhone','address','villageNeighbourhood','nextOfKinName','nextOfKinPhone','emergencyContactName','emergencyContactPhone','email','nationalIdNumber','insuranceNumber','bloodGroup','preferredLanguage']) { if (field in patient && patient[field] != null) { %>
+<p><strong><%= t(`field.${field}`) %>:</strong> <%= field === 'dateOfBirth' ? formatDate(patient[field]) : patient[field] %></p>
+<% } } %>
+<p><strong><%= t('field.status') %>:</strong> <span class="status"><%= t(`status.${patient.status}`) %></span></p>
+<% if (canSeeDeactivationReason && patient.deactivationReason) { %><p><%= t('field.deactivationReason') %>: <%= patient.deactivationReason %></p><% } %>
+<% if (patient.photoUrl) { %><img src="/staff/patients/<%= patient.patientId %>/photo" alt=""><% } else { %><p><%= t('page.photo.none') %></p><% } %>
+<nav>
+<% if (canEdit) { %><a class="button" href="/staff/patients/<%= patient.patientId %>/edit"><%= t('action.edit') %></a><% } %>
+<% if (canCard) { %><a class="button" href="/staff/patients/<%= patient.patientId %>/card"><%= t('action.card') %></a><% } %>
+<% if (canDeactivate) { %><a class="button" href="/staff/patients/<%= patient.patientId %>/deactivate"><%= t('action.deactivate') %></a><% } %>
+<% if (canHistory) { %><a class="button" href="/staff/patients/<%= patient.patientId %>/history"><%= t('action.history') %></a><% } %>
+</nav></main><%- include('../../partials/footer') %>

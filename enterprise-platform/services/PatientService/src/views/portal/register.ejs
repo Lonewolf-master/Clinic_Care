@@ -1,0 +1,9 @@
+<%# WHAT: Collects patient self-registration and portal credentials. %>
+<%- include('../partials/head', { title: t('portal.register') }) %><%- include('../partials/header') %>
+<main><h1><%= t('portal.register') %></h1><p><%= t('portal.registerNotice') %></p>
+<% if (errors.length) { %><div role="alert"><%= t('portal.generic') %></div><% } %>
+<form method="post" action="/portal/register">
+<% for (const field of ['firstName','lastName','dateOfBirth','sex','phoneNumber','nextOfKinName','nextOfKinPhone','villageNeighbourhood','preferredLanguage']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label><input id="<%= field %>" name="<%= field %>" value="<%= values[field] ?? '' %>" required>
+<% } %><label for="password"><%= t('portal.password') %></label><input id="password" name="password" type="password" required>
+<button type="submit"><%= t('portal.register') %></button></form></main><%- include('../partials/footer') %>

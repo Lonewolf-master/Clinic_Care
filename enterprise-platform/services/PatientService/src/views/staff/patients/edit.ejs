@@ -1,0 +1,7 @@
+<%# WHAT: Edits only staff-authorized non-clinical patient fields. %>
+<%- include('../../partials/head', { title: t('action.edit') }) %><%- include('../../partials/header') %>
+<main><h1><%= t('action.edit') %></h1><% if (errors.length) { %><div role="alert"><%= t('validation.summary') %></div><% } %>
+<form method="post" action="/staff/patients/<%= patient.patientId %>/edit">
+<% for (const field of ['firstName','lastName','phoneNumber','alternatePhone','address','villageNeighbourhood','nextOfKinName','nextOfKinPhone','emergencyContactName','emergencyContactPhone','email','nationalIdNumber','insuranceNumber','bloodGroup','preferredLanguage']) { %>
+<label for="<%= field %>"><%= t(`field.${field}`) %></label><input id="<%= field %>" name="<%= field %>" value="<%= values[field] ?? '' %>"><%- include('../../partials/field-error', { field, errors }) %>
+<% } %><button type="submit"><%= t('action.save') %></button></form></main><%- include('../../partials/footer') %>
