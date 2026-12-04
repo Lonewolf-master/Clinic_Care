@@ -1,0 +1,926 @@
+openapi: 3.0.3
+info:
+  title: ClinicCare Billing Service API
+  version: 1.0.0
+  description: >-
+    Proposed Module 6 Billing Service contract. Implemented operations are
+    explicitly scoped to the supplied billing specification. Discounts, credit
+    notes, reconciliation and broker transport remain unavailable pending the
+    decisions recorded in the service documentation.
+  x-owner-service: billing-service
+  x-source-requirements:
+    - FR-BIL-01
+    - FR-BIL-02
+    - FR-BIL-03
+    - FR-BIL-04
+    - FR-BIL-05
+    - FR-BIL-06
+    - FR-BIL-07
+    - FR-BIL-08
+    - BR-BIL-01
+    - BR-BIL-02
+    - BR-BIL-03
+    - BR-BIL-04
+servers:
+  - url: http://localhost:3006
+    description: Proposed local development endpoint; service runs directly on this port.
+tags:
+  - name: Billing
+    description: Tariff administration, invoice lookup, approved tariff item append and cashier payment collection.
+  - name: Health
+    description: Authenticated process liveness and PostgreSQL readiness probes.
+  - name: Developer documentation
+    description: Authenticated Swagger UI and canonical OpenAPI JSON.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/billing/tariffs:
+    get:
+      operationId: listBillingTariffs
+      tags: [Billing]
+      summary: List active service tariffs
+      description: >-
+        Lists active tariffs by default for Cashier or Admin users. Admins may
+        request inactive tariffs for review. Pagination is bounded. Source:
+        FR-BIL-02 and FR-BIL-03; this route shape is a proposed implementation.
+      x-requirements: [FR-BIL-02, FR-BIL-03]
+      parameters:
+        - in: query
+          name: category
+          required: false
+          schema:
+            $ref: '#/components/schemas/TariffCategory'
+        - in: query
+          name: isActive
+          required: false
+          description: Defaults to true; set false to list inactive tariffs.
+          schema:
+            type: boolean
+            default: true
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000
+            default: 0
+      responses:
+        '200':
+          description: Page of service tariffs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      operationId: createBillingTariff
+      tags: [Billing]
+      summary: Create a service tariff
+      description: >-
+        Creates a uniquely coded tariff. Admin only. Requires an
+        Idempotency-Key. Unit prices and names are stored as catalogue data;
+        every mutation is recorded in the billing audit table. The route and
+        supported category set are implementation proposals.
+      x-requirements: [FR-BIL-02, FR-BIL-03]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTariffInput'
+            example:
+              serviceCode: CONSULTATION-GENERAL
+              category: CONSULTATION
+              nameEn: General consultation
+              nameFr: Consultation generale
+              unitPriceXaf: '7500'
+      responses:
+        '201':
+          description: Tariff created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffResponse'
+        '200':
+          description: Idempotent replay of tariff creation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/billing/tariffs/{serviceCode}:
+    patch:
+      operationId: updateBillingTariff
+      tags: [Billing]
+      summary: Update or deactivate a service tariff
+      description: >-
+        Admin-only partial update. Requires an audit reason and Idempotency-Key.
+        Existing invoice line items retain their captured name and price; new
+        lines use the updated tariff. Tariffs are deactivated, not deleted.
+        The route is a proposed implementation of FR-BIL-02.
+      x-requirements: [FR-BIL-02]
+      parameters:
+        - in: path
+          name: serviceCode
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 80
+            pattern: '^[A-Za-z0-9._-]{1,80}$'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTariffInput'
+            example:
+              unitPriceXaf: '8000'
+              reason: Approved annual tariff review
+      responses:
+        '200':
+          description: Tariff updated or idempotently replayed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/billing/invoices:
+    get:
+      operationId: listBillingInvoices
+      tags: [Billing]
+      summary: List invoices
+      description: >-
+        Lists billing invoices for Cashier or Admin users. This is read-only.
+        A patient ID filter narrows the result; omitting it returns a bounded
+        clinic-wide list. Receptionist access is withheld until Patient Service
+        lookup and patient-scope authorization are defined. Source: FR-BIL-02,
+        FR-BIL-11. The route and pagination parameters are proposed by Module 6.
+      x-requirements: [FR-BIL-02, FR-BIL-11]
+      parameters:
+        - in: query
+          name: patientId
+          required: false
+          description: Patient Service UUID; no Patient Service database access is performed.
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: status
+          required: false
+          schema:
+            $ref: '#/components/schemas/InvoiceStatus'
+        - in: query
+          name: limit
+          required: false
+          description: Proposed maximum page size is 100; default is 25.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+        - in: query
+          name: offset
+          required: false
+          description: Proposed bounded offset pagination.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000
+            default: 0
+      responses:
+        '200':
+          description: Page of invoice summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceListResponse'
+              example:
+                data:
+                  - invoiceId: 7df7ceea-e702-4ea6-9d22-23e693c312d5
+                    invoiceNumber: INV-2026-000001
+                    patientId: 809f0c49-67c4-48b0-8d91-5f5ca45ef0aa
+                    status: UNPAID
+                    subtotalXaf: '7500'
+                    discountXaf: '0'
+                    netTotalXaf: '7500'
+                    amountPaidXaf: '0'
+                    balanceDueXaf: '7500'
+                    createdAt: '2026-12-04T10:00:00.000Z'
+                    updatedAt: '2026-12-04T10:00:00.000Z'
+                meta:
+                  correlationId: 92456d79-0601-4826-9cb6-40163f62f5b2
+                  page:
+                    limit: 25
+                    offset: 0
+                    total: '1'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/billing/invoices/{id}:
+    get:
+      operationId: getBillingInvoice
+      tags: [Billing]
+      summary: Get an itemized invoice
+      description: >-
+        Returns an invoice, its line items and committed payments to a Cashier
+        or Admin. This is read-only and reveals no patient name or contact data.
+        Source: FR-BIL-02, FR-BIL-11. Invoice IDs are service-owned UUIDs.
+      x-requirements: [FR-BIL-02, FR-BIL-11]
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          description: Itemized invoice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/billing/invoices/{id}/items:
+    post:
+      operationId: appendManualInvoiceItem
+      tags: [Billing]
+      summary: Append a tariff item to an unpaid invoice
+      description: >-
+        Appends one active ServiceTariff item to an UNPAID invoice. Only Cashier
+        or Admin may call this operation; the service obtains price and
+        description from its own tariff record and does not accept a client
+        price. The invoice row is locked during the operation, and line items
+        are immutable after the first payment. Requires Idempotency-Key for
+        safe retries. Source: FR-BIL-03, FR-BIL-08, BR-BIL-02, BR-BIL-03.
+        Tariff seed values still require approval.
+      x-requirements: [FR-BIL-03, FR-BIL-08, BR-BIL-02, BR-BIL-03]
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppendItemInput'
+            example:
+              serviceCode: CONSULTATION-GENERAL
+              quantity: 1
+      responses:
+        '201':
+          description: Tariff item appended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetailResponse'
+        '200':
+          description: Idempotent replay of a previously committed item append.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/billing/invoices/{id}/payments:
+    post:
+      operationId: recordInvoicePayment
+      tags: [Billing]
+      summary: Record a cashier payment and issue a receipt
+      description: >-
+        Records one positive, whole-XAF payment against an UNPAID or
+        PARTIALLY_PAID invoice. Only Cashier may call this operation. The
+        invoice row is locked so concurrent payments cannot overpay; an
+        Idempotency-Key is mandatory. MTN MoMo and Orange Money payments
+        require an external reference.
+        Insurance/Corporate settlement is blocked pending payer and
+        reconciliation approval. The transaction creates a
+        sequential REC-YYYY-NNNNNN receipt and durable outbox records in the
+        same PostgreSQL transaction. No provider is contacted. Source:
+        FR-BIL-04 through FR-BIL-08, BR-BIL-01 through BR-BIL-05.
+      x-requirements:
+        - FR-BIL-04
+        - FR-BIL-05
+        - FR-BIL-06
+        - FR-BIL-07
+        - FR-BIL-08
+        - BR-BIL-01
+        - BR-BIL-02
+        - BR-BIL-03
+        - BR-BIL-05
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordPaymentInput'
+            examples:
+              cash:
+                value:
+                  amountXaf: '5000'
+                  paymentMethod: CASH_XAF
+              mobileMoney:
+                value:
+                  amountXaf: '2500'
+                  paymentMethod: MTN_MOMO
+                  externalRef: MOMO-SYNTHETIC-001
+      responses:
+        '201':
+          description: Payment committed and receipt issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '200':
+          description: Idempotent replay; returns the original payment and receipt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /health/live:
+    get:
+      operationId: getBillingLiveness
+      tags: [Health]
+      summary: Check process liveness
+      description: Authenticated process liveness probe; it does not check PostgreSQL. Public probe policy is not available, so authentication remains required.
+      responses:
+        '200':
+          description: Process is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                data:
+                  status: ok
+                meta:
+                  correlationId: 92456d79-0601-4826-9cb6-40163f62f5b2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /health/ready:
+    get:
+      operationId: getBillingReadiness
+      tags: [Health]
+      summary: Check service readiness
+      description: Authenticated readiness probe; returns ready only when PostgreSQL is reachable and the billing schema exists.
+      responses:
+        '200':
+          description: Required PostgreSQL dependency is reachable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                data:
+                  status: ready
+                meta:
+                  correlationId: 92456d79-0601-4826-9cb6-40163f62f5b2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /docs/openapi.json:
+    get:
+      operationId: getBillingOpenApiDocument
+      tags: [Developer documentation]
+      summary: Retrieve the canonical OpenAPI document
+      description: Returns the same OpenAPI 3.0.3 YAML contract used by Swagger UI; available only when API_DOCS_ENABLED=true.
+      responses:
+        '200':
+          description: Parsed OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /docs:
+    get:
+      operationId: getBillingSwaggerUi
+      tags: [Developer documentation]
+      summary: Open Swagger UI
+      description: Authenticated, interactive API documentation for local development; disabled in production.
+      responses:
+        '200':
+          description: Swagger UI HTML.
+          content:
+            text/html:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    InvoiceId:
+      in: path
+      name: id
+      required: true
+      description: Billing Service invoice UUID.
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: Client-generated retry key; reuse only for the identical operation and body.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]{8,128}$'
+  schemas:
+    InvoiceStatus:
+      type: string
+      enum: [UNPAID, PARTIALLY_PAID, PAID, VOIDED]
+    PaymentMethod:
+      type: string
+      enum: [CASH_XAF, MTN_MOMO, ORANGE_MONEY, INSURANCE_CORPORATE]
+      description: INSURANCE_CORPORATE is reserved in the enum but rejected until payer and reconciliation policy is approved.
+    TariffCategory:
+      type: string
+      enum: [CONSULTATION, LABORATORY, PROCEDURE, CONSUMABLE]
+    HealthResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [ok, ready]
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    ServiceTariff:
+      type: object
+      required: [serviceCode, category, nameEn, nameFr, unitPriceXaf, isActive, createdAt, updatedAt]
+      properties:
+        serviceCode:
+          type: string
+          minLength: 1
+          maxLength: 80
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        nameEn:
+          type: string
+          maxLength: 250
+        nameFr:
+          type: string
+          maxLength: 250
+        unitPriceXaf:
+          $ref: '#/components/schemas/XafAmount'
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    InvoiceSummary:
+      type: object
+      required: [invoiceId, invoiceNumber, patientId, status, subtotalXaf, discountXaf, netTotalXaf, amountPaidXaf, balanceDueXaf, createdAt, updatedAt]
+      properties:
+        invoiceId:
+          type: string
+          format: uuid
+        invoiceNumber:
+          type: string
+          pattern: '^INV-[0-9]{4}-[0-9]{6,}$'
+        patientId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        subtotalXaf:
+          $ref: '#/components/schemas/XafAmount'
+        discountXaf:
+          $ref: '#/components/schemas/XafAmount'
+        netTotalXaf:
+          $ref: '#/components/schemas/XafAmount'
+        amountPaidXaf:
+          $ref: '#/components/schemas/XafAmount'
+        balanceDueXaf:
+          $ref: '#/components/schemas/XafAmount'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    InvoiceLineItem:
+      type: object
+      required: [lineItemId, category, description, quantity, unitPriceXaf, lineTotalXaf, createdAt]
+      properties:
+        lineItemId:
+          type: string
+          format: uuid
+        category:
+          type: string
+          enum: [CONSULTATION, LABORATORY, PHARMACY, PROCEDURE, CONSUMABLE]
+        description:
+          type: string
+          maxLength: 250
+        quantity:
+          type: integer
+          minimum: 1
+        unitPriceXaf:
+          $ref: '#/components/schemas/XafAmount'
+        lineTotalXaf:
+          $ref: '#/components/schemas/XafAmount'
+        createdAt:
+          type: string
+          format: date-time
+    Payment:
+      type: object
+      required: [paymentId, receiptNumber, amountXaf, paymentMethod, collectedBy, paidAt]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        receiptNumber:
+          type: string
+          pattern: '^REC-[0-9]{4}-[0-9]{6,}$'
+        amountXaf:
+          $ref: '#/components/schemas/XafAmount'
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        externalRef:
+          type: string
+          maxLength: 100
+          nullable: true
+        collectedBy:
+          type: string
+          format: uuid
+        paidAt:
+          type: string
+          format: date-time
+    InvoiceDetail:
+      allOf:
+        - $ref: '#/components/schemas/InvoiceSummary'
+        - type: object
+          required: [encounterId, lineItems, payments]
+          properties:
+            encounterId:
+              type: string
+              format: uuid
+              nullable: true
+            lineItems:
+              type: array
+              items:
+                $ref: '#/components/schemas/InvoiceLineItem'
+            payments:
+              type: array
+              items:
+                $ref: '#/components/schemas/Payment'
+    XafAmount:
+      type: string
+      pattern: '^(0|[1-9][0-9]*)$'
+      description: Whole XAF amount serialized as a decimal string to preserve integer precision.
+      example: '12500'
+    AppendItemInput:
+      type: object
+      additionalProperties: false
+      required: [serviceCode, quantity]
+      properties:
+        serviceCode:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: '^[A-Za-z0-9._-]{1,80}$'
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    RecordPaymentInput:
+      type: object
+      additionalProperties: false
+      required: [amountXaf, paymentMethod]
+      properties:
+        amountXaf:
+          allOf:
+            - $ref: '#/components/schemas/XafAmount'
+            - minLength: 1
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        externalRef:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Required for MTN_MOMO and ORANGE_MONEY; absent for CASH_XAF. Insurance settlement is blocked.
+    CreateTariffInput:
+      type: object
+      additionalProperties: false
+      required: [serviceCode, category, nameEn, nameFr, unitPriceXaf]
+      properties:
+        serviceCode:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: '^[A-Za-z0-9._-]{1,80}$'
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        nameEn:
+          type: string
+          minLength: 1
+          maxLength: 250
+        nameFr:
+          type: string
+          minLength: 1
+          maxLength: 250
+        unitPriceXaf:
+          $ref: '#/components/schemas/XafAmount'
+    UpdateTariffInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      anyOf:
+        - required: [nameEn]
+        - required: [nameFr]
+        - required: [unitPriceXaf]
+        - required: [isActive]
+      properties:
+        nameEn:
+          type: string
+          minLength: 1
+          maxLength: 250
+        nameFr:
+          type: string
+          minLength: 1
+          maxLength: 250
+        unitPriceXaf:
+          $ref: '#/components/schemas/XafAmount'
+        isActive:
+          type: boolean
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 250
+    InvoiceListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceSummary'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    TariffListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceTariff'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    TariffResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ServiceTariff'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    InvoiceDetailResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/InvoiceDetail'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    PaymentResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [invoice, payment, receiptHtml, idempotentReplay]
+          properties:
+            invoice:
+              $ref: '#/components/schemas/InvoiceDetail'
+            payment:
+              $ref: '#/components/schemas/Payment'
+            receiptHtml:
+              type: string
+              description: Printable HTML receipt with 80 mm layout; patient name is unavailable until Patient Service integration is approved.
+            idempotentReplay:
+              type: boolean
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    ResponseMeta:
+      type: object
+      required: [correlationId]
+      properties:
+        correlationId:
+          type: string
+        idempotentReplay:
+          type: boolean
+    PageMeta:
+      allOf:
+        - $ref: '#/components/schemas/ResponseMeta'
+        - type: object
+          required: [page]
+          properties:
+            page:
+              type: object
+              required: [limit, offset, total]
+              properties:
+                limit:
+                  type: integer
+                offset:
+                  type: integer
+                total:
+                  type: string
+                  pattern: '^(0|[1-9][0-9]*)$'
+    ErrorResponse:
+      type: object
+      required: [error, correlationId]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+        correlationId:
+          type: string
+  responses:
+    BadRequest:
+      description: Invalid JSON, UUID, query parameter or Idempotency-Key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthenticated:
+      description: Missing or invalid JWT.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Authenticated caller lacks the required billing role or scope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Requested billing invoice or tariff does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Invoice is locked, policy blocks the operation, catalogue data conflicts, or the idempotency key conflicts with a prior request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unprocessable:
+      description: Business rule or field validation failed, including overpayment.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Unexpected server error; response contains no internal exception details.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: Request body exceeds the proposed 64 KiB limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unavailable:
+      description: PostgreSQL or another required dependency is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
