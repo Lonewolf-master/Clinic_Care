@@ -1,0 +1,87 @@
+[
+  {
+    "name": "M2 — Appointment & Queue",
+    "module": "M2 — Appointment & Queue",
+    "slug": "appointment-service",
+    "target": "http://localhost:3001",
+    "targetEnv": "APPOINTMENT_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/appointment-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/api/v1",
+    "routePrefixes": [
+      "/api/v1/appointments",
+      "/api/v1/queue",
+      "/api/v1/schedule-config"
+    ],
+    "rewritePrefixFrom": "/api/v1",
+    "rewritePrefixTo": "/api"
+  },
+  {
+    "name": "M5 — Pharmacy & Inventory",
+    "module": "M5 — Pharmacy & Inventory",
+    "slug": "pharmacy-service",
+    "target": "http://localhost:3005",
+    "targetEnv": "PHARMACY_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/pharmacy-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/drugs",
+      "/api/v1/inventory",
+      "/api/v1/prescriptions"
+    ]
+  },
+  {
+    "name": "M6 — Billing & Invoicing",
+    "module": "M6 — Billing & Invoicing",
+    "slug": "billing-service",
+    "target": "http://localhost:3006",
+    "targetEnv": "BILLING_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/billing-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/billing"
+    ]
+  },
+  {
+    "name": "M7 — Reporting & Analytics",
+    "module": "M7 — Reporting & Analytics",
+    "slug": "reporting-service",
+    "target": "http://localhost:3007",
+    "targetEnv": "REPORTING_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/reporting-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/reports"
+    ]
+  },
+  {
+    "name": "M8 — Notifications & Alerts",
+    "module": "M8 — Notifications & Alerts",
+    "slug": "notification-service",
+    "target": "http://localhost:3008",
+    "targetEnv": "NOTIFICATION_SERVICE_URL",
+    "openApiPath": "/api-docs.json",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/notifications"
+    ]
+  },
+  {
+    "name": "M9 — Identity, Access & Audit",
+    "module": "M9 — Identity, Access & Audit",
+    "slug": "identity-service",
+    "target": "http://localhost:3002",
+    "targetEnv": "IDENTITY_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/identity-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/auth",
+      "/api/v1/users",
+      "/api/v1/audit-logs"
+    ]
+  }
+]

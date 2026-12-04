@@ -59,6 +59,7 @@ export function loadConfig(env = process.env) {
     throw new Error('API_DOCS_ENABLED must be false in production');
   }
   const clinicName = env.CLINIC_NAME?.trim() || 'Santé Plus Polyclinic Bamenda';
+  // eslint-disable-next-line no-control-regex -- reject control characters in configuration.
   if (clinicName.length > 120 || /[\u0000-\u001f\u007f]/.test(clinicName)) {
     throw new Error('CLINIC_NAME must be at most 120 printable characters');
   }

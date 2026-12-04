@@ -1,19 +1,21 @@
-const express = require('express');
-const swaggerSpec = require('../config/swagger');
-const notificationRoutes = require('./notification.routes');
+import express from 'express';
+import swaggerSpec from '../config/swagger.js';
+import notificationRoutes from './notification.routes.js';
 
 const router = express.Router();
 
-// Raw OpenAPI Spec endpoint consumed by API Gateway
-router.get('/api-docs.json', (req, res) => {
-  res.setHeader('Content-Type', 'application/json');
-  res.send(swaggerSpec);
+router.get('/api-docs.json', (_req, res) => {
+  res.json(swaggerSpec);
 });
 
-router.get('/health', (req, res) => {
+router.get('/docs/openapi.json', (_req, res) => {
+  res.json(swaggerSpec);
+});
+
+router.get('/health', (_req, res) => {
   res.json({ status: 'OK', service: 'notification-service' });
 });
 
 router.use('/api/v1/notifications', notificationRoutes);
 
-module.exports = router;
+export default router;

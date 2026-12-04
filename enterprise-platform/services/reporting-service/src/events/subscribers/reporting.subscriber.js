@@ -24,6 +24,7 @@ function assertKeys(value, required, optional = []) {
 }
 
 function requiredText(value, label, max = 150) {
+  // eslint-disable-next-line no-control-regex -- reject control characters in external data.
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f\u007f]/.test(value)) {
     throw validationError(`${label} is invalid`);
   }
