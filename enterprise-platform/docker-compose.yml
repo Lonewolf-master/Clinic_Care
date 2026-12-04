@@ -8,10 +8,10 @@ services:
     environment:
       - PORT=8000
       - NODE_ENV=development
-      - APPOINTMENT_SVC_URL=http://appointment-service:3001
-      - IDENTITY_SVC_URL=http://identity-service:3002
-      - PHARMACY_SVC_URL=http://pharmacy-service:3005
-      # Name read by gateway services.json (targetEnv)
+      # Names read by gateway/api-gateway/src/config/services.json (targetEnv).
+      - APPOINTMENT_SERVICE_URL=http://appointment-service:3001
+      - IDENTITY_SERVICE_URL=http://identity-service:3002
+      - PHARMACY_SERVICE_URL=http://pharmacy-service:3005
       - LABORATORY_SERVICE_URL=http://laboratory-service:3004
     depends_on:
       - appointment-service
