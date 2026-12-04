@@ -93,8 +93,8 @@ describe('authentication', () => {
     }
   });
 
-  it('keeps /health open without a token', async () => {
-    const res = await request(app).get('/health');
+  it('keeps the health probe open without a token', async () => {
+    const res = await request(app).get('/health/live');
     expect(res.status).toBe(200);
   });
 });

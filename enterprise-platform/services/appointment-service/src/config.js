@@ -65,6 +65,9 @@ export function loadConfig(env = process.env) {
   return {
     port: int(env.PORT, 3001),
     nodeEnv: env.NODE_ENV || 'development',
+    logLevel: oneOf('LOG_LEVEL', env.LOG_LEVEL, ['debug', 'info', 'warn', 'error'], 'info'),
+    // AGENTS.md §7.3: on by default except in production.
+    apiDocsEnabled: bool('API_DOCS_ENABLED', env.API_DOCS_ENABLED, (env.NODE_ENV || 'development') !== 'production'),
     apiPrefix: env.API_PREFIX ?? '/api',
     clinicTz: env.CLINIC_TZ || 'Africa/Douala',
     databaseUrl: env.DATABASE_URL || 'postgres://clinic:clinic@localhost:5433/clinic_care',

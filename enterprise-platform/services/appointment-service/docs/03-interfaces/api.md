@@ -1,5 +1,11 @@
 # REST & Real-Time API Specification — `appointment-svc`
 
+> **Live contract:** [`openapi/openapi.yaml`](../../openapi/openapi.yaml) is the canonical contract (OpenAPI 3.0.3). With the service running, open **http://localhost:3001/docs** for Swagger UI (use **Authorize** with an Identity Service JWT, then **Try it out**) or fetch `/docs/openapi.json`. `test/openapi.test.js` fails if a route is added without documenting it, or documented without existing.
+>
+> **Example workflow without a frontend:** create/find a patient (M1) and a doctor user (Identity) → `POST /api/appointments` → on the day `PUT /api/appointments/{id}/checkin` → doctor `PUT /api/queue/{queueEntryId}/call` → Clinical Service `POST /internal/events` (`encounter.finalised`, header `X-Internal-Token`).
+>
+> **Known contract gaps:** most operations are `[PROPOSED]` (`x-decision-status`); response bodies are not yet validated against the schema at runtime; health endpoints are public pending an approved health policy.
+
 **Base URL:** `/api/v1` (or `/api` depending on API Gateway prefix — align with monorepo gateway in Step 0; note `CC-M2-SPEC-v1.0` states Base URL `/api/v1` while endpoint headers omit `/v1`).  
 **Authentication:** All external endpoints require `Authorization: Bearer <JWT>`.  
 **Correlation:** Accept/propagate `X-Correlation-ID` (`SRS-INT-24`).

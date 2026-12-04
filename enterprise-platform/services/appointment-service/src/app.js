@@ -1,7 +1,10 @@
 import express from 'express';
 import { authenticate } from './auth/authenticate.js';
-import { requestId, sendError, sendSuccess } from './http/envelope.js';
+import { requestId, sendError } from './http/envelope.js';
+import { docsRoutes } from './http/docs.js';
 import { AppError } from './http/errors.js';
+import { healthRoutes } from './http/health.js';
+import { requestLogger, silentLogger } from './logger.js';
 import { internalEventsRouter } from './routes/internal-events.js';
 
 /**
@@ -17,23 +20,19 @@ import { internalEventsRouter } from './routes/internal-events.js';
  * @param {object} [deps.outbox]          OutboxDispatcher (wake() after commits that queue events)
  * @param {object} [deps.queueHub]      QueueHub for live queue pushes
  * @param {Function[]} [deps.routes]    (router, deps) => void — mounts M2 routes
+ * @param {object} [deps.logger]        createLogger() result (structured JSON logs)
  */
 export function createApp(deps) {
-  const { config, pool, verifyToken, routes = [] } = deps;
+  const { config, verifyToken, routes = [], logger = silentLogger } = deps;
   const app = express();
   app.disable('x-powered-by');
   app.use(requestId);
+  app.use(requestLogger(logger));
   app.use(express.json({ limit: '100kb' }));
 
-  // Unauthenticated liveness/readiness probe used by Docker and the gateway.
-  app.get('/health', async (req, res) => {
-    try {
-      await pool.query('SELECT 1');
-      return sendSuccess(req, res, { service: 'appointment-svc', db: 'up' });
-    } catch {
-      return sendError(req, res, 503, 'SERVICE_UNAVAILABLE', 'Database is not reachable');
-    }
-  });
+  // Unauthenticated probes: /health/live, /health/ready (and legacy /health).
+  healthRoutes(app, deps);
+  if (config.apiDocsEnabled) docsRoutes(app);
 
   // Service-to-service events (encounter.finalised); shared-secret protected, not JWT.
   app.use('/internal/events', internalEventsRouter(deps));
@@ -56,7 +55,7 @@ export function createApp(deps) {
     if (err.type === 'entity.parse.failed') {
       return sendError(req, res, 400, 'INVALID_JSON', 'Request body is not valid JSON');
     }
-    console.error(`[${req.id}]`, err);
+    logger.error('unhandled error', { correlationId: req.id, err });
     return sendError(req, res, 500, 'INTERNAL_ERROR', 'An unexpected error occurred');
   });
 

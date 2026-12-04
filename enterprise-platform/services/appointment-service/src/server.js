@@ -6,18 +6,21 @@ import { loadConfig } from './config.js';
 import { migrate } from './db/migrate.js';
 import { createPool } from './db/pool.js';
 import { createEventBus } from './events/event-bus.js';
+import { createLogger } from './logger.js';
 import { OutboxDispatcher } from './events/outbox.js';
 import { QueueHub } from './queue/realtime.js';
 import { routes } from './routes/index.js';
 
 const config = loadConfig();
+const logger = createLogger({ env: config.nodeEnv, level: config.logLevel });
 const pool = createPool(config);
 
 if (config.runMigrations) {
-  await migrate(pool, { dbSchema: config.dbSchema, log: (m) => console.log(`[migrate] ${m}`) });
+  await migrate(pool, { dbSchema: config.dbSchema, log: (m) => logger.info(m, { component: 'migrate' }) });
 }
 
-const outbox = new OutboxDispatcher({ pool, eventBus: createEventBus(config), ...config.outbox });
+const eventBus = createEventBus(config, { logger: logger.child({ component: 'events' }) });
+const outbox = new OutboxDispatcher({ pool, eventBus, logger: logger.child({ component: 'outbox' }), ...config.outbox });
 outbox.start();
 
 const app = createApp({
@@ -29,14 +32,15 @@ const app = createApp({
   outbox,
   queueHub: new QueueHub(),
   routes,
+  logger,
 });
 
 const server = app.listen(config.port, () => {
-  console.log(`appointment-svc listening on :${config.port} (schema ${config.dbSchema}, prefix ${config.apiPrefix})`);
+  logger.info('listening', { port: config.port, dbSchema: config.dbSchema, apiPrefix: config.apiPrefix, apiDocs: config.apiDocsEnabled });
 });
 
 function shutdown(signal) {
-  console.log(`${signal} received, shutting down`);
+  logger.info('shutting down', { signal });
   // Stop taking requests, let the outbox finish its current batch, then close the pool.
   server.close(() => outbox.stop().then(() => pool.end()).finally(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();

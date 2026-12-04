@@ -5,6 +5,20 @@ import { fileURLToPath } from 'node:url';
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../migrations');
 const LOCK_KEY = 4_200_202; // arbitrary, stable advisory-lock key for this service
 
+/** Migration files not yet recorded in schema_migrations (readiness check). */
+export async function pendingMigrations(db) {
+  const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql'));
+  let applied = [];
+  try {
+    ({ rows: applied } = await db.query('SELECT name FROM schema_migrations'));
+  } catch (err) {
+    if (err.code === '42P01') return files.sort(); // table missing: nothing applied yet
+    throw err;
+  }
+  const done = new Set(applied.map((r) => r.name));
+  return files.filter((f) => !done.has(f)).sort();
+}
+
 /**
  * Applies pending `migrations/*.sql` files, in filename order, to the
  * service's private schema. Each file runs in its own transaction. An

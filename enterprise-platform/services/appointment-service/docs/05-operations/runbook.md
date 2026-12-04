@@ -36,7 +36,8 @@ Recommended CI stages on every Pull Request:
 ## 3. Production / Clinic LAN Operations (`NFR-REL-01`, `SRS-REL-02/03`)
 
 - **Availability Target:** 99.5% uptime during clinic working hours (Mon–Sat); automatic container restart policy (`restart: unless-stopped`) ensures recovery within **≤ 5 minutes** after unexpected server restart.
-- **Health Probe:** Configure Docker `HEALTHCHECK` on `GET /health` (checks DB connectivity).
+- **Health Probes:** liveness `GET /health/live`, readiness `GET /health/ready` (DB + migrations; the Docker `HEALTHCHECK` uses it). A `503` with `migrations: pending` means the service started with `RUN_MIGRATIONS=false` — run `npm run migrate`.
+- **API docs:** `http://localhost:3001/docs` (Swagger UI, Try it out, Authorize with a JWT) and `/docs/openapi.json`, when `API_DOCS_ENABLED=true` (default outside production).
 - **Daily Queue Rollover:** Queue numbering resets at `00:00` in `CLINIC_TIMEZONE` (`Africa/Douala`) automatically because `queue_date` partitions sequence lookups (`CONS BR-APT-01`).
 - **Outbox statuses:** `PENDING` (waiting or retrying), `PUBLISHED`, `UNROUTED` (no consumer URL / transport configured — expected while sibling services do not exist), `DEAD_LETTER`. Check backlog with `SELECT status, count(*) FROM appointment_svc.outbox_events GROUP BY status;`. Dead letters also log `[outbox] ALERT dead-lettered ...` at error level.
 - **Replaying UNROUTED events** once a consumer URL is configured: `UPDATE appointment_svc.outbox_events SET status = 'PENDING', next_attempt_at = NOW() WHERE status = 'UNROUTED';` — consumers must deduplicate on `eventId`.

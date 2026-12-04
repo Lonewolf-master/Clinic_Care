@@ -16,6 +16,8 @@
 | `NOTIFICATION_SVC_URL` | `http://notification-svc:8084` | Target for `appointment.*` / `queue.called` events in HTTP mode |
 | `CLINICAL_SVC_URL` | `http://clinical-svc:8083` | Target for `appointment.checked_in` / `appointment.started` in HTTP mode |
 | `REPORTING_SVC_URL` | `http://reporting-svc:8085` | Target for `appointment.completed` in HTTP mode |
+| `LOG_LEVEL` | `info` | Minimum level written to the JSON log (`debug`, `info`, `warn`, `error`) |
+| `API_DOCS_ENABLED` | `true` (`false` when `NODE_ENV=production`) | Serves `/docs` and `/docs/openapi.json` (AGENTS.md §7.3). Keep off in production unless protected |
 | `OUTBOX_POLL_INTERVAL_MS` | `1000` | How often the outbox dispatcher looks for due events (it is also woken right after each commit) |
 | `OUTBOX_MAX_ATTEMPTS` | `8` | Delivery attempts before an event becomes `DEAD_LETTER` (operational default, not an approved target) |
 | `OUTBOX_BASE_DELAY_MS` / `OUTBOX_MAX_DELAY_MS` | `1000` / `300000` | Exponential backoff between attempts (with 50–100 % jitter), capped |

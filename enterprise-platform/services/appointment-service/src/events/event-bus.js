@@ -1,3 +1,4 @@
+import { defaultLogger } from '../logger.js';
 import { randomUUID } from 'node:crypto';
 import { OUTBOX_SOURCE } from './outbox.js';
 
@@ -47,7 +48,7 @@ function adHocEnvelope(topic, payload) {
 
 /** Prototype transport allowed by OD-08: POSTs each event to the consumer's `/internal/events`. */
 export class HttpEventBus {
-  constructor({ services, fetchImpl = fetch, timeoutMs = 3000, logger = console }) {
+  constructor({ services, fetchImpl = fetch, timeoutMs = 3000, logger = defaultLogger }) {
     this.services = services;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
@@ -90,7 +91,7 @@ export class HttpEventBus {
  * technology is undecided, so nothing is sent; outbox rows are parked as UNROUTED.
  */
 export class AsyncEventBus {
-  constructor({ logger = console } = {}) {
+  constructor({ logger = defaultLogger } = {}) {
     this.logger = logger;
   }
 

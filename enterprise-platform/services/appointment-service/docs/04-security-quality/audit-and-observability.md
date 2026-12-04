@@ -21,7 +21,8 @@ Per `CC-M2-SPEC-v1.0` §2.5, §5.2 and `CC-M2-CONS-v1.1` §6.2 & §13 (`OD-M2-17
 
 ## 3. Operational Metrics & Alerts
 
-- **Health Check:** `GET /health` checks PostgreSQL (`SELECT 1` on `appointment_svc`) and returns `200 OK` / `503 Service Unavailable`.
+- **Health Checks (implemented):** `GET /health/live` — process is up, never touches the database. `GET /health/ready` — `200` only when PostgreSQL answers and every file in `migrations/` is recorded in `schema_migrations`; otherwise `503 SERVICE_UNAVAILABLE` with `details.checks` (`database`, `migrations`). `GET /health` is a deprecated alias of ready. Docker `HEALTHCHECK` uses `/health/ready`.
+- **Logging (implemented, `src/logger.js`):** one JSON object per line on stdout with `timestamp`, `level`, `service`, `env`, `message`, plus context (`correlationId`, `component`). Each request logs `method`, route pattern (e.g. `/api/appointments/:id` — never the query string), `status`, `durationMs`, `userRole`. Bodies, tokens and patient names/phones/reasons are never logged. `LOG_LEVEL` = `debug`|`info`|`warn`|`error` (default `info`). Outbox dead letters log at `error` with `[outbox] ALERT`.
 - **Key Metrics to Expose/Track:**
   - Request latency p50/p95/p99 per endpoint (alert if `POST /appointments` or `GET /queue` approaches `2000ms` SLA).
   - Outbox queue depth & `DEAD_LETTER` count (alert Admin immediately on dead-letter events per `SRS-INT-29`).

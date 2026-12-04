@@ -4,6 +4,10 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 
 ## [Unreleased]
 ### Added
+- OpenAPI 3.0.3 contract `openapi/openapi.yaml` covering every route, served as `GET /docs/openapi.json` with Swagger UI at `/docs` (Try it out, bearer Authorize) when `API_DOCS_ENABLED` (default on outside production). Contract test fails on undocumented or phantom routes.
+- `GET /health/live` (process up) and `GET /health/ready` (database reachable and all migrations applied); `/health` kept as a deprecated alias of ready. Docker `HEALTHCHECK` now uses `/health/ready`.
+- Structured JSON logging (`src/logger.js`, `LOG_LEVEL`): timestamp, level, service, env, correlation id; one access-log line per request with route pattern, status and duration — no query strings, bodies or tokens.
+- Dependencies `yaml`, `swagger-ui-express`.
 - Policy switches for open decisions, validated at startup (`configuration.md` §2): `DUPLICATE_SAME_DAY_MODE` (WARN/BLOCK), `QUEUE_NUMBER_SCOPE` (PER_DOCTOR/CLINIC_WIDE), `QUEUE_TWO_STEP_CALL`, `NOSHOW_GRACE_MINUTES`, `ENABLE_REMINDER_24H`, `ENABLE_QUEUE_CALLED_SMS`. `WALKIN_CREATE_APPOINTMENT=false`, `OFFLINE_QUEUE_WRITES_ENABLED=true` and `PER_DEPARTMENT` are refused until decided.
 - Same-day duplicate check (CMP-APT-002) on booking and reschedule: `409 DUPLICATE_PATIENT_APPOINTMENT`, overridable with `confirmDuplicate: true` in WARN mode; overrides are audited.
 - Two-step queue call: `CALLED` status and `PUT /api/queue/{id}/start`; `consultation_started_at` recorded and used for consultation duration.
@@ -21,6 +25,8 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 - Migration `003_history_queue_number_audit_context.sql` (expand-only, forward-only): `appointment_history`; `queue_entries.queue_number/patient_id/created_by/updated_at` with backfill; `audit_logs.actor_role/correlation_id`. Runs at startup before traffic.
 - `migrate()` option `until` (tests only) to check migrations against older data.
 ### Changed
+- `/health` response is now the readiness body (`{ service, status, checks }`) instead of `{ service, db }`.
+- Logs are JSON lines instead of plain text.
 - Published event envelope now carries `eventId` (stable across retries), `eventType`, `eventVersion` and `correlationId`; `topic` kept for compatibility. HTTP mode forwards `X-Correlation-ID`.
 - Cancellation looks up the patient phone and doctor name before its transaction instead of after the response (no locks held during the calls; lookup failure still never blocks the cancel).
 - Graceful shutdown waits for the outbox's current batch before closing the pool.
@@ -45,4 +51,4 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 - Imported the M2 documentation set (CC-M2-SPEC-v1.0 + CC-M2-CONS-v1.1 synthesis) into `docs/` per AGENTS.md §14; updated paths, port (3001), local DB URL and compose service name to match this repo.
 - Default port `5002` → `3001`; package renamed `appointment-svc` → `appointment-service`.
 ### Known gaps (not yet implemented — see docs/)
-- OpenAPI contract + `/docs`, `/health/live` + `/health/ready`, structured logging.
+- Move to Neon Postgres; response bodies not validated against the OpenAPI schema at runtime.
