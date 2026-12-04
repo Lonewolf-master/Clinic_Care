@@ -14,15 +14,19 @@ export function parseKey(value) {
 
 export function seal(key, plaintext) {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return ['v1', iv, cipher.getAuthTag(), data].map((p) => (typeof p === 'string' ? p : p.toString('base64url'))).join('.');
 }
 
 export function open(key, sealed) {
-  const [version, iv, tag, data] = String(sealed).split('.');
-  if (version !== 'v1') throw new Error('unknown secret format');
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
-  return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+  const parts = String(sealed).split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') throw new Error('unknown secret format');
+  const [, encodedIv, encodedTag, encodedData] = parts;
+  const iv = Buffer.from(encodedIv, 'base64url');
+  const tag = Buffer.from(encodedTag, 'base64url');
+  if (iv.length !== 12 || tag.length !== 16) throw new Error('invalid secret format');
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(Buffer.from(encodedData, 'base64url')), decipher.final()]).toString('utf8');
 }
