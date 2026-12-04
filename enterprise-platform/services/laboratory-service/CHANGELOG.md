@@ -1,0 +1,24 @@
+# Changelog — laboratory-service (laboratory-svc, Module M4)
+
+All notable changes to this service are documented here (Keep a Changelog).
+
+## [Unreleased]
+
+### Added
+- Service on the platform conventions: Express MVC layering, response envelopes, English/French messages, health probes,
+  OpenAPI 3.0.3 contract at `/docs/openapi.json` with Swagger UI at `/docs`, Dockerfile (port 3004).
+- Migrations 001–003 (schema `laboratory_svc`): `test_catalogue` (code unique among active tests), `lab_request` with the
+  status machine enforced by trigger (forbidden transitions, frozen AVAILABLE / CANCELLED rows, no deletes), outbox and inbox.
+- PHI encryption at rest (SRS-SEC-06): clinical notes, results, report URLs and validation notes are sealed with AES-256-GCM
+  (`LAB_PHI_ENCRYPTION_KEY`) before they reach the database.
+- Test catalogue (FR-LAB-06): `GET/POST /api/v1/test-catalogue`, `GET/PUT /api/v1/test-catalogue/{id}`,
+  `PUT /api/v1/test-catalogue/{id}/deactivate` — Admin manages, lab staff and doctors read.
+- Intake (FR-LAB-01, SRS-INT-28): `POST /api/v1/internal/events` consumes `lab.request.created.v1`, idempotently, and
+  snapshots the test's reference range (OD-LAB-003 Option 2).
+- Worklist and detail (INT-LAB-01, SRS-BRL-04): STAT first; doctors see released results only; admin sees no PHI;
+  cancelled hidden by default (OD-LAB-004 Option 1); PHI reads audited.
+- Status (INT-LAB-02, FR-LAB-02): specimen receipt (server time), start processing, cancellation with a reason.
+- Outbox dispatcher: audit entries to identity-svc; `lab.result.validated.v1` to the Notification Service when configured.
+
+### Not yet
+- Result entry with the out-of-range warning (INT-LAB-03), validation and release (INT-LAB-04), printable report (FR-LAB-05).

@@ -1,0 +1,561 @@
+openapi: 3.0.3
+info:
+  title: ClinicCare Laboratory Service (laboratory-svc, Module M4)
+  version: 0.1.0
+  description: |
+    Test catalogue, lab request worklist, specimen receipt and request status (CC-SRS-v1.0 §4.4).
+    Result entry, validation and the printable report arrive in the next batch.
+
+    **Status.** Paths follow `docs/03-interfaces/api.md` under the repository's `/api/v1` prefix and are `[PROPOSED]` until the
+    Product Owner approves this contract.
+
+    **Envelope.** Success `{ status: "success", data, meta: { requestId, timestamp } }`; error
+    `{ status: "error", error: { code, message, fields?, details?, requestId, timestamp } }`. `fields` only on 422 ERR_VALIDATION.
+    Messages follow `Accept-Language` (`fr` → French). Errors never echo PHI.
+
+    **Auth.** Every `/api/v1` operation except `/internal` needs an identity-svc access token (Authorize → paste `data.accessToken`
+    from identity-svc `POST /api/v1/auth/login`). Roles: `LABORATORY` (full), `ADMIN` (catalogue; requests read-only without PHI;
+    may cancel), `DOCTOR` (catalogue read; released results only). Other roles get 403.
+
+    **PHI.** `clinicalNotes`, `resultValue`, `resultFileUrl` and `validationNotes` are encrypted at rest (AES-256-GCM, SRS-SEC-06),
+    never logged, never in events.
+  contact:
+    name: ClinicCare M4 team
+servers:
+  - url: http://localhost:3004
+    description: laboratory-svc directly
+  - url: http://localhost:8000
+    description: Through the API Gateway
+tags:
+  - name: Test catalogue
+    description: Configurable tests and reference ranges (FR-LAB-06)
+  - name: Lab requests
+    description: Worklist, detail and status (FR-LAB-01, FR-LAB-02, INT-LAB-01, INT-LAB-02)
+  - name: Internal
+    description: Service-to-service (X-Internal-Token). Not routed by the gateway.
+  - name: Health
+    description: Liveness and readiness probes. Unauthenticated.
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/test-catalogue:
+    get:
+      tags: [Test catalogue]
+      operationId: listTests
+      summary: List catalogue entries
+      x-requirements: [FR-LAB-06]
+      x-decision-status: proposed
+      description: Read-only. **LABORATORY, ADMIN, DOCTOR.** Active entries by default (the ordering picker); `search` matches name or code.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { in: query, name: isActive, schema: { type: boolean, default: true } }
+        - { in: query, name: search, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: One page of tests.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/Test' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Test catalogue]
+      operationId: createTest
+      summary: Add a test
+      x-requirements: [FR-LAB-06]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** `testCode` (1–20 letters, digits, `-`, `_`) is stored upper-case and must be unique among
+        active tests (`409`). When a reference range bound is set, `referenceRangeUnit` is required and low < high. Leave the range
+        empty for qualitative tests. Audit `TEST_CREATED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TestCreate' }
+            example: { testCode: HB, testName: Haemoglobin, specimenType: Blood, turnaroundTimeMinutes: 60, referenceRangeLow: 11.5, referenceRangeHigh: 16.5, referenceRangeUnit: g/dL }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Test' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/test-catalogue/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Test catalogue]
+      operationId: getTest
+      summary: Get one test (derived)
+      x-requirements: [FR-LAB-06]
+      x-decision-status: proposed
+      description: Read-only. **LABORATORY, ADMIN, DOCTOR.** `404` for an unknown or malformed id.
+      responses:
+        '200':
+          description: The test.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Test' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Test catalogue]
+      operationId: updateTest
+      summary: Update a test
+      x-requirements: [FR-LAB-06, OD-LAB-003]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** Send the fields to change (at least one); the range rules are checked on the merged entry.
+        `isActive: true` reactivates (`409` if another active test now has the code). Requests already received keep the range
+        they were created with (OD-LAB-003 snapshot). Audit `TEST_UPDATED` / `TEST_REACTIVATED`. Idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TestUpdate' }
+            example: { referenceRangeHigh: 17.5 }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Test' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/test-catalogue/{id}/deactivate:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Test catalogue]
+      operationId: deactivateTest
+      summary: Deactivate a test
+      x-requirements: [FR-LAB-06]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** Sets `isActive = false`: hidden from the ordering picker, history kept, never deleted.
+        Audit `TEST_DEACTIVATED`. Idempotent.
+      responses:
+        '200':
+          description: Deactivated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Test' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/lab-requests:
+    get:
+      tags: [Lab requests]
+      operationId: listLabRequests
+      summary: Lab worklist (INT-LAB-01)
+      x-requirements: [INT-LAB-01, FR-LAB-01, SRS-BRL-04, OD-LAB-004]
+      x-decision-status: proposed
+      description: |
+        Read-only. **LABORATORY, ADMIN:** every status; without a `status` filter, CANCELLED is hidden (OD-LAB-004 Option 1).
+        **DOCTOR:** only `AVAILABLE` (released) requests (SRS-BRL-04). Sorted STAT → URGENT → ROUTINE, oldest first.
+        Entries never contain PHI.
+      parameters:
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/LabRequestStatus' } }
+        - { in: query, name: urgency, schema: { $ref: '#/components/schemas/Urgency' } }
+        - { in: query, name: patientId, schema: { type: string, format: uuid } }
+        - { in: query, name: encounterId, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: One page of the worklist.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/LabRequestSummary' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/lab-requests/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Lab requests]
+      operationId: getLabRequest
+      summary: One lab request
+      x-requirements: [FR-LAB-04, SRS-BRL-04, SRS-SEC-06]
+      x-decision-status: proposed
+      description: |
+        Read-only. **LABORATORY:** everything, PHI decrypted. **DOCTOR:** only once `AVAILABLE` (otherwise `404`, existence not
+        revealed), PHI included. **ADMIN:** metadata only, no PHI fields. Returning PHI is audited as `LAB_REQUEST_VIEWED`.
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/LabRequest' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/lab-requests/{id}/status:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Lab requests]
+      operationId: updateLabRequestStatus
+      summary: Specimen receipt, start processing, cancel (INT-LAB-02)
+      x-requirements: [INT-LAB-02, FR-LAB-02, OD-LAB-005]
+      x-decision-status: proposed
+      description: |
+        **LABORATORY** (ADMIN: `CANCELLED` only). **Changes state.** Allowed: REQUESTED → SPECIMEN_RECEIVED → IN_PROGRESS, and
+        CANCELLED from any of those three (reason required; terminal). Anything else is `422 ERR_BUSINESS_RULE` (rule SM-LAB-01;
+        api.md says 400, state-machines.md says 422 — 422 chosen).
+
+        - `SPECIMEN_RECEIVED`: `specimenReceivedAt` is the server's time (FR-LAB-02); a value sent by the client is ignored.
+          Optional `specimenType` (defaults to the test's), `specimenCollectedAt` (not in the future), `collectorId`.
+          The caller is recorded as the lab technician.
+        - `IN_PROGRESS`: optional — result entry also starts processing automatically (OD-LAB-005).
+        - `CANCELLED`: `cancellationReason` required.
+
+        Audit `LAB_REQUEST_STATUS_CHANGED` / `LAB_REQUEST_CANCELLED`. Concurrent calls are serialised; only one succeeds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [SPECIMEN_RECEIVED, IN_PROGRESS, CANCELLED] }
+                specimenType: { type: string, maxLength: 100, nullable: true }
+                specimenCollectedAt: { type: string, format: date-time, nullable: true }
+                specimenReceivedAt: { type: string, format: date-time, description: 'Ignored: set by the server' }
+                collectorId: { type: string, format: uuid, nullable: true }
+                cancellationReason: { type: string, maxLength: 500 }
+            example: { status: SPECIMEN_RECEIVED, specimenCollectedAt: '2026-12-04T08:10:00Z' }
+      responses:
+        '200':
+          description: Updated request (role view).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/LabRequest' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/internal/events:
+    post:
+      tags: [Internal]
+      operationId: receiveEvent
+      summary: Consume lab.request.created.v1 (service-to-service)
+      x-requirements: [FR-LAB-01, SRS-INT-28, OD-LAB-003]
+      x-decision-status: proposed
+      security:
+        - internalToken: []
+      description: |
+        **Clinical Service only** (`X-Internal-Token`; not routed by the gateway). Creates the request as `REQUESTED` with a snapshot
+        of the test's code, name and reference range. Idempotent: a repeated `eventId` or known `labRequestId` returns `200` with
+        `duplicate: true`. An unknown `testId` is `422`. The body may carry `data` (events.md) or `payload`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, eventType]
+              properties:
+                eventId: { type: string, maxLength: 100 }
+                eventType: { type: string, enum: [lab.request.created.v1] }
+                occurredAt: { type: string, format: date-time }
+                data:
+                  type: object
+                  required: [labRequestId, encounterId, patientId, testId, requestedBy]
+                  properties:
+                    labRequestId: { type: string, format: uuid }
+                    encounterId: { type: string, format: uuid }
+                    patientId: { type: string, format: uuid }
+                    testId: { type: string, format: uuid }
+                    testCode: { type: string, description: Informational; the catalogue entry is authoritative }
+                    urgency: { $ref: '#/components/schemas/Urgency' }
+                    requestedBy: { type: string, format: uuid }
+                    requestedAt: { type: string, format: date-time, description: 'Defaults to occurredAt, then now' }
+                    clinicalNotes: { type: string, maxLength: 1000, nullable: true }
+      responses:
+        '201':
+          description: Applied.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Success' }, example: { status: success, data: { applied: true, duplicate: false } } } }
+        '200':
+          description: Duplicate delivery; nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Success' }, example: { status: success, data: { applied: false, duplicate: true } } } }
+        '401':
+          description: Missing or wrong internal token.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: healthLive
+      summary: Liveness — the process is running
+      description: Always 200 while the process serves HTTP. Never touches the database. Unauthenticated.
+      security: []
+      responses:
+        '200': { description: Alive., content: { application/json: { schema: { $ref: '#/components/schemas/Success' } } } }
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: healthReady
+      summary: Readiness — database reachable and migrations applied
+      description: 200 when PostgreSQL answers and every migration is applied; otherwise 503 with the failing check. Unauthenticated.
+      security: []
+      responses:
+        '200': { description: Ready., content: { application/json: { schema: { $ref: '#/components/schemas/Success' } } } }
+        '503': { description: Not ready., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /health:
+    get:
+      tags: [Health]
+      operationId: health
+      summary: Readiness (alias)
+      description: Same as `/health/ready`.
+      security: []
+      responses:
+        '200': { description: Ready., content: { application/json: { schema: { $ref: '#/components/schemas/Success' } } } }
+        '503': { description: Not ready., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token from identity-svc POST /api/v1/auth/login (RS256, verified with its JWKS).
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Shared service token (INTERNAL_SERVICE_TOKEN). Send X-Service-Name too.
+  parameters:
+    Page: { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    Limit: { in: query, name: limit, description: Alias of pageSize (api.md), schema: { type: integer, minimum: 1, maximum: 100 } }
+  schemas:
+    Success:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: {}
+        meta:
+          type: object
+          properties:
+            requestId: { type: string }
+            timestamp: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [status, error]
+      properties:
+        status: { type: string, enum: [error] }
+        error:
+          type: object
+          required: [code, message, requestId, timestamp]
+          properties:
+            code:
+              type: string
+              enum: [ERR_VALIDATION, ERR_AUTH_REQUIRED, ERR_TOKEN_INVALID, ERR_FORBIDDEN, ERR_NOT_FOUND, ERR_DUPLICATE,
+                ERR_BUSINESS_RULE, ERR_INTERNAL, ERR_SERVICE_UNAVAILABLE]
+            message: { type: string, description: 'In the caller''s language. Never contains PHI (SRS-SEC-12).' }
+            fields:
+              type: array
+              items: { type: object, properties: { field: { type: string }, message: { type: string } } }
+            details: { type: object, description: 'PHI-free context, e.g. { rule, from, to }' }
+            requestId: { type: string }
+            timestamp: { type: string, format: date-time }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+    TestCreate:
+      type: object
+      required: [testCode, testName, specimenType]
+      additionalProperties: false
+      properties:
+        testCode: { type: string, pattern: '^[A-Za-z0-9_-]{1,20}$' }
+        testName: { type: string, maxLength: 200 }
+        specimenType: { type: string, maxLength: 100, example: Blood }
+        turnaroundTimeMinutes: { type: integer, minimum: 1, nullable: true }
+        referenceRangeLow: { type: number, nullable: true }
+        referenceRangeHigh: { type: number, nullable: true }
+        referenceRangeUnit: { type: string, maxLength: 50, nullable: true, description: Required when a bound is set }
+        referenceRangeBySex: { type: boolean, default: false, description: 'Stored only (OD-LAB-007)' }
+        referenceRangeByAge: { type: boolean, default: false, description: 'Stored only (OD-LAB-007)' }
+    TestUpdate:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        testCode: { type: string, pattern: '^[A-Za-z0-9_-]{1,20}$' }
+        testName: { type: string, maxLength: 200 }
+        specimenType: { type: string, maxLength: 100 }
+        turnaroundTimeMinutes: { type: integer, minimum: 1, nullable: true }
+        referenceRangeLow: { type: number, nullable: true }
+        referenceRangeHigh: { type: number, nullable: true }
+        referenceRangeUnit: { type: string, maxLength: 50, nullable: true }
+        referenceRangeBySex: { type: boolean }
+        referenceRangeByAge: { type: boolean }
+        isActive: { type: boolean }
+    Test:
+      type: object
+      properties:
+        testId: { type: string, format: uuid }
+        testCode: { type: string }
+        testName: { type: string }
+        specimenType: { type: string }
+        turnaroundTimeMinutes: { type: integer, nullable: true }
+        referenceRangeLow: { type: number, nullable: true }
+        referenceRangeHigh: { type: number, nullable: true }
+        referenceRangeUnit: { type: string, nullable: true }
+        referenceRangeBySex: { type: boolean }
+        referenceRangeByAge: { type: boolean }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    LabRequestStatus:
+      type: string
+      enum: [REQUESTED, SPECIMEN_RECEIVED, IN_PROGRESS, RESULT_PENDING_VALIDATION, VALIDATED, AVAILABLE, CANCELLED]
+    Urgency:
+      type: string
+      enum: [ROUTINE, URGENT, STAT]
+      default: ROUTINE
+    LabRequestSummary:
+      type: object
+      description: Worklist entry. Never contains PHI.
+      properties:
+        labRequestId: { type: string, format: uuid }
+        encounterId: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        testId: { type: string, format: uuid }
+        testName: { type: string }
+        testCode: { type: string }
+        urgency: { $ref: '#/components/schemas/Urgency' }
+        status: { $ref: '#/components/schemas/LabRequestStatus' }
+        requestedAt: { type: string, format: date-time }
+        requestedBy: { type: string, format: uuid }
+        specimenReceivedAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time }
+    LabRequest:
+      allOf:
+        - $ref: '#/components/schemas/LabRequestSummary'
+        - type: object
+          properties:
+            referenceRange:
+              type: object
+              description: Snapshot taken when the request arrived (OD-LAB-003)
+              properties:
+                low: { type: number, nullable: true }
+                high: { type: number, nullable: true }
+                unit: { type: string, nullable: true }
+            specimenType: { type: string, nullable: true }
+            specimenCollectedAt: { type: string, format: date-time, nullable: true }
+            collectorId: { type: string, format: uuid, nullable: true }
+            labTechnicianId: { type: string, format: uuid, nullable: true }
+            resultEnteredAt: { type: string, format: date-time, nullable: true }
+            resultEnteredBy: { type: string, format: uuid, nullable: true }
+            validatedBy: { type: string, format: uuid, nullable: true }
+            validatedAt: { type: string, format: date-time, nullable: true }
+            releasedAt: { type: string, format: date-time, nullable: true }
+            cancelledBy: { type: string, format: uuid, nullable: true }
+            cancelledAt: { type: string, format: date-time, nullable: true }
+            cancellationReason: { type: string, nullable: true }
+            receivedAt: { type: string, format: date-time }
+            clinicalNotes: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
+            resultValue: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
+            resultFileUrl: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
+            resultFlag: { type: string, enum: [NORMAL, CRITICAL_LOW, CRITICAL_HIGH, NOT_APPLICABLE], nullable: true, description: 'Absent for ADMIN' }
+            outOfRangeAcknowledged: { type: boolean, description: 'Absent for ADMIN' }
+            validationNotes: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
+  responses:
+    ValidationError:
+      description: Missing or invalid fields (`fields` lists each).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    BusinessOrValidation:
+      description: '`ERR_VALIDATION` (fields) or `ERR_BUSINESS_RULE`: a transition the state machine does not allow (SM-LAB-01).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            status: error
+            error:
+              code: ERR_BUSINESS_RULE
+              message: A lab request that is REQUESTED cannot become IN_PROGRESS
+              details: { rule: SM-LAB-01, from: REQUESTED, to: IN_PROGRESS }
+              requestId: 3f2b9c1e-1111-4222-8333-944455556666
+              timestamp: '2026-12-04T08:15:00.000Z'
+    AuthRequired:
+      description: Missing (`ERR_AUTH_REQUIRED`) or invalid / expired / restricted (`ERR_TOKEN_INVALID`) token.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: The caller's role may not do this.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Unknown (or malformed) id, or not visible to the caller's role.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Duplicate:
+      description: Another active test has this code.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
