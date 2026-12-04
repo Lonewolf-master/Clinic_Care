@@ -1,0 +1,327 @@
+# Checks for pull requests into main: lint, unit tests, coverage, SAST, dependency and secret scans,
+# Docker image build and Trivy image scan. Nothing is pushed or deployed here; deployment lives in
+# ci.yml ("Clinic Care Deployment"), which runs on pushes to main.
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  NODE_VERSION: '22'
+
+jobs:
+  # 1. Detect Changes
+  detect-changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      platform: ${{ steps.filter.outputs.platform }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      infra: ${{ steps.filter.outputs.infra }}
+      run_platform: ${{ steps.resolve.outputs.run_platform }}
+      run_frontend: ${{ steps.resolve.outputs.run_frontend }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect modified paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            platform:
+              - 'enterprise-platform/**'
+            frontend:
+              - 'frontend/**'
+            infra:
+              - 'docker-compose*.yml'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/pr-checks.yml'
+
+      - name: Resolve execution targets
+        id: resolve
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" || "${{ steps.filter.outputs.infra }}" == "true" ]]; then
+            echo "run_platform=true" >> "$GITHUB_OUTPUT"
+            echo "run_frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_platform=${{ steps.filter.outputs.platform }}" >> "$GITHUB_OUTPUT"
+            echo "run_frontend=${{ steps.filter.outputs.frontend }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 2. Lint
+  lint:
+    name: Lint
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Lint enterprise-platform
+        if: needs.detect-changes.outputs.run_platform == 'true'
+        working-directory: enterprise-platform
+        run: |
+          npm ci
+          npm run lint
+
+      - name: Lint frontend
+        if: needs.detect-changes.outputs.run_frontend == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+
+  # 3. Unit Test
+  unit-test:
+    name: Unit Test
+    needs: [detect-changes, lint]
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: clinic_care
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: clinic
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U clinic -d clinic_care"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://clinic:clinic@127.0.0.1:5433/clinic_care
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Run enterprise-platform unit tests
+        if: needs.detect-changes.outputs.run_platform == 'true'
+        working-directory: enterprise-platform
+        run: |
+          npm ci
+          npm test
+
+      - name: Run frontend unit tests
+        if: needs.detect-changes.outputs.run_frontend == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+
+  # 4. Coverage
+  coverage:
+    name: Coverage
+    needs: [detect-changes, unit-test]
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enterprise-platform coverage check
+        if: needs.detect-changes.outputs.run_platform == 'true'
+        working-directory: enterprise-platform
+        run: |
+          npm ci
+          mkdir -p coverage
+          node --test \
+            --experimental-test-coverage \
+            --test-coverage-lines=80 \
+            --test-coverage-include="gateway/*/src/**/*.js" \
+            --test-coverage-include="shared/*/index.js" \
+            --test-reporter=lcov \
+            --test-reporter-destination=coverage/lcov.info \
+            gateway/*/tests/**/*.test.js
+
+      - name: Frontend coverage check
+        if: needs.detect-changes.outputs.run_frontend == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test:coverage
+
+      - name: Upload coverage artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: |
+            enterprise-platform/coverage/
+            frontend/coverage/
+          if-no-files-found: ignore
+
+  # 5. Static Analysis
+  static-analysis:
+    name: Static Analysis
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep SAST scan
+        run: |
+          semgrep scan \
+            --config=p/javascript \
+            --config=p/react \
+            --config=p/nodejs \
+            --config=p/dockerfile \
+            --metrics=off \
+            --error
+
+  # 6. Dependency Scan
+  dependency-scan:
+    name: Dependency Scan
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Audit enterprise-platform npm dependencies
+        if: needs.detect-changes.outputs.run_platform == 'true'
+        working-directory: enterprise-platform
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit frontend npm dependencies
+        if: needs.detect-changes.outputs.run_frontend == 'true'
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Trivy filesystem vulnerability scan
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'vuln'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+  # 7. Secret Scan
+  secret-scan:
+    name: Secret Scan
+    needs: detect-changes
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Scan repository for leaked secrets
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'secret'
+          exit-code: '1'
+
+  # 8. Build Image
+  build-image:
+    name: Build Image
+    needs: [detect-changes, coverage, static-analysis, dependency-scan, secret-scan]
+    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prepare lowercase image owner
+        id: meta
+        run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Build API Gateway Docker image tarball
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform
+          file: ./enterprise-platform/gateway/api-gateway/Dockerfile
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-api-gateway:${{ github.sha }}
+          outputs: type=docker,dest=/tmp/clinic-care-api-gateway.tar
+          cache-from: type=gha,scope=api-gateway
+          cache-to: type=gha,mode=max,scope=api-gateway
+
+      - name: Build Frontend Docker image tarball
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          build-args: VITE_API_URL=/api
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-frontend:${{ github.sha }}
+          outputs: type=docker,dest=/tmp/clinic-care-frontend.tar
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Upload Docker image tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-images
+          path: /tmp/clinic-care-*.tar
+          retention-days: 1
+
+  # 9. Image Scan (Import Scan)
+  image-scan:
+    name: Image Scan
+    needs: build-image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Docker image tarballs
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-images
+          path: /tmp
+
+      - name: Scan API Gateway Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: 'image'
+          input: '/tmp/clinic-care-api-gateway.tar'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+      - name: Scan Frontend Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: 'image'
+          input: '/tmp/clinic-care-frontend.tar'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
