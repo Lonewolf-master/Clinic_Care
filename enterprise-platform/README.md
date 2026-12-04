@@ -1,11 +1,12 @@
 # Enterprise Platform (Node.js + Express MVC Microservices)
 
 ## Quick Start
-1. Run `npm install` at the root.
-2. Create a new microservice: `bash scripts/create-service.sh <service-name> <port>`
+1. Copy `.env.example` to `.env` and set your local database URLs and secrets. The root `.env` holds namespaced settings for the gateway and each service.
+2. Run `npm install` at the root.
+3. Start the API Gateway and all backend microservices concurrently: `npm run dev:all`
+4. Open the unified Swagger UI at: `http://localhost:8000/api-docs/`
+5. Create a new microservice: `bash scripts/create-service.sh <service-name> <port>`
    Example: `bash scripts/create-service.sh order-service 3001`
-3. Start the API Gateway: `npm run dev:gateway`
-4. Open unified Swagger UI at: `http://localhost:8000/api-docs`
 
 
 
@@ -154,8 +155,6 @@ services/<service-name>/
 - **Update `src/docs/*.yaml`:** Document every new route or payload change in YAML so Swagger UI stays accurate.
 - **Update `CHANGELOG.md`:** Log all new features, bug fixes, and breaking API changes inside `services/<service-name>/CHANGELOG.md` before merging.
 - **Never Import Across Services:** Do not import files directly from another service's `src/` folder. Use REST APIs, events, or `@enterprise/*` shared packages.
-
-
 
 
 

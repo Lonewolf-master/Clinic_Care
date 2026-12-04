@@ -257,7 +257,10 @@ export function createMaternityService({ models, patientClient, config, wakeOutb
       await auditRead(request, 'ANC_HISTORY_VIEWED', pregnancyId, pregnancy.patientId);
       const rows = result.rows.map((row) => {
         if (request.role === 'ADMIN') {
-          const { riskDescription, clinicalNotes, observations, ...limited } = row;
+          const limited = { ...row };
+          delete limited.riskDescription;
+          delete limited.clinicalNotes;
+          delete limited.observations;
           return limited;
         }
         return row;

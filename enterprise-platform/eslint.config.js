@@ -55,4 +55,12 @@ module.exports = [
       },
     },
   },
+  {
+    files: ['services/PatientService/public/js/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+      },
+    },
+  },
 ];

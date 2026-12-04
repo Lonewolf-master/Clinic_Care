@@ -15,4 +15,5 @@ COPY services/reporting-service/migrations/001_reporting_read_model.sql /opt/mig
 COPY platform/postgres/init-db.sh /docker-entrypoint-initdb.d/01-init-databases.sh
 RUN chmod +x /docker-entrypoint-initdb.d/01-init-databases.sh
 
+USER postgres
 CMD ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/etc/postgresql/certs/server.crt", "-c", "ssl_key_file=/etc/postgresql/certs/server.key"]

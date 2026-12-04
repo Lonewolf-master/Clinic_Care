@@ -25,12 +25,13 @@ export function seal(key, plaintext) {
 }
 
 export function open(key, sealed) {
-  const [version, iv, tag, data] = String(sealed).split('.');
-  if (version !== 'v1') throw new Error('unknown secret format');
-  const ivBytes = Buffer.from(iv ?? '', 'base64url');
-  const tagBytes = Buffer.from(tag ?? '', 'base64url');
-  if (ivBytes.length !== IV_BYTES || tagBytes.length !== TAG_BYTES) throw new Error('malformed secret');
+  const parts = String(sealed).split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') throw new Error('unknown secret format');
+  const [, encodedIv, encodedTag, encodedData] = parts;
+  const ivBytes = Buffer.from(encodedIv, 'base64url');
+  const tagBytes = Buffer.from(encodedTag, 'base64url');
+  if (ivBytes.length !== IV_BYTES || tagBytes.length !== TAG_BYTES) throw new Error('invalid secret format');
   const decipher = createDecipheriv('aes-256-gcm', key, ivBytes, { authTagLength: TAG_BYTES });
   decipher.setAuthTag(tagBytes);
-  return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+  return Buffer.concat([decipher.update(Buffer.from(encodedData, 'base64url')), decipher.final()]).toString('utf8');
 }

@@ -24,6 +24,7 @@ import { patientPortalViewsController } from './controllers/patientPortalViews.c
 import { patientPortalViewsRoutes } from './routes/patientPortalViews.routes.js';
 import { authenticatePatientView } from './middleware/authenticate-patient-view.js';
 import { requestLogger } from './middleware/request-logger.js';
+import { docsRoutes } from './http/docs.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 export function createApp(deps) {
@@ -48,6 +49,11 @@ export function createApp(deps) {
     next();
   });
   app.use(healthRoutes);
+
+  if (deps.config.apiDocsEnabled) {
+    docsRoutes(app);
+  }
+
   const controller = staffController(deps);
   const portalController = patientPortalController(deps);
   app.use('/staff/patients', staffViewsRoutes(

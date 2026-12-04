@@ -30,16 +30,31 @@ function discoverWorkspaces() {
 
   const gatewayDir = path.join(rootDir, 'gateway', 'api-gateway');
   if (fs.existsSync(path.join(gatewayDir, 'package.json'))) {
-    targets.push({ name: 'api-gateway', cwd: gatewayDir, critical: true });
+    targets.push({ name: 'api-gateway', cwd: gatewayDir, critical: true, envPrefix: 'GATEWAY_' });
   }
 
+  const envPrefixes = {
+    PatientService: 'PATIENT_',
+    'appointment-service': 'APPOINTMENT_',
+    'billing-service': 'BILLING_',
+    'identity-service': 'IDENTITY_',
+    'maternity-service': 'MATERNITY_',
+    'notification-service': 'NOTIFICATION_',
+    'pharmacy-service': 'PHARMACY_',
+    'reporting-service': 'REPORTING_',
+  };
   const servicesRoot = path.join(rootDir, 'services');
   if (fs.existsSync(servicesRoot)) {
     for (const entry of fs.readdirSync(servicesRoot, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const serviceDir = path.join(servicesRoot, entry.name);
       if (fs.existsSync(path.join(serviceDir, 'package.json'))) {
-        targets.push({ name: entry.name, cwd: serviceDir, critical: false });
+        targets.push({
+          name: entry.name,
+          cwd: serviceDir,
+          critical: false,
+          envPrefix: envPrefixes[entry.name],
+        });
       }
     }
   }
@@ -65,6 +80,7 @@ function prefixStream(stream, prefix, output) {
 }
 
 const targets = discoverWorkspaces();
+const rootEnv = loadDotEnv(rootDir);
 
 if (targets.length === 0) {
   console.error('No gateway or services with package.json found.');
@@ -72,6 +88,12 @@ if (targets.length === 0) {
 }
 
 console.log(`Starting ${targets.length} service(s) in "${mode}" mode: ${targets.map((t) => t.name).join(', ')}`);
+const gateway = targets.find((target) => target.name === 'api-gateway');
+if (gateway) {
+  const gatewayEnv = loadDotEnv(gateway.cwd);
+  const gatewayPort = process.env.PORT || rootEnv.GATEWAY_PORT || gatewayEnv.PORT || '8000';
+  console.log(`Unified Swagger UI: http://localhost:${gatewayPort}/api-docs/`);
+}
 
 const children = [];
 let shuttingDown = false;
@@ -90,10 +112,15 @@ for (const target of targets) {
   const pkg = JSON.parse(fs.readFileSync(path.join(target.cwd, 'package.json'), 'utf8'));
   const scriptName = pkg.scripts && pkg.scripts[mode] ? mode : 'start';
   const serviceEnv = loadDotEnv(target.cwd);
+  const centralServiceEnv = Object.fromEntries(
+    Object.entries(rootEnv)
+      .filter(([key]) => target.envPrefix && key.startsWith(target.envPrefix))
+      .map(([key, value]) => [key.slice(target.envPrefix.length), value]),
+  );
 
   const child = spawn('npm', ['run', scriptName], {
     cwd: target.cwd,
-    env: { ...serviceEnv, ...process.env },
+    env: { ...serviceEnv, ...centralServiceEnv, ...process.env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
