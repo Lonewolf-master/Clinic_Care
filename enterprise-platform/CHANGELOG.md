@@ -2,6 +2,11 @@
 
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
+## [Unreleased]
+### Added
+- Local PostgreSQL 16 container in `docker-compose.yml` (host port 5433) with `platform/postgres/init/01-schemas.sql`; Neon remains the production target (switch via `DATABASE_URL`).
+- `appointment-service` (M2) added to `docker-compose.yml` on port 3001, with the gateway pointing at it via `APPOINTMENT_SVC_URL`.
+
 ## - 2026-12-04
 ### Added
 - Initialized enterprise-platform monorepo structure.
