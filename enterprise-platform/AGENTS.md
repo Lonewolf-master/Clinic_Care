@@ -146,7 +146,7 @@ Every operation must document all applicable items below. If an item does not ap
 5. Keep health/readiness endpoints documented but unauthenticated only if the approved health policy says they are public. All other operations must declare their security requirement explicitly (inherit global security or override with `security: []` only when approved).
 6. Provide a server URL that allows Try it out to call the same service hosting the documentation. In local Docker development, each service is bound to its own `127.0.0.1` port; the API Gateway has its own port.
 7. Enable docs by default only in local development. Set `API_DOCS_ENABLED=false` in production. If a staging or production environment needs docs, protect the docs routes behind an approved developer/admin access policy; never expose internal service maps or sensitive schemas publicly.
-8. Every API must also have a human-readable summary in `services/<service>/docs/api.md`, including a link to `/docs`, the endpoint's purpose, example workflow and any known contract gaps.
+8. Every API must also have a human-readable summary in `services/<service>/docs/03-interfaces/api.md`, including a link to `/docs`, the endpoint's purpose, example workflow and any known contract gaps.
 
 ### 7.4 Implementation and documentation must stay in sync
 
@@ -158,7 +158,7 @@ When creating, modifying or deleting an endpoint, update these items in the same
 4. `src/services/` — business behaviour.
 5. `src/repositories/` and `src/models/` — persistence/domain implementation where required.
 6. `openapi/openapi.yaml` — complete request/response contract and examples.
-7. Relevant service documentation, including `docs/api.md`, `docs/workflows.md`, `docs/data-model.md`, `docs/events.md` and `docs/security.md`.
+7. Relevant service documentation, including `docs/03-interfaces/api.md`, `docs/02-domain-design/workflows.md`, `docs/02-domain-design/data-model.md`, `docs/03-interfaces/events.md` and `docs/04-security-quality/security-privacy.md`.
 8. `services/<service>/CHANGELOG.md` — mandatory entry for every service-level change; include API / schema / migration / config impacts as applicable. Update root `CHANGELOG.md` too for repository-wide changes.
 
 The OpenAPI contract and implementation must agree on path, HTTP method, required fields, status codes, response envelope, error codes, authentication, RBAC and business rules. Do not change code only and promise to update Swagger later.
@@ -173,7 +173,7 @@ A backend feature is not considered demonstrable until a backend user can exerci
 4. Use Swagger UI **Try it out** with synthetic request bodies and documented prerequisites.
 5. Inspect the actual HTTP status, response envelope, headers and returned payload directly in Swagger UI.
 6. Provide a documented sequence for prerequisite data (for example: create/find patient → create appointment → check in → change queue state). Do not require the frontend to create prerequisite records.
-7. Provide equivalent cURL examples for important workflows in `docs/api.md` so calls can also be run from a terminal or API client.
+7. Provide equivalent cURL examples for important workflows in `docs/03-interfaces/api.md` so calls can also be run from a terminal or API client.
 8. Clearly label placeholders and unimplemented routes. A placeholder returning 501 is not a successful implementation or a valid acceptance demonstration.
 
 Swagger Try it out and cURL are interactive developer tools, not a replacement for automated tests or QA acceptance scenarios.
@@ -246,7 +246,7 @@ The initial starter repository intentionally contains no automated `tests/` dire
 4. Use isolated test databases and deterministic fixtures. Tests must never point at production databases or use real patient data. Clean up test data safely.
 5. Test migrations against representative prior schema/data and confirm rollback or forward-recovery behaviour. Do not test migrations against a production database.
 6. Keep tests repeatable and independent. Avoid relying on execution order, real external SMS/payment services or unstable network calls; use controlled mocks/sandboxes where appropriate.
-7. Document manual QA and acceptance scenarios in service `docs/testing.md`, including required setup, test data, steps, expected outcomes and source requirement IDs. Manual scenarios supplement, but do not replace, automated tests for implemented business functionality.
+7. Document manual QA and acceptance scenarios in service `docs/04-security-quality/testing.md`, including required setup, test data, steps, expected outcomes and source requirement IDs. Manual scenarios supplement, but do not replace, automated tests for implemented business functionality.
 8. Swagger Try it out and cURL demonstrations are useful for developer self-service, but they are not test automation and are not proof that edge cases pass.
 9. Do not create empty test directories merely for appearance. Add tests with the feature that gives them behaviour to verify.
 10. Before claiming tests pass, actually run them and report the command and result. Clearly distinguish tests not run, blocked tests and passing tests.
@@ -278,14 +278,54 @@ The initial starter repository intentionally contains no automated `tests/` dire
 10. Run database migrations as a controlled deployment step with the required ordering. Do not let every application replica independently run destructive migrations on startup.
 11. Keep deployment configuration and service docs synchronized. Document rollback/forward-recovery actions and any compatibility constraints.
 
-## 14. Service documentation maintenance
+## 14. Service documentation system and maintenance
 
-Every microservice contains a `docs/` folder. When implementing or changing a service, update the relevant service documentation in the same change: service overview, architecture, API, data model, workflows, events, security, testing or runbook. Keep repository-wide architecture and cross-service conventions in root `docs/`.
+Each microservice has a structured documentation library under `services/<service>/docs/`. The service `docs/README.md` is the index and task-reading map; the numbered folders split product requirements, domain design, interfaces, security/quality, operations and decisions into focused documents. **Do not treat the service README as the only document to read, and do not read only `business-rules.md`.**
 
-- Mark proposed paths, data fields, API operations and integrations as proposed until approved.
-- Document unresolved questions and operational assumptions in `docs/open-decisions.md` or the relevant service document.
-- Keep examples synthetic and consistent with OpenAPI.
-- Ensure documentation describes actual implemented behaviour, not an aspirational design presented as already available.
+Required layout (all 12 services follow this structure):
+
+```text
+docs/
+├── README.md                         # index, mandatory reading map and authority order
+├── 01-product/
+│   ├── service-overview.md
+│   ├── requirements.md
+│   ├── user-stories.md
+│   ├── acceptance-criteria.md
+│   ├── business-rules.md
+│   └── constraints.md
+├── 02-domain-design/
+│   ├── architecture.md
+│   ├── workflows.md
+│   ├── state-machines.md
+│   ├── data-model.md                 # logical domain entities/relationships
+│   ├── database-schema.md            # physical PostgreSQL tables/columns/indexes/constraints
+│   └── data-integrity.md             # transactions, uniqueness, concurrency, idempotency
+├── 03-interfaces/
+│   ├── api.md
+│   ├── events.md
+│   └── integrations.md
+├── 04-security-quality/
+│   ├── security-privacy.md
+│   ├── validation-and-errors.md
+│   ├── testing.md
+│   └── audit-and-observability.md
+├── 05-operations/
+│   ├── configuration.md
+│   ├── migrations.md
+│   └── runbook.md
+└── 06-decisions/
+    └── open-decisions.md
+```
+
+Maintain each focused document in the same change as affected code, schemas, APIs or workflows. Preserve the service-specific information already recorded when restructuring docs. Root `docs/` remains the authority for repository-wide architecture, API/event standards, open decisions, ADRs, development workflow, changelog policy and the document-content rules in `docs/service-documentation-standard.md`.
+
+- Keep `data-model.md` (logical entities and relationships) distinct from `database-schema.md` (physical implementation schema). The latter must match migrations; do not invent table/column definitions.
+- Mark every item as approved, proposed, unresolved or not yet imported as appropriate. A template or empty table is not an approved design.
+- Link requirements to source IDs, user stories, acceptance criteria, business rules, constraints, schemas, API/event contracts and tests. Never invent requirement IDs or silently reconcile FRS/SRS conflicts.
+- The API Gateway is stateless under the current architecture; its schema and migration documents must explicitly state that no service-owned domain database exists unless an approved architecture decision changes this.
+- Keep examples synthetic and consistent with OpenAPI. Keep implementation statements distinguishable from proposed design.
+- When one service depends on another, document the integration on both sides and update all impacted service documentation.
 
 ## 15. Mandatory changelog discipline — no exceptions
 
@@ -306,31 +346,62 @@ A change is **not complete** until its changelog entry has been written in the s
 
 Use `docs/changelog-policy.md` and `docs/changelog-entry-template.md` for the required entry format.
 
-## 16. AI agent execution discipline
+## 16. AI agent execution discipline — mandatory task-based reading
 
-Before changing code:
+An AI agent must establish the authoritative context **before it edits code, schema, contracts or documentation**. Reading only business logic is insufficient. The agent must read the related product requirements, stories, acceptance criteria, constraints, architecture, workflows, state machines, logical data model, physical database schema, data-integrity rules, interfaces, security, quality and operational documents applicable to the task.
 
-1. Read this `Agent.md`, the root README, service catalog and development workflow relevant to the task.
-2. Inspect the owning service's README and relevant `docs/` files, route/controller/service/repository/model structure, OpenAPI contract, event contracts, migrations and changelog.
-3. Locate the relevant FRS/SRS requirement IDs and read the exact source wording. Check `docs/open-decisions.md` for related unresolved conflicts.
-4. Identify the owning service, expected data ownership, API/event impact, security roles, offline implications and migration/test needs.
-5. State internally or in the task summary what is in scope, what is out of scope and which assumptions are unresolved. Do not expand scope silently.
+### 16.1 Repository baseline — every task
 
-While implementing:
+Read these before starting any implementation or review task:
 
-1. Work incrementally in the owning service. Do not rewrite unrelated services or replace established patterns without a clear reason.
-2. Implement the smallest complete vertical slice: contract/validation, controller, application service, repository/model, persistence/migration, tests, documentation and changelog as applicable.
-3. Do not create fake endpoints, success-shaped placeholders or hard-coded demo data and present them as production functionality. Clearly label scaffolding and TODOs.
-4. Do not invent API fields, enum values, business states, error codes, permissions or events. Use approved contracts or record an open decision.
-5. When blocked by a requirement conflict, missing external credential, unresolved design decision or unavailable dependency, implement only unaffected work and report the blocker. Do not guess the affected behaviour.
+1. Root `Agent.md`, root `README.md` and `CONTRIBUTING.md`.
+2. `docs/service-catalog.md`, `docs/architecture.md`, `docs/development-workflow.md`, `docs/api-standards.md`, `docs/event-catalog.md`, `docs/open-decisions.md` and `docs/service-documentation-standard.md`.
+3. Any relevant ADR under root `docs/adr/`, plus the root changelog and changelog policy when the task touches shared conventions, architecture, tooling or releases.
+4. The exact approved FRS/SRS clauses and approved consolidated module specification(s) relevant to the task. Read the source wording and traceability IDs, not just search snippets or summaries.
 
-Before reporting completion:
+### 16.2 Owning-service baseline — every task
 
-1. Review the diff for unrelated changes, secrets, unsafe logging, cross-service database access, missing validation and undocumented behaviour.
-2. Run relevant automated tests and repository checks, including `npm run check:structure`, `npm run check:openapi` and `npm run check:changelog` when applicable. Run lint, static analysis, migration checks and Docker builds where configured and available.
-3. Verify the OpenAPI contract, implementation, service docs and changelog agree.
-4. Report separately: **implemented**, **verified** (with commands/results), **not verified/not run**, **known limitations**, and **remaining open decisions**.
-5. Never claim that a test, migration, Docker build, deployment, security control or runtime behaviour passed unless it was actually executed and observed. Do not conceal failures.
+For every affected service, read all of the following before implementation:
+
+1. `services/<service>/README.md`, `services/<service>/CHANGELOG.md` and `services/<service>/docs/README.md`.
+2. **Every document in `docs/01-product/` and `docs/02-domain-design/` for any feature, defect, rule, API behaviour, persistence or data-related task.** This is mandatory even when the immediate change appears to be “business logic only”. In particular, always inspect both `data-model.md` and `database-schema.md`, plus `data-integrity.md`, before changing domain behaviour or persistence.
+3. **All documents in `docs/04-security-quality/`** for every implementation task. Security and privacy are not optional because a task appears to be a minor code change.
+4. The relevant `docs/03-interfaces/` docs for every implementation task; read all three when the task affects a public API, events, service boundaries or an external dependency.
+5. Relevant `docs/05-operations/` docs for configuration, deployment, database, secrets, availability, health checks and runtime behaviour. `migrations.md` is compulsory for every database/schema/persistence change.
+6. `docs/06-decisions/open-decisions.md` and every related root open decision/ADR.
+7. The service's OpenAPI definition, routes, middleware, controllers, application services, validators, repositories, models, migrations, event schemas/consumers/producers and relevant tests. Inspect only what is related, but do not skip a layer the task touches.
+
+### 16.3 Task-to-document read matrix
+
+| Task type | Additional documents that must be read for each affected service |
+|---|---|
+| New feature / change in business behaviour | All of `01-product/` and `02-domain-design/`; all of `04-security-quality/`; relevant `03-interfaces/`; decisions; source requirements and stories |
+| Database table/column/index/constraint or persistence change | `02-domain-design/data-model.md`, `database-schema.md`, `data-integrity.md`, `architecture.md`; all applicable `01-product/`; `05-operations/migrations.md`, `configuration.md`, `runbook.md`; repository/migration code; security/privacy |
+| API route / request / response / permission change | `03-interfaces/api.md`, `integrations.md`; `01-product/requirements.md`, `user-stories.md`, `acceptance-criteria.md`, `constraints.md`; `02-domain-design/workflows.md`, `data-model.md`, `database-schema.md`, `data-integrity.md`; security and validation/error docs; OpenAPI and API standards |
+| Event producer / consumer / integration change | `03-interfaces/events.md` and `integrations.md`; root event catalog; producer and consumer docs; relevant workflows, schema, data-integrity, security, decisions and event contracts |
+| Authentication / authorisation / patient-data access | `04-security-quality/security-privacy.md`, `audit-and-observability.md`, `validation-and-errors.md`; `01-product/requirements.md`, `constraints.md`; relevant API, entity schema, data-integrity, identity-service docs and access-control decisions |
+| Bug fix / regression | All product and domain-design docs relevant to the affected behaviour (including data model/schema/integrity); testing; security; interfaces and decisions touched by the defect |
+| Test-only / QA change | Requirements, stories, acceptance criteria, workflows, state machines, schema/data-integrity where the scenario persists or changes state, `testing.md`, API/events and security relevant to the scenario |
+| Configuration / Docker / deployment / runtime change | `05-operations/configuration.md`, `runbook.md`, `migrations.md` if DB-related; service README, Dockerfile, `.env.example`, root deployment standards; security and relevant integrations |
+| Reporting / export / analytics change | Reporting and source service requirements, stories, constraints, schema, data classification, integration/event contracts, security/privacy, audit and reporting-specific decisions; confirm read-only boundaries |
+
+### 16.4 Cross-service reading
+
+If a task crosses a service boundary, repeat the owning-service baseline and task matrix for **every** affected service. Read both producer and consumer contract documentation and confirm ownership. Do not infer another service's schema or query its database. For a sync or offline task, also read the root offline requirements/decision and the `sync-service` docs plus every affected source service.
+
+### 16.5 Missing, stale or incomplete documentation
+
+1. If a required document is missing, empty, stale, contradictory or marked `Not yet imported`, consult the approved FRS/SRS, approved module specification, ADR and Product Owner decisions. Do not treat placeholder text as source-of-truth.
+2. When an authoritative source resolves the gap, update the relevant focused document before or with the implementation, including source IDs and status.
+3. If the source itself is missing or conflicts, record the question in root `docs/open-decisions.md` and the service `06-decisions/open-decisions.md`, identify affected requirements and stop only the disputed behaviour. Continue independently safe work.
+4. Never invent stories, acceptance criteria, permissions, schema columns, defaults, statuses, constraints, APIs, events, timeouts, retention periods or legal interpretations to fill a blank.
+
+### 16.6 Implementation and completion report
+
+- Work incrementally in the owning services; do not rewrite unrelated modules. Implement a complete, secure vertical slice with contract, validation, application logic, persistence/migration, tests, docs and changelogs as applicable.
+- Every new or modified business behaviour must include appropriate automated tests. The starter does not pre-create test directories, but agents must add the needed test structure when feature implementation begins.
+- Before reporting completion, include a concise **Read set**: affected services; the specific documentation files/source requirement IDs reviewed; and any missing or unresolved material.
+- Report **implemented**, **verified** (commands/results), **not verified/not run**, **known limitations** and **remaining decisions** separately. Never claim a test, migration, Docker build, deployment or security control passed unless actually executed and observed.
 
 ## 17. Definition of done
 
