@@ -29,3 +29,18 @@ Extracted from `CC-SRS-v1.0` §15 & §16 (`TC-IDN-001`–`006`, `TC-SEC-*`, `TC-
 2. **Contract & Integration Gate (`SRS-VER-02/03`):** Contract tests on `INT-IDN-01..03`, user endpoints, and Gateway token validation.
 3. **Security Gate (`SRS-VER-05`):** Auth bypass, RBAC boundary, SQLi/XSS, and sensitive-data leak scans pass.
 4. **UAT (`SRS-VER-07`):** Sprint 8 clinical/admin staff UAT sign-off.
+
+---
+
+## Implementation Status — automated tests
+
+Run `npx vitest run` in `services/identity-service` (needs local Postgres on `localhost:5433`; each test file uses the isolated schema `identity_svc_test`, dropped and re-migrated per test because audit rows cannot be deleted).
+
+| File | Covers |
+|---|---|
+| `test/auth.test.js` | TC-IDN-001 login + RS256/JWKS, SRS-ERR-07 generic failures, TC-IDN-005 lockout incl. concurrent failures, refresh rotation and reuse detection, logout, TC-SEC-001 tampered/foreign tokens, SRS-SEC-09 temporary password, SRS-BRL-08 password rules, TC-SEC-008 bcrypt cost, TC-IDN-003 audit immutability (UPDATE/DELETE/TRUNCATE) |
+| `test/users.test.js` | FR-IDN-06 create/list/get/update, TC-IDN-002 RBAC (403/401), role change and deactivation revoking sessions, Admin self-protection, concurrent demotion keeps one Admin, FR-IDN-05 unlock with reason, admin password reset |
+| `test/audit.test.js` | FR-IDN-03 search filters/pagination/validation, no mutation routes, SRS-SEC-14 CSV export (formula neutralising, `AUDIT_EXPORT` entry), internal append (idempotent on `eventId`, validation, token), token introspection |
+| `test/platform.test.js` | health probes, OpenAPI contract = registered routes, configuration guards, bootstrap Admin |
+
+Manual check: start the service, open `http://localhost:3002/docs`, log in as the bootstrap Admin, change the password, log in again, **Authorize**, then create a user and search `/audit-logs`.

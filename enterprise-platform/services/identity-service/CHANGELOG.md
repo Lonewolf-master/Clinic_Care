@@ -15,6 +15,15 @@ All notable changes to this service. Format: Keep a Changelog.
 - OpenAPI 3.0.3 contract `openapi/openapi.yaml`, Swagger UI at `/docs` (`API_DOCS_ENABLED`); contract test.
 - Tests: 45 (Vitest + Supertest against local Postgres).
 
+### Added (batch 2)
+- `GET /api/v1/users` (`listUsers`), `POST /api/v1/users` (`createUser`), `GET /api/v1/users/{id}` (`getUser`), `PUT /api/v1/users/{id}` (`updateUser`), `POST /api/v1/users/{id}/unlock` (`unlockUser`), `POST /api/v1/users/{id}/reset-password` (`resetUserPassword`) — FR-IDN-05/06, SRS-SEC-09. ADMIN only (`getUser` also with `X-Internal-Token`). Role change / deactivation revokes sessions; an Admin cannot change their own role/status or reset their own password; the last active Admin cannot be removed.
+- `GET /api/v1/audit-logs` (`queryAuditLogs`) and `GET /api/v1/audit-logs/export` (`exportAuditLogs`, CSV, audited `AUDIT_EXPORT`) — FR-IDN-03, SRS-SEC-14.
+- `POST /api/v1/internal/audit-logs` (`appendAuditEntry`, idempotent on `eventId` via `processed_events`) and `POST /api/v1/internal/auth/validate` (`validateToken`) — NFR-SEC-03, SRS §6.2. Not routed by the gateway.
+- Config: `INTERNAL_SERVICE_TOKEN` (≥ 32 bytes); also passed through Docker Compose. OpenAPI 0.2.0. Tests: 75.
+
+### Fixed
+- The `ACCOUNT_LOCKED` audit entry could be written several times when wrong passwords arrived at once; the lock is now decided under a row lock.
+
 ### Known gaps
-- User management, unlock, admin password reset, `GET /users/{id}`, audit query/export, internal audit append (next batch).
-- Admin MFA (FR-IDN-04, blocked on OD-02); least-privilege DB role; signing-key rotation; events.
+- Admin MFA (FR-IDN-04, blocked on OD-02); least-privilege DB role; signing-key rotation; published events (OD-08); PDF export.
+- Layering: routes call application services directly; AGENTS.md §3 controller / validator / repository split not yet applied.

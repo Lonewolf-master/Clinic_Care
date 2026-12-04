@@ -73,7 +73,12 @@ export function loadConfig(env = process.env) {
     })(),
     mfaMethod,
     mfaEncryptionKey: env.MFA_ENCRYPTION_KEY || '',
-    internalToken: env.INTERNAL_SERVICE_TOKEN || '',
+    // Shared secret for /api/v1/internal/* (X-Internal-Token). Empty = internal endpoints refuse every call.
+    internalToken: (() => {
+      const v = env.INTERNAL_SERVICE_TOKEN || '';
+      if (v && Buffer.byteLength(v) < 32) throw new Error('INTERNAL_SERVICE_TOKEN must be at least 32 bytes');
+      return v;
+    })(),
 
     // First Admin account, created once when no ADMIN exists (migrations.md V005). Never hardcoded.
     bootstrapAdmin: {

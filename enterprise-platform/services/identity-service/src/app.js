@@ -4,7 +4,10 @@ import { requestId, sendError } from './http/envelope.js';
 import { AppError } from './http/errors.js';
 import { healthRoutes } from './http/health.js';
 import { requestLogger, silentLogger } from './logger.js';
+import { auditRoutes } from './routes/audit.js';
 import { authRoutes } from './routes/auth.js';
+import { internalRoutes } from './routes/internal.js';
+import { userRoutes } from './routes/users.js';
 
 /**
  * Builds the Express app. Everything it uses is injected so tests can pass a test pool and keys.
@@ -28,6 +31,9 @@ export function createApp(deps) {
   if (config.apiDocsEnabled) docsRoutes(app);
 
   app.use('/api/v1/auth', authRoutes(deps));
+  app.use('/api/v1/users', userRoutes(deps));
+  app.use('/api/v1/audit-logs', auditRoutes(deps));
+  app.use('/api/v1/internal', internalRoutes(deps));
 
   app.use((req, res) => sendError(req, res, 404, 'ERR_NOT_FOUND', 'ROUTE_NOT_FOUND'));
 

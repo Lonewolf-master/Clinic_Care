@@ -34,5 +34,6 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `MAX_FAILED_LOGINS` | 5 | values above 5 refused (SRS-BRL-09; schema caps the counter at 5) |
 | `MFA_METHOD` | `NONE` | `SMS_OTP` refused until OD-02/OD-05; `TOTP` arrives in batch 3 |
 | `BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_FULL_NAME` | empty | first Admin only |
+| `INTERNAL_SERVICE_TOKEN` | empty | ≥ 32 bytes; required for `/api/v1/internal/*` and service reads of `GET /users/{id}` (header `X-Internal-Token`). Empty = refused |
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | hops allowed to set `X-Forwarded-For` (audit `sourceIp`) |
 | `LOG_LEVEL`, `API_DOCS_ENABLED` | `info`, on outside production | |

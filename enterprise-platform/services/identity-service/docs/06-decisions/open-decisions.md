@@ -40,5 +40,10 @@ Extracted from `CC-SRS-v1.0` Section 17 (`OD-01`–`OD-10`), Section 4.9, and Se
 | Refresh token reuse | Revoke all sessions when a rotated refresh token is reused? | Yes, audited as `REFRESH_TOKEN_REUSE`. |
 | Failed change-password attempts | Should a wrong current password count towards lockout? | No; audited as `PASSWORD_CHANGE_FAILED`. |
 | Login rate limiting | AGENTS.md asks for stricter limits on login, but no number is approved. | None beyond the 5-attempt lockout. |
+| Internal service authentication | AGENTS.md leaves mutual TLS to the Architect; how do services authenticate to `/api/v1/internal/*`? | Shared secret `INTERNAL_SERVICE_TOKEN` in `X-Internal-Token` (constant-time compare); per-service credentials would identify the caller properly. |
+| Audit export format | SRS-SEC-14 mentions CSV and PDF. | CSV only; `format=pdf` returns 422. Row cap 50 000 per export is an implementation limit, not an approved number. |
+| Audit query access | Should reading the audit log (not only exporting) itself be audited? | Only exports are audited (`AUDIT_EXPORT`). |
+| Identity events | `identity.user.created.v1`, `user.updated.v1`, `account.locked.v1` (events.md §2) need a transport (OD-08). | Not published yet; the audit log records the same facts. |
+| Admin self-protection | Can an Admin deactivate, demote or reset their own account? Must one active Admin always remain? | No (403) and yes (422), to prevent locking everyone out. |
 | Signing key rotation | Runbook asks for JWKS `kid` rotation; how many old keys stay published, and for how long? | One key (`JWT_PRIVATE_KEY`); rotation not yet supported. |
 | Database least privilege | Separate `identity_user` with INSERT/SELECT only on `audit_logs` on Neon? | Single database user; triggers enforce immutability. |

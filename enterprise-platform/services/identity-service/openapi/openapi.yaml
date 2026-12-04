@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ClinicCare Identity, Access Management & Audit Service (identity-svc, Module M9)
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Login, sessions, users, roles and the append-only audit log for ClinicCare (CC-SRS-v1.0 §4.9).
 
@@ -28,6 +28,12 @@ servers:
 tags:
   - name: Auth
     description: Login, token refresh, logout, password change, public keys (INT-IDN-01..03, FR-IDN-01)
+  - name: Users
+    description: User accounts, roles, unlock and password reset (FR-IDN-05/06, SRS-SEC-09). ADMIN only.
+  - name: Audit
+    description: Append-only audit log search and export (FR-IDN-03, SRS-SEC-10/14). ADMIN only.
+  - name: Internal
+    description: Service-to-service (X-Internal-Token). Not routed by the gateway.
   - name: Health
     description: Liveness and readiness probes. Unauthenticated; not routed by the gateway.
 security:
@@ -254,6 +260,386 @@ paths:
                         n: { type: string }
                         e: { type: string, example: AQAB }
 
+  /api/v1/users:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      summary: List users [PROPOSED path]
+      x-requirements: [FR-IDN-06]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only.** Read-only. Sorted by username. Never returns password hashes or MFA secrets.
+        Filters combine with AND: `role`, `isActive`, `isLocked`, `q` (part of the username or full name, case-insensitive).
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { in: query, name: role, schema: { $ref: '#/components/schemas/Role' } }
+        - { in: query, name: isActive, schema: { type: boolean } }
+        - { in: query, name: isLocked, schema: { type: boolean } }
+        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: One page of users.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/User' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Create a user [PROPOSED path]
+      x-requirements: [FR-IDN-06, SRS-SEC-09, SRS-BRL-08, FR-IDN-04]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** The username is stored in lower case and must be unique (`409 ERR_DUPLICATE`).
+        Every new account must change its password at first login. Leave `password` out to have a one-time
+        `temporaryPassword` generated; it is returned **once**, in this response only, and is never logged.
+        ADMIN accounts get `mfaEnabled: true` (FR-IDN-04, enforcement pending OD-02). Audit: `USER_CREATED`. Not idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, fullName, role]
+              properties:
+                username: { type: string, pattern: '^[a-z0-9_]{4,50}$' }
+                fullName: { type: string, maxLength: 200 }
+                role: { $ref: '#/components/schemas/Role' }
+                email: { type: string, format: email, nullable: true }
+                password: { type: string, format: password, description: Optional; must meet SRS-BRL-08. }
+            example: { username: nurse_bih, fullName: Bih Example, role: NURSE, email: bih@example.org }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/UserWithTemporaryPassword' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/users/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/UserId' }
+    get:
+      tags: [Users]
+      operationId: getUser
+      summary: Get one user [PROPOSED path]
+      x-requirements: [FR-IDN-06, SRS §6.2]
+      x-decision-status: proposed
+      description: |
+        Read-only. **ADMIN**, or a sibling service sending `X-Internal-Token` (to check a user's role and status).
+        `404` for an unknown or malformed id.
+      security:
+        - bearerAuth: []
+        - internalToken: []
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Users]
+      operationId: updateUser
+      summary: Change role, name, email or active status [PROPOSED path]
+      x-requirements: [FR-IDN-06, NFR-SEC-02]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** Send any of `role`, `fullName`, `email`, `isActive`; the others are kept.
+        A **role change or deactivation revokes every session** of that user and applies at once (each request
+        re-reads the stored role and status). Audit: `ROLE_CHANGED`, `USER_DEACTIVATED`, `USER_UPDATED`.
+        An Admin cannot deactivate or demote their own account (`403`), and the last active Admin cannot be removed (`422`).
+        Idempotent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                role: { $ref: '#/components/schemas/Role' }
+                fullName: { type: string, maxLength: 200 }
+                email: { type: string, format: email, nullable: true }
+                isActive: { type: boolean }
+            example: { role: DOCTOR }
+      responses:
+        '200':
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/users/{id}/unlock:
+    parameters:
+      - { $ref: '#/components/parameters/UserId' }
+    post:
+      tags: [Users]
+      operationId: unlockUser
+      summary: Unlock a locked account [PROPOSED path]
+      x-requirements: [FR-IDN-05, SRS-BRL-09]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** `reason` is required (max 500 characters) and is stored in the `ACCOUNT_UNLOCKED`
+        audit entry. Resets the failed-login counter. Idempotent: unlocking an unlocked account succeeds and is still audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 500 }
+            example: { reason: Identity confirmed by phone with the clinic manager }
+      responses:
+        '200':
+          description: Unlocked user.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/users/{id}/reset-password:
+    parameters:
+      - { $ref: '#/components/parameters/UserId' }
+    post:
+      tags: [Users]
+      operationId: resetUserPassword
+      summary: Reset a user's password to a one-time temporary password [PROPOSED path]
+      x-requirements: [SRS-SEC-09]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only. Changes state.** Generates a 16-character temporary password, returned **once**; sets
+        `mustChangePassword`; revokes every session. Does not unlock the account (use `/unlock`, which needs a reason).
+        Not allowed on the caller's own account (`403`; use `/auth/change-password`). Audit: `PASSWORD_RESET_BY_ADMIN`.
+        Not idempotent: each call issues a new password.
+      responses:
+        '200':
+          description: Temporary password issued.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/UserWithTemporaryPassword' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/audit-logs:
+    get:
+      tags: [Audit]
+      operationId: queryAuditLogs
+      summary: Search the audit log [PROPOSED path]
+      x-requirements: [FR-IDN-03, SRS-SEC-10]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only.** Read-only, newest first. Filters combine with AND. There is no endpoint that changes or deletes
+        an entry, and the database refuses it too.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+        - { $ref: '#/components/parameters/AuditFrom' }
+        - { $ref: '#/components/parameters/AuditTo' }
+        - { $ref: '#/components/parameters/AuditUserId' }
+        - { $ref: '#/components/parameters/AuditRole' }
+        - { $ref: '#/components/parameters/AuditAction' }
+        - { $ref: '#/components/parameters/AuditResourceType' }
+        - { $ref: '#/components/parameters/AuditResourceId' }
+        - { $ref: '#/components/parameters/AuditOutcome' }
+      responses:
+        '200':
+          description: One page of entries.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+                          pagination: { $ref: '#/components/schemas/Pagination' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/audit-logs/export:
+    get:
+      tags: [Audit]
+      operationId: exportAuditLogs
+      summary: Export the audit log as CSV [PROPOSED path]
+      x-requirements: [SRS-SEC-14, FR-IDN-03]
+      x-decision-status: proposed
+      description: |
+        **ADMIN only.** Same filters as the search, oldest first, at most 50 000 rows (`X-Export-Truncated: true` when cut).
+        The export itself is recorded as `AUDIT_EXPORT` with the filters and row count. Cells that start with `= + - @`
+        get a leading `'` so spreadsheets do not run them. `format=pdf` is not available yet (`422`).
+      parameters:
+        - { in: query, name: format, schema: { type: string, enum: [csv], default: csv } }
+        - { $ref: '#/components/parameters/AuditFrom' }
+        - { $ref: '#/components/parameters/AuditTo' }
+        - { $ref: '#/components/parameters/AuditUserId' }
+        - { $ref: '#/components/parameters/AuditRole' }
+        - { $ref: '#/components/parameters/AuditAction' }
+        - { $ref: '#/components/parameters/AuditResourceType' }
+        - { $ref: '#/components/parameters/AuditResourceId' }
+        - { $ref: '#/components/parameters/AuditOutcome' }
+      responses:
+        '200':
+          description: CSV file.
+          headers:
+            X-Export-Row-Count: { schema: { type: integer } }
+            X-Export-Truncated: { schema: { type: boolean } }
+          content:
+            text/csv:
+              schema: { type: string }
+              example: "auditId,timestamp,userId,role,action,resourceType,resourceId,sourceIp,outcome,correlationId,details\r\n"
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/internal/audit-logs:
+    post:
+      tags: [Internal]
+      operationId: appendAuditEntry
+      summary: Append an audit entry from another service
+      x-requirements: [NFR-SEC-03, SRS-INT-28, events.md audit.recorded.v1]
+      x-decision-status: proposed
+      description: |
+        **Service-to-service only** (`X-Internal-Token`; not routed by the gateway). **Changes state.** The entry gets the
+        server's time; the producer's `timestamp` is kept as `details.occurredAt`, and `X-Service-Name` as
+        `details.sourceService`. With `eventId` the call is **idempotent**: a repeat returns `200` with `duplicate: true`
+        and stores nothing. `details` must not contain PHI, passwords or tokens.
+      security:
+        - internalToken: []
+      parameters:
+        - { in: header, name: X-Service-Name, schema: { type: string, example: appointment-svc } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, role, action, resourceType, sourceIp, outcome]
+              properties:
+                eventId: { type: string, maxLength: 100 }
+                userId: { type: string, format: uuid }
+                role: { type: string, maxLength: 30 }
+                action: { type: string, maxLength: 100 }
+                resourceType: { type: string, maxLength: 50 }
+                resourceId: { type: string, format: uuid, nullable: true }
+                sourceIp: { type: string, maxLength: 45 }
+                outcome: { type: string, enum: [SUCCESS, FAILURE, DENIED] }
+                details: { type: object, nullable: true }
+                timestamp: { type: string, format: date-time }
+                correlationId: { type: string, maxLength: 100 }
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/AppendResult' }
+        '200':
+          description: Already recorded (same eventId).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/AppendResult' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/internal/auth/validate:
+    post:
+      tags: [Internal]
+      operationId: validateToken
+      summary: Check an access token and the user's current state
+      x-requirements: [SRS §6.2, SRS-SEC-03]
+      x-decision-status: proposed
+      description: |
+        **Service-to-service only** (`X-Internal-Token`). Read-only. Checks the signature and expiry **and** that the user is
+        still active, unlocked and not waiting for a password change. Anything else answers `{ active: false }` (never an
+        error), so callers need one check. Prefer local verification with `/auth/jwks`; use this when revocation matters.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: Token state.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          active: { type: boolean }
+                          userId: { type: string, format: uuid }
+                          username: { type: string }
+                          role: { $ref: '#/components/schemas/Role' }
+                          expiresAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
   /health/live:
     get:
       tags: [Health]
@@ -305,6 +691,24 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access token from POST /api/v1/auth/login.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Shared service secret (INTERNAL_SERVICE_TOKEN). Service-to-service calls only.
+
+  parameters:
+    UserId: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    Page: { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    AuditFrom: { in: query, name: from, description: 'ISO 8601, inclusive', schema: { type: string, format: date-time } }
+    AuditTo: { in: query, name: to, description: 'ISO 8601, inclusive', schema: { type: string, format: date-time } }
+    AuditUserId: { in: query, name: userId, description: Actor, schema: { type: string, format: uuid } }
+    AuditRole: { in: query, name: role, schema: { type: string } }
+    AuditAction: { in: query, name: action, schema: { type: string, example: LOGIN_FAILURE } }
+    AuditResourceType: { in: query, name: resourceType, schema: { type: string, example: USER } }
+    AuditResourceId: { in: query, name: resourceId, schema: { type: string, format: uuid } }
+    AuditOutcome: { in: query, name: outcome, schema: { type: string, enum: [SUCCESS, FAILURE, DENIED] } }
 
   schemas:
     Meta:
@@ -364,6 +768,58 @@ components:
                 fullName: { type: string }
                 role: { type: string, enum: [DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER, ADMIN] }
                 mustChangePassword: { type: boolean }
+    Role:
+      type: string
+      enum: [DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER, ADMIN]
+    User:
+      type: object
+      description: Never includes the password hash or MFA secret.
+      properties:
+        userId: { type: string, format: uuid }
+        username: { type: string }
+        fullName: { type: string }
+        email: { type: string, nullable: true }
+        role: { $ref: '#/components/schemas/Role' }
+        isActive: { type: boolean }
+        isLocked: { type: boolean }
+        lockedAt: { type: string, format: date-time, nullable: true }
+        failedLoginCount: { type: integer, minimum: 0, maximum: 5 }
+        mfaEnabled: { type: boolean }
+        mustChangePassword: { type: boolean }
+        lastLoginAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UserWithTemporaryPassword:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        temporaryPassword: { type: string, nullable: true, description: Shown once. null when the Admin chose the password. }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+    AuditEntry:
+      type: object
+      properties:
+        auditId: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        userId: { type: string, format: uuid, description: 'Actor; 00000000-0000-0000-0000-000000000000 for SYSTEM.' }
+        role: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: string, format: uuid, nullable: true }
+        sourceIp: { type: string }
+        outcome: { type: string, enum: [SUCCESS, FAILURE, DENIED] }
+        details: { type: object, nullable: true }
+        correlationId: { type: string, nullable: true }
+    AppendResult:
+      type: object
+      properties:
+        recorded: { type: boolean }
+        duplicate: { type: boolean }
     ReadyChecks:
       type: object
       properties:
@@ -396,6 +852,21 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     TokenInvalid:
       description: Refresh token unknown, expired, revoked or no longer usable.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Authenticated but not allowed (wrong role, own account, or a password change is pending).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: No such user (also for a malformed id).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Duplicate:
+      description: Username already taken.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

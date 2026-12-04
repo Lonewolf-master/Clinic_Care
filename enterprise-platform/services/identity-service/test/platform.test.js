@@ -66,7 +66,7 @@ describe('OpenAPI contract (AGENTS.md §7)', () => {
     const walk = (stack, prefix) => {
       for (const layer of stack) {
         if (layer.route) {
-          for (const m of Object.keys(layer.route.methods)) out.push(`${m.toUpperCase()} ${prefix}${layer.route.path}`.replace(/:(\w+)/g, '{$1}'));
+          for (const m of Object.keys(layer.route.methods)) out.push(`${m.toUpperCase()} ${prefix}${layer.route.path}`.replace(/:(\w+)/g, '{$1}').replace(/(.)\/$/, '$1'));
         } else if (layer.name === 'router' && layer.handle.stack) {
           const mount = layer.regexp.source.replace('^\\', '').replace('\\/?(?=\\/|$)', '').replace(/\\\//g, '/');
           walk(layer.handle.stack, prefix + mount);
@@ -89,6 +89,8 @@ describe('OpenAPI contract (AGENTS.md §7)', () => {
         expect(op.tags?.length && op.summary && op.description?.length > 20, `${m} ${path}`).toBeTruthy();
         const isPublic = path.startsWith('/health') || ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/jwks'].includes(path);
         if (isPublic) expect(op.security, path).toEqual([]);
+        else if (path.startsWith('/api/v1/internal/')) expect(op.security, path).toEqual([{ internalToken: [] }]);
+        else if (path === '/api/v1/users/{id}' && m === 'get') expect(op.security, path).toEqual([{ bearerAuth: [] }, { internalToken: [] }]);
         else expect(op.security, path).toBeUndefined();
       }
     }
@@ -116,6 +118,7 @@ describe('configuration guards (configuration.md, SRS-SEC-08, SRS-BRL-09, OD-02)
     [{ JWT_ALG: 'HS256', JWT_SECRET: 'short' }, /256 bits/],
     [{ MFA_METHOD: 'SMS_OTP' }, /OD-02/],
     [{ JWT_ALG: 'none' }, /JWT_ALG/],
+    [{ INTERNAL_SERVICE_TOKEN: 'short' }, /32 bytes/],
   ])('refuses %o', (env, msg) => {
     expect(() => loadConfig(env)).toThrow(msg);
   });
