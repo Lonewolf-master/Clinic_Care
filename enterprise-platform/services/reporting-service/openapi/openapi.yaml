@@ -1,0 +1,381 @@
+openapi: 3.0.3
+info:
+  title: ClinicCare Reporting Service API
+  version: 1.0.0
+  description: >-
+    Proposed Module 7 API. Event shapes and some role/integration contracts are
+    unapproved. Reports use only the Reporting-owned read model and surface
+    unavailable source dimensions rather than inferring them.
+servers:
+  - url: http://localhost:3007
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: Reports
+  - name: Export
+  - name: Health
+paths:
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: getLiveness
+      security: []
+      responses:
+        '200':
+          description: Process is responding.
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getReadiness
+      responses:
+        '200':
+          description: Database and required Reporting schema are available.
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/reports/dashboard:
+    get:
+      tags: [Reports]
+      operationId: getRoleScopedDashboard
+      description: Returns a role-scoped dashboard and 7 or 30 day trends. Active queue is unavailable.
+      x-requirement-ids: ['FRS:FR-RPT-01', 'SRS:FR-RPT-02']
+      parameters:
+        - in: query
+          name: days
+          schema:
+            type: integer
+            enum: [7, 30]
+            default: 7
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/clinical/attendance:
+    get:
+      tags: [Reports]
+      operationId: getClinicalAttendance
+      description: Aggregated completed encounter counts; new/returning patient distinction is unavailable.
+      x-requirement-ids: ['FRS:FR-RPT-02']
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - in: query
+          name: encounterType
+          schema:
+            type: string
+            enum: [OPD, ANC, EMERGENCY, FOLLOW_UP]
+        - in: query
+          name: sex
+          schema:
+            $ref: '#/components/schemas/Sex'
+        - in: query
+          name: ageCohort
+          schema:
+            $ref: '#/components/schemas/AgeCohort'
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '400':
+          $ref: '#/components/responses/Validation'
+        '422':
+          description: Invalid date range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/clinical/morbidity:
+    get:
+      tags: [Reports]
+      operationId: getClinicalMorbidity
+      description: Aggregated ICD-10 diagnosis counts without patient identifiers. Not an approved MINSANTE submission.
+      x-requirement-ids: ['FRS:FR-RPT-03', 'SRS:FR-RPT-03', BR-RPT-03]
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - in: query
+          name: sex
+          schema:
+            $ref: '#/components/schemas/Sex'
+        - in: query
+          name: ageCohort
+          schema:
+            $ref: '#/components/schemas/AgeCohort'
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '400':
+          $ref: '#/components/responses/Validation'
+        '422':
+          description: Invalid date range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/financial/revenue:
+    get:
+      tags: [Reports]
+      operationId: getFinancialRevenue
+      description: Admin-only payment collections by tender. Billed gross, discounts, receivables, and department attribution are unavailable.
+      x-requirement-ids: ['FRS:FR-RPT-04', 'FRS:FR-RPT-05', 'SRS:FR-RPT-04', BR-RPT-02, TC-RPT-003]
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - in: query
+          name: paymentMethod
+          schema:
+            $ref: '#/components/schemas/PaymentMethod'
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '400':
+          $ref: '#/components/responses/Validation'
+        '422':
+          description: Invalid date range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/operations/lab-tat:
+    get:
+      tags: [Reports]
+      operationId: getLaboratoryTat
+      description: Test counts, abnormal counts, and mean/median specimen-to-validation minutes.
+      x-requirement-ids: ['FRS:FR-RPT-06', 'SRS:FR-RPT-05']
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+        - in: query
+          name: testType
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '400':
+          $ref: '#/components/responses/Validation'
+        '422':
+          description: Invalid date range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/operations/pharmacy:
+    get:
+      tags: [Reports]
+      operationId: getPharmacyDispensing
+      description: Top dispensed medication quantities. Current stock, value, low stock, and expiry are unavailable.
+      x-requirement-ids: ['FRS:FR-RPT-07', 'SRS:FR-RPT-05']
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '400':
+          $ref: '#/components/responses/Validation'
+        '422':
+          description: Invalid date range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/operations/wait-times:
+    get:
+      tags: [Reports]
+      operationId: getQueueAndConsultationWaitTimes
+      description: Daily wait-time mean/p90 and consultation-duration mean. Department breakdown is unavailable.
+      x-requirement-ids: ['FRS:FR-RPT-08']
+      parameters:
+        - $ref: '#/components/parameters/StartDate'
+        - $ref: '#/components/parameters/EndDate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Report'
+        '400':
+          $ref: '#/components/responses/Validation'
+        '422':
+          description: Invalid date range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/reports/export:
+    post:
+      tags: [Export]
+      operationId: exportReport
+      description: Exports one bounded tabular report and writes a local immutable export-audit row.
+      x-requirement-ids: ['FRS:FR-RPT-09', 'FRS:FR-RPT-10', 'SRS:FR-RPT-06', 'SRS:FR-RPT-07', BR-RPT-05, TC-RPT-004]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+      responses:
+        '200':
+          description: Generated report file.
+          headers:
+            X-Export-Id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Validation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: Request body exceeds 64 KiB.
+        '422':
+          description: Invalid date range.
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    StartDate:
+      in: query
+      name: startDate
+      required: true
+      schema:
+        type: string
+        format: date
+    EndDate:
+      in: query
+      name: endDate
+      required: true
+      schema:
+        type: string
+        format: date
+  schemas:
+    Sex:
+      type: string
+      enum: [FEMALE, MALE, OTHER, UNKNOWN]
+    AgeCohort:
+      type: string
+      enum: ['<1', '1-4', '5-14', '15-24', '25-49', '50+', UNKNOWN]
+    PaymentMethod:
+      type: string
+      enum: [CASH_XAF, MTN_MOMO, ORANGE_MONEY, INSURANCE_CORPORATE]
+    ExportRequest:
+      type: object
+      additionalProperties: false
+      required: [reportType, startDate, endDate, format, language]
+      properties:
+        reportType:
+          type: string
+          enum: [clinical_attendance, clinical_morbidity, financial_revenue, lab_tat, pharmacy, queue_wait_times]
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        format:
+          type: string
+          enum: [CSV, PDF, XLSX]
+        language:
+          type: string
+          enum: [EN, FR]
+        encounterType:
+          type: string
+          enum: [OPD, ANC, EMERGENCY, FOLLOW_UP]
+        sex:
+          $ref: '#/components/schemas/Sex'
+        ageCohort:
+          $ref: '#/components/schemas/AgeCohort'
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        testType:
+          type: string
+          maxLength: 100
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+        meta:
+          type: object
+          properties:
+            correlationId:
+              type: string
+  responses:
+    Report:
+      description: Aggregated report response with projection freshness.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data:
+                type: object
+                additionalProperties: true
+              meta:
+                type: object
+                properties:
+                  correlationId:
+                    type: string
+                  projection:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        enum: [HAS_EVENTS, NO_EVENTS]
+                      lastEventProcessedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      eventCount:
+                        type: string
+    Validation:
+      description: Invalid filters or request body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Bearer token is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Authenticated user is outside the report role scope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: Reporting database or schema is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

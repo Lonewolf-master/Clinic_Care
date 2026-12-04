@@ -1,0 +1,53 @@
+# ClinicCare Reporting Service
+
+Reporting Service is an ESM/Express read-model service for Module 7. It queries only its own event-derived PostgreSQL projections; it never reads an operational service database. The scaffold's in-memory CRUD demo has been replaced with role-scoped reports, broker-neutral event projection handlers, and CSV/PDF/XLSX export.
+
+This is a **proposed partial implementation**, not a complete production analytics platform. The event broker and source event payloads are unapproved; handlers are not connected to any producer. Missing event data is reported as unavailable/not yet observed rather than inferred from OLTP systems.
+
+## Requirements
+
+- Node.js 18 or later, npm, and the `enterprise-platform` workspace
+- A dedicated isolated PostgreSQL/Neon Reporting database with `sslmode=require`
+- Identity JWT issuer/audience/JWKS URL and configured role claim
+- A reviewed, approved migration process before applying the proposed schema outside disposable development
+
+## Local setup (PowerShell)
+
+From the repository root:
+
+```powershell
+Set-Location enterprise-platform
+npm install
+Set-Location services/reporting-service
+Copy-Item .env.example .env
+```
+
+Set the required values in `.env` using approved development services; never commit or paste secrets. Apply the migration only to an isolated database after review:
+
+```powershell
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_reporting_read_model.sql
+```
+
+`psql` does not load `.env`; provide `$env:DATABASE_URL` separately through a secure local environment. Then run:
+
+```powershell
+npm test
+npm run dev
+```
+
+The default port is `3007`. `/health/live` checks only process liveness; `/health/ready` also checks the Reporting schema. Development Swagger UI is at `http://localhost:3007/docs`, OpenAPI JSON at `/docs/openapi.json`; the public docs page lets you authorize before calling secured report endpoints. Production docs default off and configuration rejects enabling them.
+
+## API and data
+
+Use the [OpenAPI contract](./openapi/openapi.yaml) and [API guide](./docs/03-interfaces/api.md) for role-specific endpoints and examples. A valid Identity token is needed in Swagger's **Authorize** dialog for report API calls.
+
+The service cannot show real clinic metrics until an approved event adapter feeds its projections. No public event-ingress route or broker client is provided. Reports reflect only facts consumed into the service-owned read model, and include freshness/coverage metadata. In particular, revenue collection totals do not claim billed/discount/receivables reconciliation, and pharmacy consumption is not inventory valuation.
+
+## Documentation
+
+- [docs.md](./docs.md) — implementation summary, coverage and open gaps
+- [docs/README.md](./docs/README.md) — source authority and document index
+- [docs/06-decisions/open-decisions.md](./docs/06-decisions/open-decisions.md) — service-specific decisions
+- [CHANGELOG.md](./CHANGELOG.md) — service changes
+
+Consult the service and [platform open decisions](../../../docs/open-decisions.md) before adding event transport, new access scopes, or regulatory templates.
