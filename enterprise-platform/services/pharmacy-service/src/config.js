@@ -48,5 +48,15 @@ export function loadConfig(env = process.env) {
     },
     // Shared secret for /api/v1/internal/* (X-Internal-Token), e.g. prescription.created.v1 delivery.
     internalToken,
+    // Outbox delivery (events/dispatcher.js). Empty URL = that event type is parked as UNROUTED.
+    events: {
+      dispatcherEnabled: bool('OUTBOX_DISPATCHER_ENABLED', env.OUTBOX_DISPATCHER_ENABLED, true),
+      intervalMs: intAtLeast('OUTBOX_POLL_INTERVAL_MS', env.OUTBOX_POLL_INTERVAL_MS, 1000, 100),
+      maxAttempts: intAtLeast('OUTBOX_MAX_ATTEMPTS', env.OUTBOX_MAX_ATTEMPTS, 8, 1),
+      identitySvcUrl: env.IDENTITY_SVC_URL || '',
+      notificationSvcUrl: env.NOTIFICATION_SVC_URL || '',
+      reportingSvcUrl: env.REPORTING_SVC_URL || '',
+      internalToken,
+    },
   };
 }

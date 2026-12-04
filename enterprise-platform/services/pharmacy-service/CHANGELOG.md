@@ -21,6 +21,14 @@ All notable changes to this service are documented here (Keep a Changelog).
   `pharmacy.stock.received.v1` on receipt; audit entries for identity-svc queued in the same transaction.
 - Identity-svc access tokens (RS256 via JWKS); roles PHARMACY and ADMIN; restricted tokens refused.
 
-### Not yet
-- Prescriptions, dispensing and cancellation (FR-PHA-01/02/05), `prescription.created.v1` intake, outbox
-  delivery, gateway wiring — next batch.
+- Migration 003: `prescription` and `dispense_record` (with `quantity_requested`, so partial items stay open).
+- Prescription intake (SRS-INT-28): `POST /api/v1/internal/events` consumes `prescription.created.v1` with
+  `X-Internal-Token`; idempotent on eventId and prescriptionId.
+- Queue and detail (FR-PHA-01): `GET /api/v1/prescriptions?status` (oldest first), `GET /api/v1/prescriptions/{id}`
+  with dispense history (audited as PRESCRIPTION_VIEWED).
+- Dispense (FR-PHA-02, SRS-BRL-05, OD-PHA-001 Option A): `POST /api/v1/prescriptions/{id}/dispense` — zero-stock items
+  rejected while the others are dispensed, all-zero → 422 with a per-item breakdown, short stock dispenses what is
+  available; DISPENSED / PARTIALLY_DISPENSED; publishes `pharmacy.drug.dispensed.v1`.
+- Cancel (OD-PHA-004 recommendation): `POST /api/v1/prescriptions/{id}/cancel` — PHARMACY / ADMIN, PENDING only, reason required.
+- Outbox dispatcher: audit entries to identity-svc, events to the Notification / Reporting services when configured,
+  retries with backoff, DEAD_LETTER plus an error log after the last attempt.

@@ -6,11 +6,13 @@ import { AppError } from './http/errors.js';
 import { healthRoutes } from './http/health.js';
 import { requestLogger, silentLogger } from './logger.js';
 import { drugRoutes } from './routes/drugs.js';
+import { internalRoutes } from './routes/internal.js';
 import { inventoryRoutes } from './routes/inventory.js';
+import { prescriptionRoutes } from './routes/prescriptions.js';
 
 /**
  * Builds the Express app; everything is injected so tests can pass a test pool and verifier.
- * @param {object} deps { config, pool, verifyToken, logger? }
+ * @param {object} deps { config, pool, verifyToken, logger?, outbox? } — outbox.wake() after commits that queue events
  */
 export function createApp(deps) {
   const { config, logger = silentLogger } = deps;
@@ -27,6 +29,8 @@ export function createApp(deps) {
   const auth = authenticate(deps.verifyToken);
   app.use('/api/v1/drugs', auth, drugRoutes(deps));
   app.use('/api/v1/inventory', auth, inventoryRoutes(deps));
+  app.use('/api/v1/prescriptions', auth, prescriptionRoutes(deps));
+  app.use('/api/v1/internal', internalRoutes(deps));
 
   app.use((req, res) => sendError(req, res, 404, 'ERR_NOT_FOUND', 'ROUTE_NOT_FOUND'));
 

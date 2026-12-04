@@ -39,6 +39,17 @@ router.use(
   })
 );
 
+// --- pharmacy-service (M5 Pharmacy & Inventory) ---
+// Serves /api/v1/... itself, so paths are forwarded unchanged. /api/v1/internal/* is not routed.
+const PHARMACY_SVC_URL = process.env.PHARMACY_SVC_URL || 'http://localhost:3005';
+router.use(
+  createProxyMiddleware({
+    target: PHARMACY_SVC_URL,
+    pathFilter: ['/api/v1/drugs', '/api/v1/inventory', '/api/v1/prescriptions'],
+    changeOrigin: true,
+  })
+);
+
 // Mount further microservice proxy routes below:
 // Example:
 // router.use('/docs/order-service.json', createProxyMiddleware({ target: 'http://localhost:3001', pathRewrite: { '^/docs/order-service.json': '/api-docs.json' }, changeOrigin: true }));

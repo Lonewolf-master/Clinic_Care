@@ -22,4 +22,5 @@ export const PERMISSIONS = Object.freeze({
   RECORD_STOCK_MOVEMENT: [PHARMACY, ADMIN], // receive, adjust, expired, damaged (SM-PHA-02)
   VIEW_FORMULARY: [PHARMACY, ADMIN],
   MANAGE_FORMULARY: [ADMIN], // FR-PHA-06
+  CANCEL_PRESCRIPTION: [PHARMACY, ADMIN], // OD-PHA-004 recommendation
 });

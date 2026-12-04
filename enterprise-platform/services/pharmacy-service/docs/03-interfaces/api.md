@@ -352,3 +352,39 @@ GET /api/inventory/{drugId}/movements
 | 500 | `ERR_INTERNAL` | Unexpected server error |
 
 **PHI rule (SRS-SEC-12, SRS-ERR-08):** Error responses MUST NOT contain patient names, IDs, item details, or any PHI.
+
+---
+
+## Implemented endpoints — cURL examples (pharmacy-svc, [PROPOSED])
+
+Through the gateway (`http://localhost:8000`) or directly (`http://localhost:3005`). `$TOKEN` is `data.accessToken`
+from identity-svc `POST /api/v1/auth/login`. Full contract: `/docs` (Swagger UI) and `openapi/openapi.yaml`.
+
+```bash
+# Formulary (ADMIN changes; PHARMACY and ADMIN read)
+curl -X POST http://localhost:8000/api/v1/drugs -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"drugName":"Amoxicillin 500mg","brandName":"Amoxil","unit":"capsule","category":"Antibiotic","dosageForms":"capsule","isControlledSubstance":false,"minimumStockLevel":50}'
+curl "http://localhost:8000/api/v1/drugs?search=amox" -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8000/api/v1/drugs/categories -H "Authorization: Bearer $TOKEN"
+curl -X PATCH http://localhost:8000/api/v1/drugs/$DRUG_ID -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"minimumStockLevel":100}'
+
+# Inventory
+curl "http://localhost:8000/api/v1/inventory?lowStock=true" -H "Authorization: Bearer $TOKEN"
+curl -X POST http://localhost:8000/api/v1/inventory/receive -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"drugId":"'$DRUG_ID'","quantity":200,"reason":"Monthly delivery","batchNumber":"BATCH-2027-001"}'
+curl -X POST http://localhost:8000/api/v1/inventory/adjust -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"drugId":"'$DRUG_ID'","movementType":"EXPIRED","quantity":-12,"reason":"Batch expired"}'
+curl "http://localhost:8000/api/v1/inventory/$DRUG_ID/movements?type=RECEIVED" -H "Authorization: Bearer $TOKEN"
+
+# Prescriptions (dispense: PHARMACY only)
+curl "http://localhost:8000/api/v1/prescriptions?status=PENDING" -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8000/api/v1/prescriptions/$RX_ID -H "Authorization: Bearer $TOKEN"
+curl -X POST http://localhost:8000/api/v1/prescriptions/$RX_ID/dispense -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"items":[{"drugId":"'$DRUG_ID'","quantityDispensed":30,"batchNumber":"BATCH-2027-001"}]}'
+curl -X POST http://localhost:8000/api/v1/prescriptions/$RX_ID/cancel -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"reason":"Prescriber withdrew the prescription"}'
+
+# Event intake (service-to-service, direct to the service; the gateway does not route /internal)
+curl -X POST http://localhost:3005/api/v1/internal/events -H "X-Internal-Token: $INTERNAL_SERVICE_TOKEN" -H "X-Service-Name: clinical-svc" \
+  -H "Content-Type: application/json" -d @prescription-created.json
+```

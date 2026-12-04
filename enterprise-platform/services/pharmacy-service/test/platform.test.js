@@ -75,6 +75,7 @@ describe('OpenAPI contract (AGENTS.md §7)', () => {
         expect(op.operationId, p).toMatch(/^[a-z][A-Za-z]+$/);
         expect(op.tags?.length && op.summary && op.description?.length > 20, `${m} ${p}`).toBeTruthy();
         if (p.startsWith('/health')) expect(op.security).toEqual([]);
+        else if (p.startsWith('/api/v1/internal/')) expect(op.security, p).toEqual([{ internalToken: [] }]);
         else {
           expect(op.security, p).toBeUndefined();
           expect(op['x-requirements']?.length, p).toBeGreaterThan(0);

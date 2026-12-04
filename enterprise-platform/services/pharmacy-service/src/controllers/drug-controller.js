@@ -8,9 +8,13 @@ export const drugController = (deps) => ({
   list: async (req, res) => sendSuccess(req, res, await listDrugs(deps, validateListDrugs(req.query))),
   categories: async (req, res) => sendSuccess(req, res, await listCategories(deps)),
   get: async (req, res) => sendSuccess(req, res, await getDrug(deps, validateDrugId(req.params))),
-  create: async (req, res) => sendSuccess(req, res, await createDrug(deps, validateCreateDrug(req.body), actorOf(req)), 201),
+  create: async (req, res) => {
+    sendSuccess(req, res, await createDrug(deps, validateCreateDrug(req.body), actorOf(req)), 201);
+    deps.outbox?.wake();
+  },
   update: async (req, res) => {
     const { drugId, changes } = validateUpdateDrug(req.params, req.body);
     sendSuccess(req, res, await updateDrug(deps, drugId, changes, actorOf(req)));
+    deps.outbox?.wake();
   },
 });
