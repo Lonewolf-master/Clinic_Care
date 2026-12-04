@@ -14,7 +14,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8000
 
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+# Patch OS packages, and drop the package managers bundled in the Node image (npm, npx, corepack,
+# yarn): the gateway never uses them at runtime, and their dependencies carry HIGH/CRITICAL CVEs
+# that fail the Trivy image scan.
+RUN apk upgrade --no-cache   && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-*     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg   && addgroup -S appgroup && adduser -S appuser -G appgroup
 
 COPY --from=deps --chown=appuser:appgroup /app/node_modules ./node_modules
 COPY --chown=appuser:appgroup package.json ./
