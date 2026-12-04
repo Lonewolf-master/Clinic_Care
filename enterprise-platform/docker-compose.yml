@@ -9,8 +9,10 @@ services:
       - PORT=8000
       - NODE_ENV=development
       - APPOINTMENT_SVC_URL=http://appointment-service:3001
+      - IDENTITY_SVC_URL=http://identity-service:3002
     depends_on:
       - appointment-service
+      - identity-service
     networks:
       - enterprise-net
 
@@ -32,6 +34,31 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - enterprise-net
+
+  identity-service:
+    build: ./services/identity-service
+    environment:
+      PORT: 3002
+      NODE_ENV: production
+      # Neon: set IDENTITY_DATABASE_URL (direct endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${IDENTITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: identity_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${IDENTITY_API_DOCS_ENABLED:-true}
+      JWT_ALG: RS256
+      # Required with NODE_ENV=production: an RSA PKCS#8 PEM, newlines written as \n. Never commit it.
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      MFA_METHOD: ${MFA_METHOD:-NONE}
+    ports:
+      - "127.0.0.1:3002:3002"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - enterprise-net
 

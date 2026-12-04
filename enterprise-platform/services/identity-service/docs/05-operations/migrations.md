@@ -1,0 +1,20 @@
+# Database Migrations Strategy — `identity_svc`
+
+1. **Isolation:** Migrations live in `backend/identity-svc/migrations/` and target **only** `identity_svc`.
+2. **Least-Privilege DB Role:** Grant `identity_user`:
+   - `SELECT, INSERT, UPDATE` on `identity_svc.users`, `identity_svc.refresh_tokens`, `identity_svc.processed_events`.
+   - **`SELECT, INSERT` ONLY** on `identity_svc.audit_logs` (no `UPDATE` or `DELETE`, reinforced by `trg_audit_logs_immutable`).
+3. **Ordered Migrations:**
+   - `V001__create_schema_and_enums.sql`: `CREATE SCHEMA IF NOT EXISTS identity_svc;`, `user_role`, `audit_outcome`.
+   - `V002__create_users_and_tokens.sql`: `users` table + `chk_username_format` + `refresh_tokens`.
+   - `V003__create_immutable_audit_logs.sql`: `audit_logs` + indexes + `prevent_audit_mutation()` trigger.
+   - `V004__create_processed_events.sql`: `processed_events` idempotency table.
+   - `V005__seed_initial_admin.sql`: Bootstrap initial `ADMIN` account (with `must_change_password = TRUE` and env-injected initial credential—never a hardcoded production password).
+
+---
+
+## Implementation Status
+
+- Files: `migrations/001_schema_and_enums.sql`, `002_users_and_refresh_tokens.sql`, `003_immutable_audit_logs.sql`, `004_processed_events.sql`, applied in order at startup (`RUN_MIGRATIONS=true`) or with `npm run migrate`, under an advisory lock (key `4200909`, distinct from appointment-svc's). Applied names are recorded in `identity_svc.schema_migrations`; `/health/ready` reports `pending` until all are applied.
+- **V005 (bootstrap Admin) is done in code, not SQL** (`src/users/bootstrap.js`): SQL migrations cannot read the env-injected credential. On startup, if no `ADMIN` exists and `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` are set, one Admin is created with `must_change_password = TRUE` and audited as `SYSTEM`.
+- **Least-privilege grants (§2) are not applied yet:** local Postgres and Neon use one database user for all schemas. Immutability currently rests on the API (no mutation routes) and the triggers. Creating `identity_user` with `INSERT, SELECT` only on `audit_logs` is an open operations task.

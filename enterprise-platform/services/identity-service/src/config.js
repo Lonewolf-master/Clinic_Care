@@ -1,0 +1,85 @@
+const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
+
+function oneOf(name, value, allowed, fallback) {
+  if (value === undefined || value === '') return fallback;
+  if (!allowed.includes(value)) throw new Error(`${name} must be one of ${allowed.join(', ')} (got "${value}")`);
+  return value;
+}
+
+function bool(name, value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error(`${name} must be true or false (got "${value}")`);
+}
+
+function intAtLeast(name, value, fallback, min) {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min) throw new Error(`${name} must be a whole number ≥ ${min} (got "${value}")`);
+  return n;
+}
+
+/** PEM values may arrive with literal "\n" when set through env files or compose. */
+const pem = (v) => (v ? v.replace(/\n/g, '\n') : null);
+
+/**
+ * All settings come from the environment (SRS-MNT-02, configuration.md). Invalid values stop
+ * the service at startup. Policy numbers marked [PROPOSED] in the SRS are defaults, not approvals.
+ */
+export function loadConfig(env = process.env) {
+  const nodeEnv = env.NODE_ENV || 'development';
+  const dbSchema = env.DB_SCHEMA || 'identity_svc';
+  if (!SCHEMA_NAME.test(dbSchema)) throw new Error(`DB_SCHEMA "${dbSchema}" is not a valid lowercase identifier`);
+
+  const jwtAlg = oneOf('JWT_ALG', env.JWT_ALG, ['RS256', 'HS256'], 'RS256');
+  const jwtSecret = env.JWT_SECRET || '';
+  if (jwtAlg === 'HS256' && Buffer.byteLength(jwtSecret) < 32) {
+    throw new Error('JWT_ALG=HS256 needs JWT_SECRET of at least 32 bytes (256 bits, NFR-SEC-01)');
+  }
+
+  const mfaMethod = oneOf('MFA_METHOD', env.MFA_METHOD, ['NONE', 'TOTP', 'SMS_OTP'], 'NONE');
+  if (mfaMethod === 'SMS_OTP') throw new Error('MFA_METHOD=SMS_OTP is not available: SMS OTP awaits OD-02 / OD-05');
+
+  return {
+    port: intAtLeast('PORT', env.PORT, 3002, 1),
+    nodeEnv,
+    logLevel: oneOf('LOG_LEVEL', env.LOG_LEVEL, ['debug', 'info', 'warn', 'error'], 'info'),
+    apiDocsEnabled: bool('API_DOCS_ENABLED', env.API_DOCS_ENABLED, nodeEnv !== 'production'),
+    // Express "trust proxy": which hops may set X-Forwarded-For, so audit sourceIp is the client, not the gateway.
+    trustProxy: env.TRUST_PROXY || 'loopback, linklocal, uniquelocal',
+    databaseUrl: env.DATABASE_URL || 'postgres://clinic:clinic@localhost:5433/clinic_care',
+    dbSchema,
+    runMigrations: env.RUN_MIGRATIONS !== 'false',
+
+    jwt: {
+      alg: jwtAlg,
+      secret: jwtSecret,
+      privateKey: pem(env.JWT_PRIVATE_KEY),
+      keyId: env.JWT_KEY_ID || null,
+      issuer: env.JWT_ISSUER || 'identity-svc',
+    },
+    // SRS-SEC-01 / OD-09 [PROPOSED]: 15 min access, 8 h refresh; idle timeout is enforced by clients.
+    accessTokenTtlSec: intAtLeast('ACCESS_TOKEN_TTL_SEC', env.ACCESS_TOKEN_TTL_SEC, 900, 60),
+    refreshTokenTtlSec: intAtLeast('REFRESH_TOKEN_TTL_SEC', env.REFRESH_TOKEN_TTL_SEC, 28_800, 300),
+    idleTimeoutSec: intAtLeast('IDLE_TIMEOUT_SEC', env.IDLE_TIMEOUT_SEC, 1800, 60),
+    // SRS-SEC-08: cost ≥ 12 is a requirement, so lower values are refused.
+    bcryptCost: intAtLeast('BCRYPT_COST', env.BCRYPT_COST, 12, 12),
+    // SRS-BRL-09: the threshold is 5; the schema caps failed_login_count at 5.
+    maxFailedLogins: (() => {
+      const n = intAtLeast('MAX_FAILED_LOGINS', env.MAX_FAILED_LOGINS, 5, 1);
+      if (n > 5) throw new Error('MAX_FAILED_LOGINS cannot exceed 5 (SRS-BRL-09)');
+      return n;
+    })(),
+    mfaMethod,
+    mfaEncryptionKey: env.MFA_ENCRYPTION_KEY || '',
+    internalToken: env.INTERNAL_SERVICE_TOKEN || '',
+
+    // First Admin account, created once when no ADMIN exists (migrations.md V005). Never hardcoded.
+    bootstrapAdmin: {
+      username: env.BOOTSTRAP_ADMIN_USERNAME || '',
+      password: env.BOOTSTRAP_ADMIN_PASSWORD || '',
+      fullName: env.BOOTSTRAP_ADMIN_FULL_NAME || 'System Administrator',
+    },
+  };
+}
