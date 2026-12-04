@@ -8,8 +8,64 @@ services:
     environment:
       - PORT=8000
       - NODE_ENV=development
+      - APPOINTMENT_SVC_URL=http://appointment-service:3001
+    depends_on:
+      - appointment-service
     networks:
       - enterprise-net
+
+  # Local development database. Production target is Neon (AGENTS.md, ADR-0001);
+  # services only see DATABASE_URL, so switching needs no code change.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: clinic_care
+      POSTGRES_USER: clinic
+      POSTGRES_PASSWORD: clinic
+    ports:
+      - "127.0.0.1:5433:5432"   # host 5433 avoids clashing with a locally installed Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./platform/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinic -d clinic_care"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - enterprise-net
+
+  appointment-service:
+    build: ./services/appointment-service
+    environment:
+      PORT: 3001
+      NODE_ENV: production
+      API_PREFIX: /api
+      CLINIC_TZ: Africa/Douala
+      # Neon: set APPOINTMENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${APPOINTMENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: appointment_svc
+      RUN_MIGRATIONS: "true"
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
+      IDENTITY_SVC_URL: ${IDENTITY_SVC_URL:-}
+      CLINICAL_SVC_URL: ${CLINICAL_SVC_URL:-}
+      NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
+      EVENT_BUS_MODE: http
+      INTERNAL_EVENT_TOKEN: ${INTERNAL_EVENT_TOKEN:-dev-internal-token-change-me}
+      CLINIC_NAME: Santé Plus Polyclinic
+      CLINIC_PHONE: ${CLINIC_PHONE:-}
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - enterprise-net
+
+volumes:
+  pgdata:
 
 networks:
   enterprise-net:

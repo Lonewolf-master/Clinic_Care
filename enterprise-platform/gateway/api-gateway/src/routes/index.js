@@ -12,7 +12,21 @@ router.get('/health', (req, res) => {
   res.json({ status: 'OK', service: 'api-gateway' });
 });
 
-// Mount microservice proxy routes below:
+// --- appointment-service (M2 Appointment & Queue) ---
+// Public paths are /api/v1/...; the service mounts its routes at /api, so the
+// version segment is stripped when forwarding. Mounted without a path so
+// http-proxy-middleware sees the full URL (v3 strips Express mount paths).
+const APPOINTMENT_SVC_URL = process.env.APPOINTMENT_SVC_URL || 'http://localhost:3001';
+router.use(
+  createProxyMiddleware({
+    target: APPOINTMENT_SVC_URL,
+    pathFilter: ['/api/v1/appointments', '/api/v1/queue', '/api/v1/schedule-config'],
+    pathRewrite: { '^/api/v1/': '/api/' },
+    changeOrigin: true,
+  })
+);
+
+// Mount further microservice proxy routes below:
 // Example:
 // const { createProxyMiddleware } = require('http-proxy-middleware');
 // router.use('/docs/order-service.json', createProxyMiddleware({ target: 'http://localhost:3001', pathRewrite: { '^/docs/order-service.json': '/api-docs.json' }, changeOrigin: true }));
