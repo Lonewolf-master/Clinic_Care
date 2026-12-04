@@ -42,7 +42,8 @@ services:
       NODE_ENV: production
       API_PREFIX: /api
       CLINIC_TZ: Africa/Douala
-      DATABASE_URL: postgres://clinic:clinic@postgres:5432/clinic_care
+      # Neon: set APPOINTMENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${APPOINTMENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "true"
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}

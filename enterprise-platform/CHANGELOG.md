@@ -4,6 +4,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ## [Unreleased]
 ### Added
+- docker-compose: `appointment-service` takes `APPOINTMENT_DATABASE_URL` (e.g. Neon) and falls back to the local Postgres container.
 - Local PostgreSQL 16 container in `docker-compose.yml` (host port 5433) with `platform/postgres/init/01-schemas.sql`; Neon remains the production target (switch via `DATABASE_URL`).
 - `appointment-service` (M2) added to `docker-compose.yml` on port 3001, with the gateway pointing at it via `APPOINTMENT_SVC_URL`.
 

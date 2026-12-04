@@ -16,6 +16,7 @@
 | `NOTIFICATION_SVC_URL` | `http://notification-svc:8084` | Target for `appointment.*` / `queue.called` events in HTTP mode |
 | `CLINICAL_SVC_URL` | `http://clinical-svc:8083` | Target for `appointment.checked_in` / `appointment.started` in HTTP mode |
 | `REPORTING_SVC_URL` | `http://reporting-svc:8085` | Target for `appointment.completed` in HTTP mode |
+| `DATABASE_URL` (Neon) | — | Hosted dev database: the Neon **direct** connection string (host without `-pooler`) ending `sslmode=verify-full`. The pooled endpoint cannot be used: the service sets `search_path` as a startup option and the migrator holds a session advisory lock, which transaction pooling does not support. Keep it in the git-ignored `.env` (run with `node --env-file=.env src/server.js`); for Docker Compose set `APPOINTMENT_DATABASE_URL` in the root `.env`. Never put it in `.env.example` |
 | `LOG_LEVEL` | `info` | Minimum level written to the JSON log (`debug`, `info`, `warn`, `error`) |
 | `API_DOCS_ENABLED` | `true` (`false` when `NODE_ENV=production`) | Serves `/docs` and `/docs/openapi.json` (AGENTS.md §7.3). Keep off in production unless protected |
 | `OUTBOX_POLL_INTERVAL_MS` | `1000` | How often the outbox dispatcher looks for due events (it is also woken right after each commit) |

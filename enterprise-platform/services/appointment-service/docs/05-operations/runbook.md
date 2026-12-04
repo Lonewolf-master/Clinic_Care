@@ -36,6 +36,7 @@ Recommended CI stages on every Pull Request:
 ## 3. Production / Clinic LAN Operations (`NFR-REL-01`, `SRS-REL-02/03`)
 
 - **Availability Target:** 99.5% uptime during clinic working hours (Mon–Sat); automatic container restart policy (`restart: unless-stopped`) ensures recovery within **≤ 5 minutes** after unexpected server restart.
+- **Neon database:** the service runs on a Neon project (region `aws-eu-central-1`, PostgreSQL 18) using its own `appointment_svc` schema; migrations run on startup as locally. Local Docker Postgres (`localhost:5433`) is still used by the automated tests. Run against Neon with `node --env-file=.env src/server.js`. If `/health/ready` shows `database: down`, check the Neon project is not suspended/deleted and the password was not rotated.
 - **Health Probes:** liveness `GET /health/live`, readiness `GET /health/ready` (DB + migrations; the Docker `HEALTHCHECK` uses it). A `503` with `migrations: pending` means the service started with `RUN_MIGRATIONS=false` — run `npm run migrate`.
 - **API docs:** `http://localhost:3001/docs` (Swagger UI, Try it out, Authorize with a JWT) and `/docs/openapi.json`, when `API_DOCS_ENABLED=true` (default outside production).
 - **Daily Queue Rollover:** Queue numbering resets at `00:00` in `CLINIC_TIMEZONE` (`Africa/Douala`) automatically because `queue_date` partitions sequence lookups (`CONS BR-APT-01`).

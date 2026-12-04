@@ -4,6 +4,7 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 
 ## [Unreleased]
 ### Added
+- Neon Postgres as the hosted development database (direct endpoint, `sslmode=verify-full`); verified: all migrations applied, `/health/ready` ready, gateway requests and audited writes. Docker Compose reads `APPOINTMENT_DATABASE_URL` (falls back to the local Postgres container).
 - OpenAPI 3.0.3 contract `openapi/openapi.yaml` covering every route, served as `GET /docs/openapi.json` with Swagger UI at `/docs` (Try it out, bearer Authorize) when `API_DOCS_ENABLED` (default on outside production). Contract test fails on undocumented or phantom routes.
 - `GET /health/live` (process up) and `GET /health/ready` (database reachable and all migrations applied); `/health` kept as a deprecated alias of ready. Docker `HEALTHCHECK` now uses `/health/ready`.
 - Structured JSON logging (`src/logger.js`, `LOG_LEVEL`): timestamp, level, service, env, correlation id; one access-log line per request with route pattern, status and duration — no query strings, bodies or tokens.
@@ -51,4 +52,4 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 - Imported the M2 documentation set (CC-M2-SPEC-v1.0 + CC-M2-CONS-v1.1 synthesis) into `docs/` per AGENTS.md §14; updated paths, port (3001), local DB URL and compose service name to match this repo.
 - Default port `5002` → `3001`; package renamed `appointment-svc` → `appointment-service`.
 ### Known gaps (not yet implemented — see docs/)
-- Move to Neon Postgres; response bodies not validated against the OpenAPI schema at runtime.
+- Full booking → check-in → call → complete flow not yet run end to end: needs the Patient and Identity services. Response bodies not validated against the OpenAPI schema at runtime.
