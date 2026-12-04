@@ -154,3 +154,8 @@ services/<service-name>/
 - **Update `src/docs/*.yaml`:** Document every new route or payload change in YAML so Swagger UI stays accurate.
 - **Update `CHANGELOG.md`:** Log all new features, bug fixes, and breaking API changes inside `services/<service-name>/CHANGELOG.md` before merging.
 - **Never Import Across Services:** Do not import files directly from another service's `src/` folder. Use REST APIs, events, or `@enterprise/*` shared packages.
+
+
+
+
+
