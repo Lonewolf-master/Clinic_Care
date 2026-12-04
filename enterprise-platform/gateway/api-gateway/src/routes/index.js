@@ -1,6 +1,5 @@
 const express = require('express');
 const swaggerUi = require('swagger-ui-express');
-const { createProxyMiddleware } = require('http-proxy-middleware');
 const swaggerConfig = require('../config/swagger.config');
 
 const router = express.Router();
@@ -52,6 +51,7 @@ router.use(
 
 // Mount further microservice proxy routes below:
 // Example:
+// const { createProxyMiddleware } = require('http-proxy-middleware');
 // router.use('/docs/order-service.json', createProxyMiddleware({ target: 'http://localhost:3001', pathRewrite: { '^/docs/order-service.json': '/api-docs.json' }, changeOrigin: true }));
 // router.use('/api/v1/orders', createProxyMiddleware({ target: 'http://localhost:3001', changeOrigin: true }));
 
