@@ -1,0 +1,36 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+
+// GCM: 96-bit IV, full 128-bit tag. The tag length is pinned on decrypt so a truncated tag is
+// never accepted (a short tag makes forgeries feasible).
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
+/**
+ * AES-256-GCM for PHI at rest: SOAP notes, clinical notes, referral reasons (security-privacy.md).
+ * Key = CLINICAL_PHI_ENCRYPTION_KEY (32 bytes, base64 / base64url / hex). Stored as v1.<iv>.<tag>.<ciphertext>.
+ */
+export function parseKey(value) {
+  if (!value) return null;
+  const candidates = [/^[0-9a-f]{64}$/i.test(value) ? Buffer.from(value, 'hex') : null, Buffer.from(value, 'base64url'), Buffer.from(value, 'base64')];
+  const key = candidates.find((k) => k && k.length === 32);
+  if (!key) throw new Error('CLINICAL_PHI_ENCRYPTION_KEY must be 32 bytes (64 hex characters or base64)');
+  return key;
+}
+
+export function seal(key, plaintext) {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_BYTES });
+  const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return ['v1', iv, cipher.getAuthTag(), data].map((p) => (typeof p === 'string' ? p : p.toString('base64url'))).join('.');
+}
+
+export function open(key, sealed) {
+  const [version, iv, tag, data] = String(sealed).split('.');
+  if (version !== 'v1') throw new Error('unknown secret format');
+  const ivBytes = Buffer.from(iv ?? '', 'base64url');
+  const tagBytes = Buffer.from(tag ?? '', 'base64url');
+  if (ivBytes.length !== IV_BYTES || tagBytes.length !== TAG_BYTES) throw new Error('malformed secret');
+  const decipher = createDecipheriv('aes-256-gcm', key, ivBytes, { authTagLength: TAG_BYTES });
+  decipher.setAuthTag(tagBytes);
+  return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
+}

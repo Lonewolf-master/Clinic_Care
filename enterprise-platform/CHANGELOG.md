@@ -8,6 +8,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 - identity-, appointment- and pharmacy-service `package-lock.json` regenerated for the Vitest 4.1.12 bump, so `npm ci` (Dockerfiles, CI) no longer fails on a lock mismatch.
 
 ### Added
+- clinical-service (M3) added: port 3003, schema `clinical_svc`, Docker Compose service (needs `CLINICAL_PHI_ENCRYPTION_KEY`; `CLINICAL_DATABASE_URL` and `PATIENT_SVC_URL` optional) and gateway routes for `/api/v1/encounters` and `/api/v1/icd10`.
 - laboratory-service (M4) added: port 3004, schema `laboratory_svc`, Docker Compose service (needs `LAB_PHI_ENCRYPTION_KEY`; `LABORATORY_DATABASE_URL` optional) and gateway routes for `/api/v1/test-catalogue` and `/api/v1/lab-requests`.
 - Added `scripts/run-all.js` and root `npm run dev` / `npm start` scripts to launch the API Gateway and all microservices concurrently from `enterprise-platform/package.json`.
 - Added ESLint, unit test, coverage, and containerized contract test scripts across `enterprise-platform`.

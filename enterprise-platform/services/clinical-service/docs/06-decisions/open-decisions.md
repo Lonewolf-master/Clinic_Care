@@ -1,0 +1,99 @@
+# Open Decisions — Clinical/EMR Service (M3)
+
+> Items that require a decision before or during implementation. Each entry states the question, the options considered, and the current status.
+
+---
+
+## OD-CLN-001 — Primary Diagnosis Conflict Resolution on Offline Sync
+
+**Status:** Open  
+**Affects:** FR-CLN-03, FR-CLN-05 (offline), `02-domain-design/state-machines.md`
+
+**Question:**  
+If two users (e.g., doctor on Android offline + nurse on web) each set a different ICD-10 code as `isPrimary = true` on the same encounter, which record wins on sync?
+
+**Options:**
+1. **Last-write wins** — the most recently synced record's `isPrimary` flag overwrites the other. Simple, but could silently overwrite a doctor's clinical decision.
+2. **Author wins** — only the DOCTOR who owns the encounter can set `isPrimary`; nurse attempts are rejected. Safest, but requires role enforcement at the conflict-merge layer.
+3. **Manual resolution required** — flag both as a conflict and block encounter finalisation until the authoring doctor resolves it. Consistent with SRS-INT-33 (manual resolution for clinical fields), but adds UI complexity.
+
+**Recommendation:** Option 3 (manual resolution), consistent with SRS-INT-33 which specifies that clinical fields require manual resolution by the authoring doctor.
+
+---
+
+## OD-CLN-002 — Vital Signs Storage: Encounter Columns vs Separate Table
+
+**Status:** Decided (separate table)  
+**Affects:** `02-domain-design/database-schema.md` (V003.002)
+
+**Question:**  
+Should vital signs be stored as columns on the `encounter` table or as a separate `vital_signs` table?
+
+**Decision:** Separate `vital_signs` table (implemented in V003.002).
+
+**Rationale:**
+- Multiple vital sign recordings per encounter are possible (e.g., initial + post-treatment).
+- Separate table allows recording timestamp and recorder user ID per entry.
+- Keeps `encounter` table focused on the SOAP note structure.
+- Generated BMI column (`GENERATED ALWAYS AS ... STORED`) works naturally in a dedicated table.
+
+---
+
+## OD-CLN-003 — ICD-10 Catalogue Update Mechanism
+
+**Status:** Open  
+**Affects:** FR-CLN-03, `03-interfaces/integrations.md`, SRS-CON-01 (no internet)
+
+**Question:**  
+The ICD-10 catalogue is bundled with the application (SRS §6: no internet dependency). How should catalogue updates be delivered when WHO publishes a new ICD-10 release?
+
+**Options:**
+1. **Application update** — new ICD-10 data ships with each application version. Simple, but ties catalogue updates to app release cycles.
+2. **Separate catalogue package** — the catalogue is a versioned file/DB deployed independently of the app binary. Faster updates, but adds a deployment artefact.
+3. **Admin-upload** — a system administrator uploads the new catalogue file via an admin endpoint. Flexible for on-premises environments.
+
+**Recommendation:** Decide before first production deployment. Option 1 is simplest for v1.0 scope; Option 2 or 3 for subsequent releases.
+
+---
+
+## OD-CLN-004 — Offline Sync Conflict Resolution UI
+
+**Status:** Open  
+**Affects:** FR-CLN-03 (offline), SRS-INT-33, `02-domain-design/workflows.md` (WF-CLN-03)
+
+**Question:**  
+SRS-INT-33 specifies that clinical field conflicts (SOAP, diagnoses) require manual resolution by the authoring doctor. What does the conflict resolution UI look like on the Android app?
+
+**Options:**
+1. **Side-by-side diff view** — show the offline version and the server version side by side; doctor selects which to keep per field.
+2. **Last-edit wins with notification** — auto-merge non-conflicting fields; notify doctor of any overwritten clinical fields.
+3. **Block sync until resolved** — prevent encounter from syncing until doctor explicitly resolves each conflict in a review screen.
+
+**Recommendation:** To be decided by UX design. Option 3 is safest for clinical data integrity and aligns with SRS-INT-33.
+
+---
+
+## OD-CLN-005 — Prescription Items Schema Evolution
+
+**Status:** Open  
+**Affects:** FR-CLN-05, `02-domain-design/database-schema.md` (V003.004)
+
+**Question:**  
+Prescription `items` are stored as a JSONB array. As the system matures, additional item fields may be needed (e.g., dispense instructions, substitution flag). How should schema evolution be handled?
+
+**Options:**
+1. **JSONB remains flexible** — no migration needed for new fields; application layer validates shape. Easy to evolve, but no DB-level constraint on new fields.
+2. **Migrate to relational `prescription_item` table** — normalise items into a child table when field count grows. Stronger constraints, but requires a migration and API change.
+3. **JSONB with a JSON Schema validator trigger** — add a PostgreSQL trigger that validates items against a JSON Schema. Keeps JSONB flexibility with DB-level enforcement.
+
+**Recommendation:** Start with Option 1 (JSONB). Re-evaluate at the point where more than 2–3 new required fields are needed. Document the JSONB shape in `data-model.md` to serve as the informal schema contract.
+
+---
+
+## Implementation notes (clinical-svc batch 1)
+
+- OD-CLN-001: online, a new primary demotes the previous one (one transaction). The offline-sync case is still open.
+- OD-CLN-002: separate `vital_signs` table chosen (several readings per encounter).
+- OD-CLN-003: bundled starter catalogue in `src/data/icd10.js`; update mechanism still open.
+- OD-CLN-005: option 1 (JSONB, validated in the application, 1–50 items by CHECK).
+- New: OD-CLN-006 (Patient Service tokens) and OD-CLN-007 (appointment lookup); see `../implementation-status.md`.
