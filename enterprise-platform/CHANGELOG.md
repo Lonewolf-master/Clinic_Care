@@ -6,6 +6,9 @@ All notable platform-wide changes and infrastructure updates will be documented 
 ### Added
 - Added the initial proposed Billing Service with tariff administration, invoice/payment APIs, PostgreSQL schema, OpenAPI contract, automated tests, and service documentation. Integration and deployment remain gated on the open decisions documented at `../docs/open-decisions.md`.
 - Added the proposed Reporting & Analytics Service with role-scoped CQRS reports, a Reporting-owned PostgreSQL read model, internal idempotent event projectors, bilingual CSV/PDF/XLSX export, immutable local generation/export audits, and structured documentation. Producer schemas, broker, central Audit Service, migration deployment, and regulatory integrations remain open.
+- docker-compose: `appointment-service` takes `APPOINTMENT_DATABASE_URL` (e.g. Neon) and falls back to the local Postgres container.
+- Local PostgreSQL 16 container in `docker-compose.yml` (host port 5433) with `platform/postgres/init/01-schemas.sql`; Neon remains the production target (switch via `DATABASE_URL`).
+- `appointment-service` (M2) added to `docker-compose.yml` on port 3001, with the gateway pointing at it via `APPOINTMENT_SVC_URL`.
 
 ## - 2026-12-04
 ### Added
