@@ -14,9 +14,10 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Production build
+# Production build & coverage
 dist/
 dist-ssr/
+coverage/
 *.local
 
 # OS & editor files
