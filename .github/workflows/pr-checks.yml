@@ -185,14 +185,23 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
     runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep:latest
+    # Runs on the runner with a pinned Semgrep instead of the unpinned semgrep/semgrep:latest
+    # container, where checkout's git calls could fail (exit 128) and the scan aborted in seconds.
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Semgrep
+        run: python -m pip install --disable-pip-version-check semgrep==1.187.0
+
       - name: Run Semgrep SAST scan
         run: |
+          semgrep --version
           semgrep scan \
             --config=p/javascript \
             --config=p/react \
