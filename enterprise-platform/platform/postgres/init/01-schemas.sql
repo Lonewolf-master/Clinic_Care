@@ -1,4 +1,0 @@
--- Runs once, when the shared Postgres volume is first created (local development only).
--- Each microservice owns one private schema. Service migrations also run
--- CREATE SCHEMA IF NOT EXISTS, so this is a convenience, not a dependency.
-CREATE SCHEMA IF NOT EXISTS appointment_svc;
