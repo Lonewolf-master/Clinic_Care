@@ -120,7 +120,7 @@ Should the requesting doctor receive an in-app notification when their lab reque
 | Decision | Implemented as |
 |---|---|
 | OD-LAB-001 Offline conflicts | Server wins (recommended): every change is checked against the current status under a row lock, so a stale offline update is refused with `422` and the device must re-read. |
-| OD-LAB-002 Report technology | Batch 2: printable HTML generated server-side (no new dependency; "PDF or equivalent printable format"). Patient name and date of birth are not held by this service — see OD-LAB-009. |
+| OD-LAB-002 Report technology | Printable HTML generated server-side (no new dependency; "PDF or equivalent printable format"). Patient name and date of birth are not held by this service — see OD-LAB-009. |
 | OD-LAB-003 Catalogue versioning | Option 2: the reference range, code and name are snapshotted when the request arrives. |
 | OD-LAB-004 Cancelled visibility | Option 1: hidden from the default worklist, shown with `?status=CANCELLED`. |
 | OD-LAB-005 IN_PROGRESS actor | Both: staff may set it explicitly; the first result entry also moves SPECIMEN_RECEIVED → IN_PROGRESS (batch 2). |

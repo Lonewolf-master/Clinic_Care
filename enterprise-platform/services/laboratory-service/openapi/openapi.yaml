@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: ClinicCare Laboratory Service (laboratory-svc, Module M4)
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Test catalogue, lab request worklist, specimen receipt and request status (CC-SRS-v1.0 §4.4).
-    Result entry, validation and the printable report arrive in the next batch.
+    Result entry with the out-of-range confirmation, validation and release, and the printable report.
 
     **Status.** Paths follow `docs/03-interfaces/api.md` under the repository's `/api/v1` prefix and are `[PROPOSED]` until the
     Product Owner approves this contract.
@@ -297,6 +297,134 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/BusinessOrValidation' }
 
+  /api/v1/lab-requests/{id}/result:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Lab requests]
+      operationId: enterLabResult
+      summary: Enter or correct a result (INT-LAB-03)
+      x-requirements: [INT-LAB-03, FR-LAB-03, SRS-ERR-06, OD-LAB-005]
+      x-decision-status: proposed
+      description: |
+        **LABORATORY only. Changes state.** Allowed while `SPECIMEN_RECEIVED` (moves to `IN_PROGRESS` automatically, OD-LAB-005),
+        `IN_PROGRESS`, or `RESULT_PENDING_VALIDATION` (correction before validation, audited `LAB_RESULT_CORRECTED`). The status
+        becomes `RESULT_PENDING_VALIDATION`.
+
+        A numeric value is compared with the request's reference-range snapshot (`resultFlag` NORMAL / CRITICAL_LOW /
+        CRITICAL_HIGH; NOT_APPLICABLE for text, categorical or range-less results). **SRS-ERR-06:** out of range without
+        `outOfRangeAcknowledged: true` → `200` with `saved: false` and a warning, **nothing saved**; resubmit with the
+        acknowledgement to save. The override is audited (`LAB_RESULT_OUT_OF_RANGE_OVERRIDE`). The value itself is never
+        echoed in warnings or errors, nor written to audit entries (SRS-SEC-12).
+
+        `resultNotes` holds the lab's notes; api.md's `clinicalNotes` is accepted as an alias. The doctor's order notes are not changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: resultValue or resultFileUrl (or both) is required.
+              properties:
+                resultValue: { type: string, maxLength: 2000, description: PHI, encrypted at rest }
+                resultFileUrl: { type: string, format: uri, maxLength: 500, description: 'PHI, http(s) only, encrypted at rest' }
+                resultNotes: { type: string, maxLength: 1000, description: PHI, encrypted at rest }
+                clinicalNotes: { type: string, maxLength: 1000, description: Alias of resultNotes (api.md) }
+                outOfRangeAcknowledged: { type: boolean, default: false }
+            example: { resultValue: 13.5 g/dL, resultNotes: Sample slightly haemolysed }
+      responses:
+        '200':
+          description: Saved (`saved true` plus the request), or an out-of-range warning to confirm (`saved false`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        oneOf:
+                          - allOf:
+                              - type: object
+                                properties:
+                                  saved: { type: boolean, enum: [true] }
+                              - $ref: '#/components/schemas/LabRequest'
+                          - $ref: '#/components/schemas/OutOfRangeWarning'
+              examples:
+                warning:
+                  value:
+                    status: success
+                    data: { saved: false, warning: RESULT_OUT_OF_RANGE, resultFlag: CRITICAL_HIGH, refRangeLow: 11.5, refRangeHigh: 16.5, refRangeUnit: g/dL, message: 'Result is outside the reference range (11.5–16.5 g/dL). This may indicate a critical value. Confirm to proceed.' }
+                    meta: { requestId: 3f2b9c1e-1111-4222-8333-944455556666, timestamp: '2026-12-04T11:00:00.000Z' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/lab-requests/{id}/validate:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Lab requests]
+      operationId: validateLabResult
+      summary: Validate and release a result (INT-LAB-04)
+      x-requirements: [INT-LAB-04, FR-LAB-04, SRS-BRL-04, OD-LAB-008]
+      x-decision-status: proposed
+      description: |
+        **LABORATORY only. Changes state.** The SRS-BRL-04 gate: the request must be `RESULT_PENDING_VALIDATION`. In one transaction
+        it becomes `VALIDATED` (validatedBy / validatedAt, immutable) and then `AVAILABLE` (T6), and `lab.result.validated.v1` is
+        queued for the Notification Service (identifiers only, no result). Only then can doctors see the result. Irreversible.
+        Audit `LAB_RESULT_VALIDATED`. Whether the validator must differ from the person who entered the result is open (OD-LAB-008).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                validationNotes: { type: string, maxLength: 1000, nullable: true, description: Interpreting notes (PHI, printed on the report) }
+            example: { validationNotes: Result reviewed and confirmed. }
+      responses:
+        '200':
+          description: Released.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/LabRequest' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/lab-requests/{id}/report:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Lab requests]
+      operationId: getLabReport
+      summary: Printable result report (FR-LAB-05)
+      x-requirements: [FR-LAB-05, OD-LAB-002, OD-LAB-009]
+      x-decision-status: proposed
+      description: |
+        **LABORATORY only.** Server-side printable HTML (print or save as PDF from the browser, OD-LAB-002) for a released
+        (`AVAILABLE`) result: clinic name and address, patient ID (name and date of birth pending OD-LAB-009), test, result with
+        its flag, reference range, specimen, lab and interpreting notes, who validated (name from identity-svc when reachable)
+        and when. `Cache-Control: no-store`. Audit `LAB_REPORT_GENERATED`.
+      responses:
+        '200':
+          description: The report.
+          content:
+            text/html:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
   /api/v1/internal/events:
     post:
       tags: [Internal]
@@ -476,6 +604,17 @@ components:
         isActive: { type: boolean }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    OutOfRangeWarning:
+      type: object
+      description: SRS-ERR-06 — nothing was saved; resubmit with outOfRangeAcknowledged true. The value is not echoed.
+      properties:
+        saved: { type: boolean, enum: [false] }
+        warning: { type: string, enum: [RESULT_OUT_OF_RANGE] }
+        resultFlag: { type: string, enum: [CRITICAL_LOW, CRITICAL_HIGH] }
+        refRangeLow: { type: number, nullable: true }
+        refRangeHigh: { type: number, nullable: true }
+        refRangeUnit: { type: string, nullable: true }
+        message: { type: string }
     LabRequestStatus:
       type: string
       enum: [REQUESTED, SPECIMEN_RECEIVED, IN_PROGRESS, RESULT_PENDING_VALIDATION, VALIDATED, AVAILABLE, CANCELLED]
@@ -527,6 +666,7 @@ components:
             clinicalNotes: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
             resultValue: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
             resultFileUrl: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
+            resultNotes: { type: string, nullable: true, description: 'Lab notes on the result. PHI — absent for ADMIN' }
             resultFlag: { type: string, enum: [NORMAL, CRITICAL_LOW, CRITICAL_HIGH, NOT_APPLICABLE], nullable: true, description: 'Absent for ADMIN' }
             outOfRangeAcknowledged: { type: boolean, description: 'Absent for ADMIN' }
             validationNotes: { type: string, nullable: true, description: 'PHI — absent for ADMIN' }
@@ -535,7 +675,7 @@ components:
       description: Missing or invalid fields (`fields` lists each).
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     BusinessOrValidation:
-      description: '`ERR_VALIDATION` (fields) or `ERR_BUSINESS_RULE`: a transition the state machine does not allow (SM-LAB-01).'
+      description: '`ERR_VALIDATION` (fields) or `ERR_BUSINESS_RULE`: a step the state machine does not allow (SM-LAB-01, SRS-BRL-04).'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

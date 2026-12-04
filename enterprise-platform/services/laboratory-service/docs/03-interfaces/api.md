@@ -270,3 +270,36 @@ Soft-deletes a catalogue entry (sets `isActive = false`).
 ## Performance Target
 
 All endpoints: ≤2s response time under 20 concurrent users (NFR-PERF-01).
+
+---
+
+## Implemented endpoints — cURL examples (laboratory-svc, [PROPOSED])
+
+Through the gateway (`http://localhost:8000`) or directly (`http://localhost:3004`). `$TOKEN` is `data.accessToken`
+from identity-svc `POST /api/v1/auth/login`. Full contract: `/docs` (Swagger UI) and `openapi/openapi.yaml`.
+
+```bash
+# Test catalogue (ADMIN changes; LABORATORY and DOCTOR read)
+curl -X POST http://localhost:8000/api/v1/test-catalogue -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -d '{"testCode":"HB","testName":"Haemoglobin","specimenType":"Blood","turnaroundTimeMinutes":60,"referenceRangeLow":11.5,"referenceRangeHigh":16.5,"referenceRangeUnit":"g/dL"}'
+curl "http://localhost:8000/api/v1/test-catalogue?search=haem" -H "Authorization: Bearer $TOKEN"
+curl -X PUT http://localhost:8000/api/v1/test-catalogue/$TEST_ID -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"referenceRangeHigh":17}'
+curl -X PUT http://localhost:8000/api/v1/test-catalogue/$TEST_ID/deactivate -H "Authorization: Bearer $TOKEN"
+
+# Worklist and detail
+curl "http://localhost:8000/api/v1/lab-requests?urgency=STAT" -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8000/api/v1/lab-requests/$LAB_REQUEST_ID -H "Authorization: Bearer $TOKEN"
+
+# Specimen receipt, start, cancel (LABORATORY; ADMIN cancel only)
+curl -X PUT http://localhost:8000/api/v1/lab-requests/$LAB_REQUEST_ID/status -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -d '{"status":"SPECIMEN_RECEIVED","specimenCollectedAt":"2026-12-04T08:10:00Z"}'
+curl -X PUT http://localhost:8000/api/v1/lab-requests/$LAB_REQUEST_ID/status -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -d '{"status":"CANCELLED","cancellationReason":"Specimen haemolysed, re-collection ordered"}'
+
+# Result (an out-of-range value first returns a warning; resubmit with outOfRangeAcknowledged true)
+curl -X PUT http://localhost:8000/api/v1/lab-requests/$LAB_REQUEST_ID/result -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -d '{"resultValue":"18.2 g/dL","outOfRangeAcknowledged":true,"resultNotes":"Repeat advised"}'
+
+# Validate and release; then print
+curl -X PUT http://localhost:8000/api/v1/lab-requests/$LAB_REQUEST_ID/validate -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -d '{"validationNotes":"Critical value phoned to ward"}'
+curl http://localhost:8000/api/v1/lab-requests/$LAB_REQUEST_ID/report -H "Authorization: Bearer $TOKEN" -o lab-report.html
+
+# Event intake (service-to-service, direct; the gateway does not route /internal)
+curl -X POST http://localhost:3004/api/v1/internal/events -H "X-Internal-Token: $INTERNAL_SERVICE_TOKEN" -H "X-Service-Name: clinical-svc"   -H "Content-Type: application/json" -d @lab-request-created.json
+```

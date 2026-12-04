@@ -49,6 +49,7 @@ export function toLabRequest(row, { key, includePhi }) {
     clinicalNotes: decryptPhi(key, row.clinical_notes),
     resultValue: decryptPhi(key, row.result_value),
     resultFileUrl: decryptPhi(key, row.result_file_url),
+    resultNotes: decryptPhi(key, row.result_notes),
     resultFlag: row.result_flag,
     outOfRangeAcknowledged: row.out_of_range_acknowledged,
     validationNotes: decryptPhi(key, row.validation_notes),

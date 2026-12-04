@@ -3,6 +3,7 @@ import { createTokenVerifier } from './auth/authenticate.js';
 import { loadConfig } from './config.js';
 import { migrate } from './db/migrate.js';
 import { createPool } from './db/pool.js';
+import { createIdentityClient } from './clients/identity-client.js';
 import { OutboxDispatcher, createTransport } from './events/dispatcher.js';
 import { createLogger } from './logger.js';
 
@@ -19,7 +20,8 @@ const outbox = config.events.dispatcherEnabled
   : null;
 outbox?.start();
 
-const app = createApp({ config, pool, verifyToken: createTokenVerifier(config.auth), logger, outbox });
+const identity = createIdentityClient({ baseUrl: config.events.identitySvcUrl, internalToken: config.internalToken });
+const app = createApp({ config, pool, verifyToken: createTokenVerifier(config.auth), logger, outbox, identity });
 const server = app.listen(config.port, () => {
   logger.info('listening', { port: config.port, dbSchema: config.dbSchema, jwks: Boolean(config.auth.jwksUrl), apiDocs: config.apiDocsEnabled });
 });

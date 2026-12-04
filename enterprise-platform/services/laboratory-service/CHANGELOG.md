@@ -20,5 +20,12 @@ All notable changes to this service are documented here (Keep a Changelog).
 - Status (INT-LAB-02, FR-LAB-02): specimen receipt (server time), start processing, cancellation with a reason.
 - Outbox dispatcher: audit entries to identity-svc; `lab.result.validated.v1` to the Notification Service when configured.
 
-### Not yet
-- Result entry with the out-of-range warning (INT-LAB-03), validation and release (INT-LAB-04), printable report (FR-LAB-05).
+- Migration 004: `result_notes` (lab notes on the result, kept apart from the doctor's order notes).
+- Result entry (INT-LAB-03, FR-LAB-03): `PUT /api/v1/lab-requests/{id}/result` — value and/or file URL, flag against the
+  reference-range snapshot (CRITICAL_LOW / CRITICAL_HIGH), correction before validation, first entry starts processing
+  (OD-LAB-005). Out of range without confirmation → warning, nothing saved; with confirmation → saved and audited as
+  `LAB_RESULT_OUT_OF_RANGE_OVERRIDE` (SRS-ERR-06).
+- Validation and release (INT-LAB-04, SRS-BRL-04): `PUT /api/v1/lab-requests/{id}/validate` — VALIDATED then AVAILABLE in
+  one transaction, `lab.result.validated.v1` queued in the same commit (identifiers only).
+- Printable report (FR-LAB-05, OD-LAB-002): `GET /api/v1/lab-requests/{id}/report` — server-side HTML, escaped, not cached,
+  validator name from identity-svc when reachable, audited.

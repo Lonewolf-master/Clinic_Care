@@ -2,7 +2,7 @@
 const COLUMNS = {
   status: 'status', specimenType: 'specimen_type', specimenCollectedAt: 'specimen_collected_at',
   specimenReceivedAt: 'specimen_received_at', collectorId: 'collector_id', labTechnicianId: 'lab_technician_id',
-  resultValue: 'result_value', resultFileUrl: 'result_file_url', resultFlag: 'result_flag',
+  resultValue: 'result_value', resultFileUrl: 'result_file_url', resultNotes: 'result_notes', resultFlag: 'result_flag',
   outOfRangeAcknowledged: 'out_of_range_acknowledged', resultEnteredAt: 'result_entered_at', resultEnteredBy: 'result_entered_by',
   validatedBy: 'validated_by', validatedAt: 'validated_at', validationNotes: 'validation_notes', releasedAt: 'released_at',
   cancelledBy: 'cancelled_by', cancelledAt: 'cancelled_at', cancellationReason: 'cancellation_reason',

@@ -86,3 +86,46 @@ export function validateLabRequestEvent(body) {
   e.throwIfAny();
   return { eventId: body.eventId, eventType: body.eventType, data };
 }
+
+/**
+ * INT-LAB-03 body: resultValue and/or resultFileUrl (a file-attachment result may have no value),
+ * resultNotes (api.md calls it clinicalNotes — both accepted; kept apart from the doctor's order notes),
+ * outOfRangeAcknowledged. Values are never echoed back in errors (SRS-SEC-12).
+ */
+export function validateResultEntry(params, body) {
+  const id = validateLabRequestId(params);
+  const e = new FieldErrors();
+  rejectUnknown(body, ['resultValue', 'resultFileUrl', 'resultNotes', 'clinicalNotes', 'outOfRangeAcknowledged'], e);
+  const input = {};
+  const str = (field, max) => {
+    const v = body?.[field];
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== 'string' || !v.trim()) { e.add(field, 'INVALID_VALUE'); return undefined; }
+    if (v.length > max) { e.add(field, 'TOO_LONG'); return undefined; }
+    return v.trim();
+  };
+  input.resultValue = str('resultValue', 2000);
+  input.resultFileUrl = str('resultFileUrl', 500);
+  if (input.resultFileUrl !== undefined) {
+    let ok = false;
+    try { ok = ['http:', 'https:'].includes(new URL(input.resultFileUrl).protocol); } catch { ok = false; }
+    if (!ok) { e.add('resultFileUrl', 'INVALID_URL'); input.resultFileUrl = undefined; }
+  }
+  input.resultNotes = str('resultNotes', 1000) ?? str('clinicalNotes', 1000);
+  const ack = body?.outOfRangeAcknowledged;
+  if (ack !== undefined && typeof ack !== 'boolean') e.add('outOfRangeAcknowledged', 'INVALID_BOOLEAN');
+  input.outOfRangeAcknowledged = ack === true;
+  if (!e.any && input.resultValue === undefined && input.resultFileUrl === undefined) e.add('resultValue', 'RESULT_REQUIRED');
+  e.throwIfAny();
+  return { id, input };
+}
+
+/** INT-LAB-04 body: validationNotes (optional, ≤ 1000). */
+export function validateValidation(params, body) {
+  const id = validateLabRequestId(params);
+  const e = new FieldErrors();
+  rejectUnknown(body, ['validationNotes'], e);
+  const validationNotes = text(body ?? {}, 'validationNotes', e, { max: 1000, required: false, nullable: true }) ?? null;
+  e.throwIfAny();
+  return { id, input: { validationNotes } };
+}
