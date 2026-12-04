@@ -1,0 +1,1462 @@
+openapi: 3.0.3
+info:
+  title: Patient Service (patient-svc, Module M7)
+  version: 0.1.0
+  description: |
+    Manages patient records for the ClinicCare system. Includes registration, search, details, updates, deactivation,
+    photo management, barcode generation, history, and patient portal authentication flows.
+    All endpoints require JWT authentication from Identity Service (bearerAuth scheme). Roles: ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+    Patient portal endpoints are accessible to authenticated patients (self-service).
+
+    **Status.** Operations are `[PROPOSED]` until the Product Owner approves this contract (see `docs/06-decisions/open-decisions.md`).
+    Endpoints implement FR-PAT-01 through FR-PAT-17 and SRS-INT-20 through SRS-INT-27.
+
+    **Envelope.** Success `{ status: "success", data, meta: { requestId, timestamp } }`;
+    error `{ status: "error", error: { code, message, fields?, details?, requestId, timestamp } }`.
+    `fields` only on 422 ERR_VALIDATION; `details` provides PHI-free context (providerId, channel, retryCount).
+
+    **Auth.** Every `/api/v1/patient*` and `/patient-auth/*` operation needs an Identity Service access token:
+    log in at identity-svc `POST /api/v1/auth/login` (staff) or patient-auth endpoints (patient); copy `data.accessToken`, click **Authorize**.
+    Roles: `ADMIN`, `NURSE`, `DOCTOR`, `PHARMACY`, `CASHIER`. Patient tokens are rejected for staff operations.
+
+    **Idempotency.** Optional `Idempotency-Key` header (1–128 printable ASCII) for `POST /api/v1/PatientServices`, `POST /patient-auth/register`, `POST /patient-auth/otp/request`, `POST /patient-auth/password/reset` to enable retry-safe create operations.
+
+    **Events.** Publishes `patient.created.v1`, `patient.updated.v1`, `patient.deactivated.v1`, `patient.photos.uploaded.v1`, `patient.barcode.generated.v1`, `patient.history.items.v1`, etc. Consumers must be idempotent.
+
+    **Privacy.** Do not put PHI (diagnoses, test results, prescriptions) in notification message content unless a formal approved requirement and privacy decision explicitly permit it. Use template references and minimal logistical info.
+
+servers:
+  - url: http://localhost:3009
+    description: patient-svc directly (local Docker / npm run dev)
+  - url: http://localhost:8000
+    description: Through the API Gateway (/api/v1/patient* only)
+
+tags:
+  - name: PatientService
+    description: CRUD operations for patient records and portal authentication.
+  - name: Health
+    description: Liveness and readiness probes. Unauthenticated.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/PatientServices:
+    post:
+      tags: [PatientService]
+      operationId: createPatient
+      summary: Register a new patient
+      description: |
+        Creates a new patient record. Returns the created patient with its identifier.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** caller must be authenticated staff; patient must not already exist (by identifier).
+        **Side effects:** publishes `patient.created.v1` event; triggers background validation and notification workflows.
+        **Idempotency:** optional `Idempotency-Key` header; exact replay returns prior created patient without duplicate.
+      x-requirements: [FR-PAT-01, SRS-INT-20]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientServiceInput'
+            example:
+              name: 'John Doe'
+              dateOfBirth: '1985-04-12T00:00:00Z'
+              gender: 'male'
+              address: '123 Main St, Anytown'
+              phone: '+1-555-123-4567'
+              email: 'john.doe@example.com'
+              insuranceNumber: 'INS-123456'
+              medicalRecordNumber: 'MR-789012'
+              preferredLanguage: 'en'
+      responses:
+        '201':
+          description: Patient created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSuccess'
+              example:
+                status: success
+                data:
+                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                  name: 'John Doe'
+                  dateOfBirth: '1985-04-12T00:00:00Z'
+                  gender: 'male'
+                  address: '123 Main St, Anytown'
+                  phone: '+1-555-123-4567'
+                  email: 'john.doe@example.com'
+                  insuranceNumber: 'INS-123456'
+                  medicalRecordNumber: 'MR-789012'
+                  status: 'active'
+                  createdAt: '2026-03-03T08:00:00.000Z'
+                  updatedAt: '2026-03-03T08:00:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Patient with same identifier already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    get:
+      tags: [PatientService]
+      operationId: searchPatients
+      summary: Search for patients with filtering and pagination
+      description: |
+        Read-only. Returns a paginated list of patients matching optional filters.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** caller must be authenticated staff.
+        **Filters:** name (partial), status, created date range.
+        **Pagination:** page defaults to 1; pageSize defaults to 20, max 100.
+        **Side effects:** none.
+      x-requirements: [FR-PAT-02, SRS-INT-21]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: name
+          in: query
+          required: false
+          description: Partial match on patient name
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Filter by patient status
+          schema:
+            type: string
+            enum: [active, inactive, deactivated]
+        - name: fromDate
+          in: query
+          required: false
+          description: Filter patients created on or after this date (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: toDate
+          in: query
+          required: false
+          description: Filter patients created on or before this date (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Page of patients
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSearchSuccess'
+              example:
+                status: success
+                data:
+                  items:
+                    - patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                      name: 'John Doe'
+                      status: 'active'
+                      createdAt: '2026-03-03T08:00:00.000Z'
+                  pagination:
+                    page: 1
+                    pageSize: 20
+                    total: 150
+                    totalPages: 8
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:00:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v1/PatientServices/{patientId}:
+    get:
+      tags: [PatientService]
+      operationId: getPatient
+      summary: Retrieve patient details by ID
+      description: |
+        Returns full patient record. Requires patient ownership or appropriate staff role.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** patient must exist; caller must have permission to view the patient.
+      x-requirements: [FR-PAT-03, SRS-INT-22]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Patient details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSuccess'
+              example:
+                status: success
+                data:
+                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                  name: 'John Doe'
+                  dateOfBirth: '1985-04-12T00:00:00Z'
+                  gender: 'male'
+                  address: '123 Main St, Anytown'
+                  phone: '+1-555-123-4567'
+                  email: 'john.doe@example.com'
+                  insuranceNumber: 'INS-123456'
+                  medicalRecordNumber: 'MR-789012'
+                  status: 'active'
+                  createdAt: '2026-03-03T08:00:00.000Z'
+                  updatedAt: '2026-03-03T08:00:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:00:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    put:
+      tags: [PatientService]
+      operationId: updatePatient
+      summary: Update patient details
+      description: |
+        Updates patient information. Partial update; missing fields are not required.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** patient must exist; caller must have permission to modify the patient.
+        **Side effects:** publishes `patient.updated.v1` event.
+      x-requirements: [FR-PAT-04, SRS-INT-23]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientUpdateInput'
+            example:
+              name: 'Johnathan Doe'
+              phone: '+1-555-987-6543'
+              email: 'johnathan.doe@example.com'
+      responses:
+        '200':
+          description: Patient updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSuccess'
+              example:
+                status: success
+                data:
+                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                  name: 'Johnathan Doe'
+                  phone: '+1-555-987-6543'
+                  email: 'johnathan.doe@example.com'
+                  status: 'active'
+                  updatedAt: '2026-03-03T08:15:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:15:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    patch:
+      tags: [PatientService]
+      operationId: deactivatePatient
+      summary: Deactivate a patient record
+      description: |
+        Marks a patient as deactivated. Cannot be undone without a formal reactivation workflow.
+        **Who:** ADMIN, NURSE, DOCTOR.
+        **Preconditions:** patient must exist; caller must have permission to deactivate.
+        **Side effects:** publishes `patient.deactivated.v1` event; patient status becomes `deactivated`.
+      x-requirements: [FR-PAT-05, SRS-INT-24]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientDeactivateInput'
+            example:
+              reason: 'patient moved away'
+      responses:
+        '200':
+          description: Patient deactivated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSuccess'
+              example:
+                status: success
+                data:
+                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                  name: 'John Doe'
+                  status: 'deactivated'
+                  updatedAt: '2026-03-03T08:20:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:20:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v1/PatientServices/{patientId}/photo:
+    get:
+      tags: [PatientService]
+      operationId: downloadPatientPhoto
+      summary: Download patient photo (JPEG)
+      description: |
+        Returns the JPEG image for the patient. Only staff with photoDownload permission can access.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** patient must exist; caller must have photoDownload role.
+      x-requirements: [FR-PAT-06, SRS-INT-25]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: JPEG image
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [PatientService]
+      operationId: uploadPatientPhoto
+      summary: Upload patient photo (JPEG)
+      description: |
+        Uploads a JPEG photo for the patient. Must be a valid JPEG image not exceeding 2 MB.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** patient must exist; caller must have photoUpload permission.
+        **Side effects:** stores photo, updates patient record with photoUrl.
+        **Idempotency:** optional `Idempotency-Key` header; exact replay re-uploads same photo.
+      x-requirements: [FR-PAT-06, SRS-INT-26]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+            example: (binary content)
+      responses:
+        '200':
+          description: Photo uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoUploadSuccess'
+              example:
+                status: success
+                data:
+                  photoUrl: '/api/v1/patients/a1b2c3d4-e5f6-7890-1234-56789abcdef0/photo'
+                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:25:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/PatientServices/{patientId}/barcode:
+    get:
+      tags: [PatientService]
+      operationId: getPatientBarcode
+      summary: Retrieve patient barcode data
+      description: |
+        Returns the barcode (e.g., QR code) for the patient. Used for identification at check-in.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** patient must exist; caller must have barcode permission.
+      x-requirements: [FR-PAT-07, SRS-INT-27]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Barcode data (e.g., base64 string or URL)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BarcodeResponse'
+              example:
+                status: success
+                data:
+                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
+                  barcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA...'
+                  generatedAt: '2026-03-03T08:30:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/PatientServices/{patientId}/history:
+    get:
+      tags: [PatientService]
+      operationId: getPatientHistory
+      summary: Get patient history
+      description: |
+        Returns a paginated list of historical events for the patient (e.g., status changes, photo updates).
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** patient must exist; caller must have history permission.
+      x-requirements: [FR-PAT-08, SRS-INT-28]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: History items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientHistorySuccess'
+              example:
+                status: success
+                data:
+                  items:
+                    - eventId: 'e1a2b3c4-d5e6-7890-1234-56789abcdef0'
+                      eventType: 'photoUpload'
+                      timestamp: '2026-03-03T08:25:00.000Z'
+                      details: { photoUrl: '/api/v1/patients/.../photo' }
+                  pagination:
+                    page: 1
+                    pageSize: 20
+                    total: 5
+                    totalPages: 1
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /patient-auth/register:
+    post:
+      tags: [PatientPortal]
+      operationId: portalRegisterPatient
+      summary: Register a patient via patient portal
+      description: |
+        Creates a new patient record for portal access. Requires minimal info; the staff will complete the rest.
+        **Who:** PATIENT (self-service).
+        **Preconditions:** caller must be authenticated via OTP or other patient auth method.
+        **Side effects:** publishes `patient.created.v1` event; triggers verification workflow.
+      x-requirements: [FR-PAT-10, SRS-INT-29]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientServiceInput'
+            example:
+              name: 'Jane Smith'
+              dateOfBirth: '1990-01-01T00:00:00Z'
+              gender: 'female'
+              address: '456 Oak Ave, Somewhere'
+              phone: '+1-555-987-6543'
+              email: 'jane.smith@example.com'
+      responses:
+        '201':
+          description: Patient created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientSuccess'
+              example:
+                status: success
+                data:
+                  patientId: 'b2c3d4e5-f678-9012-3456-67890abcdef1'
+                  name: 'Jane Smith'
+                  status: 'active'
+                  createdAt: '2026-03-03T08:35:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:35:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Patient already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /patient-auth/login:
+    post:
+      tags: [PatientPortal]
+      operationId: portalLogin
+      summary: Patient login
+      description: |
+        Authenticates a patient using credentials (e.g., email/password or OTP). Returns a JWT token for subsequent requests.
+        **Who:** PATIENT.
+        **Preconditions:** valid credentials.
+      x-requirements: [FR-PAT-11, SRS-INT-30]
+      security: []  # Public; uses identity service token exchange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientLoginInput'
+            example:
+              email: 'jane.smith@example.com'
+              password: 's3cr3tP@ssw0rd'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginSuccess'
+              example:
+                status: success
+                data:
+                  token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+                  expiresIn: 3600
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:40:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /patient-auth/otp/request:
+    post:
+      tags: [PatientPortal]
+      operationId: portalRequestOtp
+      summary: Request OTP for login or password reset
+      description: |
+        Sends a one-time password to the patient's registered phone or email.
+        **Who:** PATIENT.
+        **Preconditions:** patient must have a verified phone/email.
+      x-requirements: [FR-PAT-11, SRS-INT-31]
+      security: []  # Public endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientOtpRequest'
+            example:
+              contact: 'jane.smith@example.com'
+      responses:
+        '200':
+          description: OTP request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpRequestSuccess'
+              example:
+                status: success
+                data:
+                  message: 'OTP sent to jane.smith@example.com'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:45:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /patient-auth/otp/verify:
+    post:
+      tags: [PatientPortal]
+      operationId: portalVerifyOtp
+      summary: Verify OTP
+      description: |
+        Verifies the OTP code sent to the patient. If valid, returns a JWT token for authenticated requests.
+        **Who:** PATIENT.
+        **Preconditions:** OTP code must match and be within validity period.
+      x-requirements: [FR-PAT-12, SRS-INT-32]
+      security: []  # Public after OTP request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientOtpVerify'
+            example:
+              otpCode: '123456'
+      responses:
+        '200':
+          description: OTP verified, token returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpVerifySuccess'
+              example:
+                status: success
+                data:
+                  token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+                  expiresIn: 3600
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:50:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /patient-auth/password/reset:
+    post:
+      tags: [PatientPortal]
+      operationId: portalResetPassword
+      summary: Reset patient password
+      description: |
+        Initiates a password reset workflow. Sends a reset link or code to the patient's email.
+        **Who:** PATIENT.
+        **Preconditions:** patient must have a verified email.
+      x-requirements: [FR-PAT-13, SRS-INT-33]
+      security: []  # Public
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientPasswordResetRequest'
+            example:
+              email: 'jane.smith@example.com'
+      responses:
+        '200':
+          description: Reset request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetSuccess'
+              example:
+                status: success
+                data:
+                  message: 'Password reset link sent to jane.smith@example.com'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:55:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /patient-auth/refresh:
+    post:
+      tags: [PatientPortal]
+      operationId: portalRefreshToken
+      summary: Refresh access token
+      description: |
+        Exchanges a refresh token for a new access token.
+        **Who:** PATIENT.
+        **Preconditions:** valid refresh token.
+      x-requirements: [FR-PAT-14, SRS-INT-34]
+      security: []  # Public (uses refresh token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientRefreshRequest'
+            example:
+              refreshToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshSuccess'
+              example:
+                status: success
+                data:
+                  token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+                  expiresIn: 3600
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T09:00:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /patient-auth/logout:
+    post:
+      tags: [PatientPortal]
+      operationId: portalLogout
+      summary: Logout patient session
+      description: |
+        Invalidates the current access token and refresh token.
+        **Who:** PATIENT.
+        **Preconditions:** valid tokens.
+      x-requirements: [FR-PAT-15, SRS-INT-35]
+      security: []  # Public
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+            example:
+              refreshToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutSuccess'
+              example:
+                status: success
+                data: {}
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T09:05:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /patient-portal/me:
+    get:
+      tags: [PatientPortal]
+      operationId: getPatientMe
+      summary: Get current patient profile
+      description: |
+        Returns the profile of the currently authenticated patient.
+        **Who:** PATIENT.
+        **Preconditions:** must be authenticated.
+      x-requirements: [FR-PAT-16, SRS-INT-36]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Patient profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientMeResponse'
+              example:
+                status: success
+                data:
+                  patientId: 'b2c3d4e5-f678-9012-3456-67890abcdef1'
+                  name: 'Jane Smith'
+                  email: 'jane.smith@example.com'
+                  phone: '+1-555-987-6543'
+                  address: '456 Oak Ave, Somewhere'
+                  status: 'active'
+                  createdAt: '2026-03-03T08:35:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T09:10:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [PatientPortal]
+      operationId: updatePatientMe
+      summary: Update current patient profile
+      description: |
+        Updates the currently authenticated patient's profile.
+        **Who:** PATIENT.
+        **Preconditions:** caller must be the patient themselves.
+      x-requirements: [FR-PAT-17, SRS-INT-37]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatientMeUpdateInput'
+            example:
+              name: 'Jane Smith Updated'
+              phone: '+1-555-000-1111'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientMeSuccess'
+              example:
+                status: success
+                data:
+                  patientId: 'b2c3d4e5-f678-9012-3456-67890abcdef1'
+                  name: 'Jane Smith Updated'
+                  email: 'jane.smith@example.com'
+                  phone: '+1-555-000-1111'
+                  updatedAt: '2026-03-03T09:15:00.000Z'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T09:15:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /patient-portal/me/photo:
+    get:
+      tags: [PatientPortal]
+      operationId: downloadPatientPortalPhoto
+      summary: Download patient portal photo
+      description: |
+        Returns the JPEG photo for the currently authenticated patient.
+        **Who:** PATIENT.
+        **Preconditions:** must be authenticated.
+      x-requirements: [FR-PAT-18, SRS-INT-38]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: JPEG image
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [PatientPortal]
+      operationId: uploadPatientPortalPhoto
+      summary: Upload patient portal photo
+      description: |
+        Uploads a JPEG photo for the currently authenticated patient.
+        **Who:** PATIENT.
+        **Preconditions:** must be authenticated; photo must be JPEG ≤ 2 MB.
+        **Side effects:** stores photo, updates patient record.
+      x-requirements: [FR-PAT-18, SRS-INT-39]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+            example: (binary)
+      responses:
+        '200':
+          description: Photo uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoUploadSuccess'
+              example:
+                status: success
+                data:
+                  photoUrl: '/api/v1/patient-portal/me/photo'
+                  patientId: 'b2c3d4e5-f678-9012-3456-67890abcdef1'
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T09:20:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Identity Service access token (JWT RS256). Obtain from POST /api/v1/auth/login (staff) or patient-auth endpoints (patient). Include as `Authorization: Bearer <token>`.
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: Page number (1-indexed)
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Items per page (max 100)
+    CorrelationId:
+      name: Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+      description: Request correlation ID for tracing; generated if not provided
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[\x20-\x7E]{1,128}$'
+      description: Optional idempotency key for retry-safe create operations (1-128 printable ASCII)
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Unique patient identifier
+
+  schemas:
+    Meta:
+      type: object
+      required: [requestId, timestamp]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    PatientSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [patientId, name, status, createdAt, updatedAt]
+          properties:
+            patientId:
+              type: string
+              format: uuid
+            name:
+              type: string
+            dateOfBirth:
+              type: string
+              format: date-time
+            gender:
+              type: string
+              enum: [male, female, other, unknown]
+            address:
+              type: string
+            phone:
+              type: string
+            email:
+              type: string
+              format: email
+            insuranceNumber:
+              type: string
+            medicalRecordNumber:
+              type: string
+            status:
+              type: string
+              enum: [active, inactive, deactivated]
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PatientSearchSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [items, pagination]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PatientSuccess'
+            pagination:
+              type: object
+              required: [page, pageSize, total, totalPages]
+              properties:
+                page:
+                  type: integer
+                  minimum: 1
+                pageSize:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                total:
+                  type: integer
+                  minimum: 0
+                totalPages:
+                  type: integer
+                  minimum: 0
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CreatePatientServiceInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date-time
+        gender:
+          type: string
+          enum: [male, female, other, unknown]
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        insuranceNumber:
+          type: string
+        medicalRecordNumber:
+          type: string
+        preferredLanguage:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    PatientUpdateInput:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        name:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date-time
+        gender:
+          type: string
+          enum: [male, female, other, unknown]
+        address:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        insuranceNumber:
+          type: string
+        medicalRecordNumber:
+          type: string
+        preferredLanguage:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive, deactivated]
+    PatientDeactivateInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Reason for deactivation
+    PhotoUploadSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [photoUrl, patientId]
+          properties:
+            photoUrl:
+              type: string
+              format: uri
+            patientId:
+              type: string
+              format: uuid
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BarcodeResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [patientId, barcode]
+          properties:
+            patientId:
+              type: string
+              format: uuid
+            barcode:
+              type: string
+              description: Base64-encoded image data (e.g., PNG)
+            generatedAt:
+              type: string
+              format: date-time
+    PatientHistoryItem:
+      type: object
+      required: [eventId, eventType, timestamp]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        details:
+          type: object
+          additionalProperties: true
+    PatientHistorySuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [items, pagination]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PatientHistoryItem'
+            pagination:
+              type: object
+              required: [page, pageSize, total, totalPages]
+              properties:
+                page:
+                  type: integer
+                  minimum: 1
+                pageSize:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                total:
+                  type: integer
+                  minimum: 0
+                totalPages:
+                  type: integer
+                  minimum: 0
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PatientMeResponse:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [patientId, name, email, phone, address, status, createdAt]
+          properties:
+            patientId:
+              type: string
+              format: uuid
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+            address:
+              type: string
+            status:
+              type: string
+              enum: [active, inactive, deactivated]
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PatientMeSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [patientId, name, email, phone, address, status, updatedAt]
+          properties:
+            patientId:
+              type: string
+              format: uuid
+            name:
+              type: string
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+            address:
+              type: string
+            status:
+              type: string
+              enum: [active, inactive, deactivated]
+            updatedAt:
+              type: string
+              format: date-time
+        meta:
+          $ref: '#/components/schemas/Meta'
+    LoginSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [token, expiresIn]
+          properties:
+            token:
+              type: string
+            expiresIn:
+              type: integer
+              format: int32
+        meta:
+          $ref: '#/components/schemas/Meta'
+    OtpRequestSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [message]
+          properties:
+            message:
+              type: string
+        meta:
+          $ref: '#/components/schemas/Meta'
+    OtpVerifySuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [token, expiresIn]
+          properties:
+            token:
+              type: string
+            expiresIn:
+              type: integer
+              format: int32
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PasswordResetSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [message]
+          properties:
+            message:
+              type: string
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RefreshSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [token, expiresIn]
+          properties:
+            token:
+              type: string
+            expiresIn:
+              type: integer
+              format: int32
+        meta:
+          $ref: '#/components/schemas/Meta'
+    LogoutSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: []
+          properties: {}
+        meta:
+          $ref: '#/components/schemas/Meta'
+    Error:
+      type: object
+      required: [status, error]
+      properties:
+        status:
+          type: string
+          enum: [error]
+        error:
+          type: object
+          required: [code, message, requestId, timestamp]
+          properties:
+            code:
+              type: string
+              example: ERR_VALIDATION
+            message:
+              type: string
+            fields:
+              type: array
+              items:
+                type: object
+                required: [field, code, message]
+                properties:
+                  field:
+                    type: string
+                  code:
+                    type: string
+                  message:
+                    type: string
+            details:
+              type: object
+              additionalProperties: true
+              description: PHI-free context (providerId, channel, retryCount, etc.)
+            requestId:
+              type: string
+              format: uuid
+            timestamp:
+              type: string
+              format: date-time
+    HealthSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [OK, READY, DEGRADED]
+        data:
+          type: object
+          required: [status, service]
+          properties:
+            status:
+              type: string
+              enum: [OK, READY, DEGRADED]
+            service:
+              type: string
+            uptime:
+              type: number
+            version:
+              type: string
+            database:
+              type: string
+            providers:
+              type: object
+              properties:
+                sms:
+                  type: string
+                email:
+                  type: string
+                push:
+                  type: string
+        meta:
+          $ref: '#/components/schemas/Meta'
+  responses:
+    BadRequest:
+      description: Malformed request or invalid query parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing, expired, or invalid access token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role or resource permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Unexpected server error; no internals disclosed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DependencyUnavailable:
+      description: Database or external provider dependency unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    HealthSuccess:
+      description: Health check successful
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HealthSuccess'

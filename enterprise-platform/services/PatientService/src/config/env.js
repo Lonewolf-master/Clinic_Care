@@ -44,6 +44,7 @@ export function readConfig(env = process.env) {
     photoStorageDir: env.PHOTO_STORAGE_DIR ?? './data/photos',
     defaultLanguage: language, clinicTimezone: env.CLINIC_TIMEZONE ?? 'Africa/Douala',
     outboxPollMs: integer('OUTBOX_POLL_MS', 1000), outboxMaxAttempts: integer('OUTBOX_MAX_ATTEMPTS', 5),
-    logLevel: env.LOG_LEVEL ?? 'info'
+    logLevel: env.LOG_LEVEL ?? 'info',
+    apiDocsEnabled: (env.API_DOCS_ENABLED ?? 'true') === 'true'
   };
 }

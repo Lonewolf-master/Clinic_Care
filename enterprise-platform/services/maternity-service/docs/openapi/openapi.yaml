@@ -258,7 +258,7 @@ paths:
             schema: { $ref: '#/components/schemas/ScheduleRequest' }
             example: { protocolId: LOCAL-APPROVED-PROTOCOL, version: '1.0', datingMethod: LMP }
       responses:
-        '201': { description: New schedule snapshot appended., content: { application/json: { schema: { $ref: '#/components/schemas/ScheduleSuccess' } } }
+        '201': { description: New schedule snapshot appended., content: { application/json: { schema: { $ref: '#/components/schemas/ScheduleSuccess' } } } }
         '200': { $ref: '#/components/responses/IdempotentReplay' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
