@@ -2,7 +2,7 @@ import { recordAudit, recordHistory } from '../audit/records.js';
 import { ROLES } from '../auth/permissions.js';
 import { withTransaction } from '../db/pool.js';
 import { TOPICS } from '../events/event-bus.js';
-import { enqueueNotification } from '../events/outbox.js';
+import { enqueueNotification, supersedeReminder } from '../events/outbox.js';
 import { buildRescheduledPayload } from '../events/payloads.js';
 import { badRequest, forbidden, notFound, validationError } from '../http/errors.js';
 import { Errors, isDate, isTime, isUuid, toHHMM } from '../http/validate.js';
@@ -10,6 +10,7 @@ import { getScheduleConfig } from '../schedule/schedule-config.js';
 import { clinicNow } from '../time.js';
 import { SLOT_UNAVAILABLE_MESSAGE, checkBookableDate, checkValidSlot } from './booking.js';
 import { toAppointment } from './model.js';
+import { checkSameDayDuplicate, scheduleReminder } from './policies.js';
 
 const UNIQUE_VIOLATION = '23505';
 const appointmentNotFound = () => notFound('APPOINTMENT_NOT_FOUND', 'Appointment does not exist');
@@ -22,8 +23,10 @@ function validateRescheduleBody(body) {
   if (b.reason != null && (typeof b.reason !== 'string' || b.reason.length > 500)) {
     e.add('reason', 'must be text of at most 500 characters');
   }
+  if (b.confirmDuplicate != null && typeof b.confirmDuplicate !== 'boolean') e.add('confirmDuplicate', 'must be true or false');
   if (e.any) throw validationError(e.list);
   return {
+    confirmDuplicate: b.confirmDuplicate === true,
     appointmentDate: b.appointmentDate,
     timeSlot: b.timeSlot,
     reason: typeof b.reason === 'string' && b.reason.trim() ? b.reason.trim() : null,
@@ -78,6 +81,11 @@ export async function rescheduleAppointment(deps, appointmentId, body, user, tok
           WHERE appointment_id = $1 RETURNING *`,
         [appointmentId, input.appointmentDate, input.timeSlot],
       );
+      // CMP-APT-002 applies to the new date too; checked after the update so a slot clash wins.
+      const duplicates = await checkSameDayDuplicate(client, {
+        patientId: row.patient_id, appointmentDate: input.appointmentDate, excludeAppointmentId: appointmentId,
+        confirmDuplicate: input.confirmDuplicate, mode: config.policies.duplicateSameDayMode,
+      });
       await recordHistory(client, {
         appointmentId, changeType: 'RESCHEDULED', actor: user, reason: input.reason,
         oldDate: old.date, oldTime: old.time, newDate: input.appointmentDate, newTime: input.timeSlot,
@@ -87,6 +95,7 @@ export async function rescheduleAppointment(deps, appointmentId, body, user, tok
         details: {
           oldAppointmentDate: old.date, oldTimeSlot: old.time,
           newAppointmentDate: input.appointmentDate, newTimeSlot: input.timeSlot,
+          ...(duplicates.length ? { duplicateConfirmed: true, existingAppointmentIds: duplicates } : {}),
         },
       });
       const appointment = toAppointment(updated);
@@ -95,6 +104,9 @@ export async function rescheduleAppointment(deps, appointmentId, body, user, tok
         payload: buildRescheduledPayload({ appointment, old, patient, doctor, clinic: config.clinic }),
         correlationId: user.correlationId,
       });
+      // The old slot's reminder no longer applies; queue one for the new slot.
+      await supersedeReminder(client, appointmentId);
+      await scheduleReminder(client, { appointment, patient, doctor, config, correlationId: user.correlationId });
       return { appointment, old };
     });
   } catch (err) {

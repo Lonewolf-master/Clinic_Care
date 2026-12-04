@@ -30,10 +30,20 @@ export async function nextPosition(client, doctorId, queueDate) {
 /**
  * Next daily ticket number (CMP-APT-006, CONS BR-APT-01). Unlike `position`
  * it never changes and is never reused — cancelled tickets still count — and
- * it starts again at 1 because the scope includes queue_date. Scope is per
- * doctor (OD-M2-03 safe default); uq_queue_entries_daily_number backs it up.
+ * it starts again at 1 each day because the scope includes queue_date.
+ * Scope (OD-M2-03, QUEUE_NUMBER_SCOPE):
+ *   PER_DOCTOR  (default) each doctor's day is numbered 1..N — guarded by lockDoctorDay
+ *   CLINIC_WIDE one sequence across all doctors for the day — needs its own day-wide lock
+ * uq_queue_entries_daily_number (doctor, day, number) backs both up.
  */
-export async function nextQueueNumber(client, doctorId, queueDate) {
+export async function nextQueueNumber(client, doctorId, queueDate, scope = 'PER_DOCTOR') {
+  if (scope === 'CLINIC_WIDE') {
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`queue-number:${queueDate}`]);
+    const { rows } = await client.query(
+      'SELECT COALESCE(MAX(queue_number), 0) + 1 AS next FROM queue_entries WHERE queue_date = $1', [queueDate],
+    );
+    return rows[0].next;
+  }
   const { rows } = await client.query(
     `SELECT COALESCE(MAX(queue_number), 0) + 1 AS next FROM queue_entries
       WHERE doctor_id = $1 AND queue_date = $2`,
@@ -42,10 +52,12 @@ export async function nextQueueNumber(client, doctorId, queueDate) {
   return rows[0].next;
 }
 
-export async function insertQueueEntry(client, { appointmentId, patientId, doctorId, queueDate, entryType, createdBy }) {
+export async function insertQueueEntry(client, {
+  appointmentId, patientId, doctorId, queueDate, entryType, createdBy, numberScope = 'PER_DOCTOR',
+}) {
   await lockDoctorDay(client, doctorId, queueDate);
   const position = await nextPosition(client, doctorId, queueDate);
-  const queueNumber = await nextQueueNumber(client, doctorId, queueDate);
+  const queueNumber = await nextQueueNumber(client, doctorId, queueDate, numberScope);
   const { rows } = await client.query(
     `INSERT INTO queue_entries
        (appointment_id, patient_id, doctor_id, queue_date, queue_number, position, entry_type, status, created_by)
@@ -139,7 +151,7 @@ export async function getQueue({ pool, patientClient }, { doctorId, date }, toke
 
   let waitingRank = 0;
   return rows.map((r) => {
-    const waiting = r.status === 'WAITING';
+    const waiting = r.status === 'WAITING'; // CALLED / IN_PROGRESS / COMPLETED wait 0
     if (waiting) waitingRank += 1;
     return {
       queueEntryId: r.queue_entry_id,

@@ -217,7 +217,8 @@ describe('encounter.finalised consumer (§6.2)', () => {
     await call(a.queueEntryId);
     // Pretend the patient waited 10 minutes and the consult took 15.
     await pool.query(
-      `UPDATE queue_entries SET checked_in_at = NOW() - interval '25 minutes', called_at = NOW() - interval '15 minutes'
+      `UPDATE queue_entries SET checked_in_at = NOW() - interval '25 minutes', called_at = NOW() - interval '15 minutes',
+              consultation_started_at = NOW() - interval '15 minutes'
         WHERE queue_entry_id = $1`, [a.queueEntryId],
     );
     return a;

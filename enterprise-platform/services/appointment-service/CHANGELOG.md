@@ -4,6 +4,11 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 
 ## [Unreleased]
 ### Added
+- Policy switches for open decisions, validated at startup (`configuration.md` §2): `DUPLICATE_SAME_DAY_MODE` (WARN/BLOCK), `QUEUE_NUMBER_SCOPE` (PER_DOCTOR/CLINIC_WIDE), `QUEUE_TWO_STEP_CALL`, `NOSHOW_GRACE_MINUTES`, `ENABLE_REMINDER_24H`, `ENABLE_QUEUE_CALLED_SMS`. `WALKIN_CREATE_APPOINTMENT=false`, `OFFLINE_QUEUE_WRITES_ENABLED=true` and `PER_DEPARTMENT` are refused until decided.
+- Same-day duplicate check (CMP-APT-002) on booking and reschedule: `409 DUPLICATE_PATIENT_APPOINTMENT`, overridable with `confirmDuplicate: true` in WARN mode; overrides are audited.
+- Two-step queue call: `CALLED` status and `PUT /api/queue/{id}/start`; `consultation_started_at` recorded and used for consultation duration.
+- `appointment.reminder_due` 24h before the slot (scheduled outbox delivery, withdrawn on reschedule/cancel/no-show) and optional `queue.called`.
+- Migrations `005_queue_called_status.sql`, `006_consultation_start_and_reminders.sql` (expand-only).
 - Transactional outbox (SRS-INT-25..29, AGENTS.md §8.9): every event is written to `outbox_events` in the same transaction as its change and delivered by `OutboxDispatcher` — at least once, exponential backoff with jitter, `DEAD_LETTER` + error-level alert after `OUTBOX_MAX_ATTEMPTS`, `UNROUTED` when no consumer/transport is configured. Safe with several replicas.
 - Consumer inbox `processed_events` (SRS-INT-28): `encounter.finalised` with an `eventId` is applied once; a rejected delivery is not recorded so it can be retried. `POST /internal/events` accepts `eventType` (and still `topic`).
 - Migration `004_outbox_and_processed_events.sql` (expand-only, new tables).
@@ -40,5 +45,4 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 - Imported the M2 documentation set (CC-M2-SPEC-v1.0 + CC-M2-CONS-v1.1 synthesis) into `docs/` per AGENTS.md §14; updated paths, port (3001), local DB URL and compose service name to match this repo.
 - Default port `5002` → `3001`; package renamed `appointment-svc` → `appointment-service`.
 ### Known gaps (not yet implemented — see docs/)
-- OD-M2 feature flags, OpenAPI contract + `/docs`, `/health/live` + `/health/ready`, structured logging,
-  24h reminder / `queue.called` events.
+- OpenAPI contract + `/docs`, `/health/live` + `/health/ready`, structured logging.

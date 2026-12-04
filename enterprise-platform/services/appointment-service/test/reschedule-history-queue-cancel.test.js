@@ -38,10 +38,11 @@ const settle = () => ctx.outbox.drain();
 
 const book = (patch = {}) => request(ctx.app).post('/api/appointments').set('Authorization', nurseAuth).send({
   patientId: patient.patientId, doctorId: doctor.doctorId, appointmentDate: MONDAY, timeSlot: '09:00',
-  appointmentType: 'OPD', reason: 'Persistent cough', ...patch,
+  appointmentType: 'OPD', reason: 'Persistent cough', confirmDuplicate: true, ...patch,
 });
+// confirmDuplicate: these tests move one patient's appointments around a single day (CMP-APT-002 is tested in policies.test.js).
 const reschedule = (id, body, auth = nurseAuth) =>
-  request(ctx.app).put(`/api/appointments/${id}/reschedule`).set('Authorization', auth).send(body);
+  request(ctx.app).put(`/api/appointments/${id}/reschedule`).set('Authorization', auth).send({ confirmDuplicate: true, ...body });
 const history = (id, auth = nurseAuth) =>
   request(ctx.app).get(`/api/appointments/${id}/history`).set('Authorization', auth);
 const cancelEntry = (qid, auth = nurseAuth) =>

@@ -9,6 +9,8 @@ export const TOPICS = Object.freeze({
   CHECKED_IN: 'appointment.checked_in',
   STARTED: 'appointment.started',
   COMPLETED: 'appointment.completed',
+  REMINDER_DUE: 'appointment.reminder_due',
+  QUEUE_CALLED: 'queue.called',
 });
 
 /** Which sibling service consumes each topic (§6.1 "Consumer" column). */
@@ -19,6 +21,8 @@ const CONSUMER_BY_TOPIC = Object.freeze({
   [TOPICS.CHECKED_IN]: 'clinical',
   [TOPICS.STARTED]: 'clinical',
   [TOPICS.COMPLETED]: 'reporting',
+  [TOPICS.REMINDER_DUE]: 'notification',
+  [TOPICS.QUEUE_CALLED]: 'notification',
 });
 
 /** Envelope for an event that did not come from the outbox (ad-hoc publish). */

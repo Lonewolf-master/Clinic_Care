@@ -37,6 +37,20 @@ export function daysBetween(from, to) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
+/**
+ * The instant at which clinic-local `date` + `time` occurs. Corrects for the
+ * zone's UTC offset at that moment (two passes cover a DST shift; Africa/Douala has none).
+ */
+export function clinicInstant(date, time, tz) {
+  const target = Date.parse(`${date}T${time}:00Z`);
+  let guess = target;
+  for (let i = 0; i < 2; i += 1) {
+    const shown = clinicNow(tz, new Date(guess));
+    guess += target - Date.parse(`${shown.date}T${shown.time}:00Z`);
+  }
+  return new Date(guess);
+}
+
 /** Has the clinic-local moment `date` + `time` already passed? Equal counts as passed. */
 export function hasPassed(date, time, tz, now = new Date()) {
   const n = clinicNow(tz, now);

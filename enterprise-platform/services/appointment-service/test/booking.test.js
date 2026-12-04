@@ -195,10 +195,11 @@ describe('POST /api/appointments (INT-APT-01)', () => {
 describe('GET /api/appointments (INT-APT-02)', () => {
   async function seed() {
     const otherDoctor = ctx.identityClient.add({ doctorName: 'Dr. Other' });
+    // Same patient, same day: confirm past the CMP-APT-002 duplicate warning.
     await book(booking({ timeSlot: '10:00' }));
-    await book(booking({ timeSlot: '09:00' }));
+    await book(booking({ timeSlot: '09:00', confirmDuplicate: true }));
     await book(booking({ appointmentDate: addDays(MONDAY, 1), timeSlot: '09:00' }));
-    await book(booking({ doctorId: otherDoctor.doctorId }));
+    await book(booking({ doctorId: otherDoctor.doctorId, confirmDuplicate: true }));
     return otherDoctor;
   }
 

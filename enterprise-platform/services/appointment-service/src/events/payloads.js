@@ -19,6 +19,8 @@ export const NOTIFICATION_ALLOWED_FIELDS = Object.freeze([
   'clinicName',
   'clinicPhone',
   'cancellationReason',
+  'queueEntryId',
+  'queueNumber',
 ]);
 
 function pick(source, fields) {
@@ -27,10 +29,11 @@ function pick(source, fields) {
   return out;
 }
 
+/** Fields only some notification events may carry; each builder opts in to the ones it needs. */
+const OPT_IN_FIELDS = new Set(['cancellationReason', 'queueEntryId', 'queueNumber']);
+
 function notificationPayload(fields, extraAllowed = []) {
-  const allowed = NOTIFICATION_ALLOWED_FIELDS.filter(
-    (f) => f !== 'cancellationReason' || extraAllowed.includes(f),
-  );
+  const allowed = NOTIFICATION_ALLOWED_FIELDS.filter((f) => !OPT_IN_FIELDS.has(f) || extraAllowed.includes(f));
   return pick(fields, allowed);
 }
 
@@ -69,6 +72,39 @@ export function buildRescheduledPayload({ appointment, old, patient, doctor, cli
     oldAppointmentDate: old.date,
     oldTimeSlot: old.time,
   };
+}
+
+/** `appointment.reminder_due` → Notification Service, delivered 24h before the slot (FRS FR-APT-10, OD-M2-09). */
+export function buildReminderPayload({ appointment, patient, doctor, clinic }) {
+  return notificationPayload({
+    appointmentId: appointment.appointmentId,
+    patientId: appointment.patientId,
+    patientName: patient.patientName,
+    patientPhone: patient.patientPhone ?? null,
+    doctorName: doctor.doctorName,
+    appointmentDate: appointment.appointmentDate,
+    timeSlot: appointment.timeSlot,
+    clinicName: clinic.name,
+    clinicPhone: clinic.phone,
+  });
+}
+
+/** `queue.called` → Notification Service (FRS FR-APT-11, Could Have; ENABLE_QUEUE_CALLED_SMS). */
+export function buildQueueCalledPayload({ queueEntryId, appointmentId, patientId, queueNumber, patient, doctor, clinic }) {
+  return notificationPayload(
+    {
+      queueEntryId,
+      appointmentId,
+      patientId,
+      queueNumber,
+      patientName: patient?.patientName,
+      patientPhone: patient?.patientPhone ?? null,
+      doctorName: doctor?.doctorName,
+      clinicName: clinic.name,
+      clinicPhone: clinic.phone,
+    },
+    ['queueEntryId', 'queueNumber'],
+  );
 }
 
 /** `appointment.cancelled` → Notification Service. */

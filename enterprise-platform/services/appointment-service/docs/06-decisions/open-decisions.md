@@ -59,3 +59,5 @@ Do **not** invent business policy for unresolved `[BLOCKED]` or `OD-*` decisions
 | Reschedule scope | May a `CHECKED_IN` appointment be rescheduled (workflows.md §2), and may the doctor change? | Only `SCHEDULED`; same doctor. |
 | Outbox retention | How long must `PUBLISHED` outbox rows and `processed_events` be kept? No approved retention period exists. | Kept indefinitely; no purge job. |
 | Outgoing event authentication | How should appointment-svc authenticate itself to sibling `/internal/events` endpoints (shared token, mTLS `SRS-INT-12`)? | HTTP mode sends no credential; only the correlation id header. |
+| Reminder payload staleness | The 24h reminder is built at booking time, so a patient name/phone changed in M1 afterwards is not picked up. Should the Notification Service re-read contact details, or should appointment-svc look them up at send time (needs a service credential)? | Booking-time snapshot. |
+| Cancelling a CALLED patient | With `QUEUE_TWO_STEP_CALL`, what happens when a called patient leaves before consultation (`CALLED → CANCELLED`)? | Refused; patient must be started or the entry handled by Admin later (`OD-M2-06` / `OD-M2-18`). |

@@ -14,7 +14,7 @@ Consolidated from `CC-M2-SPEC-v1.0` §4 & §7 and `CC-M2-CONS-v1.1` §11.
 | **Booking / Reschedule** | `appointmentDate` in `schedule_config.blockedDates` | `400` | `BLOCKED_DATE` |
 | **Booking / Reschedule** | Non-working day, outside `[startTime, endTime)`, inside `breakPeriods`, misaligned with `slotDurationMin`, or invalid `appointmentType` | `400` | `INVALID_SLOT` |
 | **Booking / Reschedule** | Same doctor already has `SCHEDULED` or `CHECKED_IN` appointment at same date & slot | `400` | `SLOT_UNAVAILABLE` |
-| **Booking / Reschedule** | Same patient already has appointment on same date (`OD-M2-01`) | `409` / Warning | `DUPLICATE_PATIENT_APPOINTMENT` *(if hard-blocked or unconfirmed warning)* |
+| **Booking / Reschedule** | Same patient already has appointment on same date (`OD-M2-01`) | `409` / Warning | `DUPLICATE_PATIENT_APPOINTMENT` *(if hard-blocked or unconfirmed warning)*. Implemented: `details: { existingAppointmentIds, overridable }`; resend with `confirmDuplicate: true` in `WARN` mode. A slot clash (`SLOT_UNAVAILABLE`) is reported first. |
 | **Booking / Walk-in** | `patientId` not found or inactive in Patient Service (`M1`) | `404` | `PATIENT_NOT_FOUND` |
 | **Booking / Walk-in** | `doctorId` not found or user lacks `Doctor` role in Identity Service | `404` | `DOCTOR_NOT_FOUND` |
 | **Calendar Query** | `from`/`to` date range exceeds `31` days | `400` | `INVALID_DATE_RANGE` |

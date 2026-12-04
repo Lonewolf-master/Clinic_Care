@@ -57,11 +57,11 @@ function scriptedBus(...answers) {
 describe('transactional outbox (SRS-INT-25..29, AGENTS.md §8.9)', () => {
   it('writes the event in the booking transaction and publishes the documented envelope', async () => {
     const res = await book().set('X-Correlation-ID', 'corr-outbox-1');
-    const [row] = await outboxRows();
-    expect(row).toMatchObject({ event_type: 'appointment.booked', correlation_id: 'corr-outbox-1' });
+    const row = (await outboxRows()).find((r) => r.event_type === 'appointment.booked');
+    expect(row).toMatchObject({ correlation_id: 'corr-outbox-1' });
 
     await ctx.outbox.drain();
-    expect(ctx.eventBus.events).toEqual([{
+    expect(ctx.eventBus.events.filter((e) => e.eventType === 'appointment.booked')).toEqual([{
       eventId: row.outbox_id,
       eventType: 'appointment.booked',
       eventVersion: '1.0',
@@ -71,7 +71,7 @@ describe('transactional outbox (SRS-INT-25..29, AGENTS.md §8.9)', () => {
       correlationId: 'corr-outbox-1',
       payload: expect.objectContaining({ appointmentId: res.body.data.appointmentId }),
     }]);
-    const [after] = await outboxRows();
+    const after = (await outboxRows()).find((r) => r.outbox_id === row.outbox_id);
     expect(after).toMatchObject({ status: 'PUBLISHED', published_at: expect.any(Date) });
   });
 
@@ -79,7 +79,8 @@ describe('transactional outbox (SRS-INT-25..29, AGENTS.md §8.9)', () => {
     await book();
     const clash = await book();
     expect(clash.body.error.code).toBe('SLOT_UNAVAILABLE');
-    expect(await outboxRows()).toHaveLength(1);
+    const { rows } = await pool.query(`SELECT 1 FROM outbox_events WHERE event_type = 'appointment.booked'`);
+    expect(rows).toHaveLength(1);
   });
 
   it('queues nothing for a patient with no phone (CONS BR-APT-04)', async () => {

@@ -2,7 +2,7 @@ import { authorize } from '../auth/authenticate.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
 import { getQueue, parseQueueQuery } from '../queue/queue.js';
-import { addWalkIn, callPatient, cancelQueueEntry, checkIn } from '../queue/workflows.js';
+import { addWalkIn, callPatient, cancelQueueEntry, checkIn, startConsultation } from '../queue/workflows.js';
 
 /** FR-APT-03 / FR-APT-06 — INT-APT-03, 04, 07, 08 and the live stream. */
 export function queueRoutes(router, deps) {
@@ -45,7 +45,15 @@ export function queueRoutes(router, deps) {
   router.put(
     '/queue/:queueEntryId/call',
     authorize('CALL_NEXT'),
-    asyncHandler(async (req, res) => sendSuccess(req, res, await callPatient(deps, req.params.queueEntryId, req.user))),
+    asyncHandler(async (req, res) =>
+      sendSuccess(req, res, await callPatient(deps, req.params.queueEntryId, req.user, req.token))),
+  );
+
+  // Two-step flow only (QUEUE_TWO_STEP_CALL, OD-M2-06): CALLED → IN_PROGRESS.
+  router.put(
+    '/queue/:queueEntryId/start',
+    authorize('CALL_NEXT'),
+    asyncHandler(async (req, res) => sendSuccess(req, res, await startConsultation(deps, req.params.queueEntryId, req.user))),
   );
 
   router.put(

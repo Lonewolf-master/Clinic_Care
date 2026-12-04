@@ -2,8 +2,8 @@ import { toAppointment } from '../appointments/model.js';
 import { recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
 import { TOPICS } from '../events/event-bus.js';
-import { enqueueEvent } from '../events/outbox.js';
-import { buildCheckedInPayload, buildStartedPayload } from '../events/payloads.js';
+import { enqueueEvent, enqueueNotification } from '../events/outbox.js';
+import { buildCheckedInPayload, buildQueueCalledPayload, buildStartedPayload } from '../events/payloads.js';
 import { badRequest, forbidden, notFound, validationError } from '../http/errors.js';
 import { Errors, isUuid } from '../http/validate.js';
 import { getScheduleConfig } from '../schedule/schedule-config.js';
@@ -59,7 +59,7 @@ export async function checkIn(deps, appointmentId, user, token) {
     );
     const queueEntry = await insertQueueEntry(client, {
       appointmentId, patientId: row.patient_id, doctorId: row.doctor_id, queueDate: row.appointment_date,
-      entryType: 'APPOINTMENT', createdBy: user.userId,
+      entryType: 'APPOINTMENT', createdBy: user.userId, numberScope: config.policies.queueNumberScope,
     });
     await auditQueueJoin(client, { appointmentId, entry: queueEntry, user, isWalkIn: false });
     await enqueueEvent(client, {
@@ -120,7 +120,7 @@ export async function addWalkIn(deps, body, user, token) {
     );
     const queueEntry = await insertQueueEntry(client, {
       appointmentId: row.appointment_id, patientId, doctorId, queueDate: now.date,
-      entryType: 'WALK_IN', createdBy: user.userId,
+      entryType: 'WALK_IN', createdBy: user.userId, numberScope: config.policies.queueNumberScope,
     });
     await auditQueueJoin(client, { appointmentId: row.appointment_id, entry: queueEntry, user, isWalkIn: true });
     await enqueueEvent(client, {
@@ -146,66 +146,169 @@ export async function addWalkIn(deps, body, user, token) {
   };
 }
 
-/** PUT /api/queue/{queueEntryId}/call — INT-APT-08 [PROPOSED], CMP-APT-009, SPEC BR-APT-04. */
-export async function callPatient(deps, queueEntryId, user) {
-  const { pool, outbox, queueHub } = deps;
-  if (!isUuid(queueEntryId)) throw queueEntryNotFound();
+/**
+ * Queue state machine (state-machines.md §2, CONS BR-APT-03): forward only.
+ * Single-step (default):  WAITING → IN_PROGRESS → COMPLETED
+ * Two-step (QUEUE_TWO_STEP_CALL=true, OD-M2-06):  WAITING → CALLED → IN_PROGRESS → COMPLETED
+ * WAITING → CANCELLED in both. IN_PROGRESS is the domain's IN_CONSULTATION.
+ */
+function allowedNextStatuses(status, twoStep) {
+  switch (status) {
+    case 'WAITING': return twoStep ? ['CALLED', 'CANCELLED'] : ['IN_PROGRESS', 'CANCELLED'];
+    case 'CALLED': return ['IN_PROGRESS'];
+    case 'IN_PROGRESS': return ['COMPLETED'];
+    default: return [];
+  }
+}
 
+function invalidQueueTransition(entry, target, twoStep) {
+  return badRequest(
+    'INVALID_STATUS_TRANSITION',
+    `Queue entry is ${entry.status}; it cannot move to ${target}`,
+    { currentStatus: entry.status, allowedNextStatuses: allowedNextStatuses(entry.status, twoStep) },
+  );
+}
+
+/** Loads a queue entry the calling doctor owns (SPEC BR-APT-10), else 404 / 403. */
+async function findOwnEntry(pool, queueEntryId, user) {
+  if (!isUuid(queueEntryId)) throw queueEntryNotFound();
   const { rows: [found] } = await pool.query('SELECT * FROM queue_entries WHERE queue_entry_id = $1', [queueEntryId]);
   if (!found) throw queueEntryNotFound();
   if (found.doctor_id !== user.userId) throw forbidden('You can only call patients from your own queue');
+  return found;
+}
 
-  let result;
+/** Patient phone + doctor name for queue.called; fetched before any lock, failures mean "no SMS". */
+async function lookupForQueueCalled({ config, patientClient, identityClient }, found, token) {
+  if (!config.policies.enableQueueCalledSms) return null;
+  const [patient, doctor] = await Promise.all([
+    patientClient.getPatient(found.patient_id, { token }).catch(() => null),
+    identityClient.getDoctor(found.doctor_id, { token }).catch(() => null),
+  ]);
+  return { patient, doctor };
+}
+
+async function queueCalledEvent(client, { config }, entry, contact, user) {
+  if (!contact) return;
+  await enqueueNotification(client, {
+    topic: TOPICS.QUEUE_CALLED,
+    payload: buildQueueCalledPayload({
+      queueEntryId: entry.queue_entry_id, appointmentId: entry.appointment_id, patientId: entry.patient_id,
+      queueNumber: entry.queue_number, patient: contact.patient, doctor: contact.doctor, clinic: config.clinic,
+    }),
+    correlationId: user.correlationId,
+  });
+}
+
+/**
+ * Moves a locked entry into consultation: SPEC BR-APT-04 (one IN_PROGRESS per doctor),
+ * entry + appointment → IN_PROGRESS, audit, appointment.started for the Clinical Service.
+ */
+async function beginConsultation(client, entry, user) {
+  const { rows: busy } = await client.query(
+    `SELECT 1 FROM queue_entries WHERE doctor_id = $1 AND queue_date = $2 AND status = 'IN_PROGRESS'`,
+    [entry.doctor_id, entry.queue_date],
+  );
+  if (busy.length) throw anotherInProgress();
+
+  const { rows: [started] } = await client.query(
+    `UPDATE queue_entries
+        SET status = 'IN_PROGRESS', called_at = COALESCE(called_at, NOW()), consultation_started_at = NOW()
+      WHERE queue_entry_id = $1 RETURNING *`,
+    [entry.queue_entry_id],
+  );
+  await client.query(`UPDATE appointments SET status = 'IN_PROGRESS' WHERE appointment_id = $1`, [entry.appointment_id]);
+  await recordAudit(client, {
+    entityType: 'QUEUE_ENTRY', entityId: entry.queue_entry_id, action: 'QUEUE_STARTED', actor: user,
+    details: { appointmentId: entry.appointment_id, queueNumber: entry.queue_number },
+  });
+  await enqueueEvent(client, {
+    topic: TOPICS.STARTED,
+    payload: buildStartedPayload({
+      appointmentId: started.appointment_id, patientId: started.patient_id, doctorId: started.doctor_id,
+      queueEntryId: started.queue_entry_id, calledAt: started.called_at.toISOString(),
+    }),
+    correlationId: user.correlationId,
+  });
+  return started;
+}
+
+/** Runs a queue transition, mapping the BR-APT-04 unique-index backstop to ANOTHER_IN_PROGRESS. */
+async function inQueueTransaction(pool, found, fn) {
   try {
-    result = await withTransaction(pool, async (client) => {
+    return await withTransaction(pool, async (client) => {
       await lockDoctorDay(client, found.doctor_id, found.queue_date);
       const { rows: [entry] } = await client.query(
-        'SELECT * FROM queue_entries WHERE queue_entry_id = $1 FOR UPDATE', [queueEntryId],
+        'SELECT * FROM queue_entries WHERE queue_entry_id = $1 FOR UPDATE', [found.queue_entry_id],
       );
-      if (entry.status !== 'WAITING') {
-        throw badRequest('INVALID_STATUS_TRANSITION', `Queue entry is ${entry.status}, not WAITING`);
-      }
-      const { rows: busy } = await client.query(
-        `SELECT 1 FROM queue_entries WHERE doctor_id = $1 AND queue_date = $2 AND status = 'IN_PROGRESS'`,
-        [entry.doctor_id, entry.queue_date],
-      );
-      if (busy.length) throw anotherInProgress();
-
-      const { rows: [called] } = await client.query(
-        `UPDATE queue_entries SET status = 'IN_PROGRESS', called_at = NOW()
-          WHERE queue_entry_id = $1 RETURNING *`,
-        [queueEntryId],
-      );
-      const { rows: [appt] } = await client.query(
-        `UPDATE appointments SET status = 'IN_PROGRESS' WHERE appointment_id = $1 RETURNING patient_id`,
-        [entry.appointment_id],
-      );
-      await recordAudit(client, {
-        entityType: 'QUEUE_ENTRY', entityId: queueEntryId, action: 'QUEUE_STARTED', actor: user,
-        details: { appointmentId: entry.appointment_id, queueNumber: entry.queue_number },
-      });
-      await enqueueEvent(client, {
-        topic: TOPICS.STARTED,
-        payload: buildStartedPayload({
-          appointmentId: called.appointment_id, patientId: appt.patient_id, doctorId: called.doctor_id,
-          queueEntryId, calledAt: called.called_at.toISOString(),
-        }),
-        correlationId: user.correlationId,
-      });
-      return { called, patientId: appt.patient_id };
+      return fn(client, entry);
     });
   } catch (err) {
-    // Backstop: the partial unique index enforces BR-APT-04 even if the check above were bypassed.
     if (err.code === UNIQUE_VIOLATION) throw anotherInProgress();
     throw err;
   }
+}
 
-  const { called, patientId } = result;
-  const calledAt = called.called_at.toISOString();
+/**
+ * PUT /api/queue/{queueEntryId}/call — INT-APT-08 [PROPOSED], CMP-APT-009, SPEC BR-APT-04.
+ * Single-step (default): WAITING → IN_PROGRESS, consultation starts now.
+ * Two-step (QUEUE_TWO_STEP_CALL): WAITING → CALLED; PUT .../start begins the consultation.
+ * queue.called is queued when ENABLE_QUEUE_CALLED_SMS=true and the patient has a phone.
+ */
+export async function callPatient(deps, queueEntryId, user, token) {
+  const { pool, config, outbox, queueHub } = deps;
+  const twoStep = config.policies.queueTwoStepCall;
+  const found = await findOwnEntry(pool, queueEntryId, user);
+  const contact = await lookupForQueueCalled(deps, found, token);
+
+  const entry = await inQueueTransaction(pool, found, async (client, locked) => {
+    if (locked.status !== 'WAITING') throw invalidQueueTransition(locked, twoStep ? 'CALLED' : 'IN_PROGRESS', twoStep);
+    let updated;
+    if (twoStep) {
+      ({ rows: [updated] } = await client.query(
+        `UPDATE queue_entries SET status = 'CALLED', called_at = NOW() WHERE queue_entry_id = $1 RETURNING *`,
+        [queueEntryId],
+      ));
+      await recordAudit(client, {
+        entityType: 'QUEUE_ENTRY', entityId: queueEntryId, action: 'QUEUE_CALLED', actor: user,
+        details: { appointmentId: locked.appointment_id, queueNumber: locked.queue_number },
+      });
+    } else {
+      updated = await beginConsultation(client, locked, user);
+    }
+    await queueCalledEvent(client, deps, updated, contact, user);
+    return updated;
+  });
+
   outbox.wake();
-  queueHub.notify(called.doctor_id, called.queue_date, 'called');
+  queueHub.notify(entry.doctor_id, entry.queue_date, 'called');
+  return {
+    queueEntryId, status: entry.status, appointmentId: entry.appointment_id, patientId: entry.patient_id,
+    calledAt: entry.called_at.toISOString(),
+  };
+}
 
-  return { queueEntryId, status: 'IN_PROGRESS', appointmentId: called.appointment_id, patientId, calledAt };
+/**
+ * PUT /api/queue/{queueEntryId}/start — two-step flow only (QUEUE_TWO_STEP_CALL=true, OD-M2-06).
+ * CALLED → IN_PROGRESS for the doctor's own queue, with the same BR-APT-04 guard as call-next.
+ */
+export async function startConsultation(deps, queueEntryId, user) {
+  const { pool, config, outbox, queueHub } = deps;
+  if (!config.policies.queueTwoStepCall) {
+    throw notFound('NOT_FOUND', 'The two-step call flow is not enabled (QUEUE_TWO_STEP_CALL=false); use PUT /queue/{id}/call');
+  }
+  const found = await findOwnEntry(pool, queueEntryId, user);
+  const started = await inQueueTransaction(pool, found, async (client, locked) => {
+    if (locked.status !== 'CALLED') throw invalidQueueTransition(locked, 'IN_PROGRESS', true);
+    return beginConsultation(client, locked, user);
+  });
+
+  outbox.wake();
+  queueHub.notify(started.doctor_id, started.queue_date, 'started');
+  return {
+    queueEntryId, status: 'IN_PROGRESS', appointmentId: started.appointment_id, patientId: started.patient_id,
+    calledAt: started.called_at.toISOString(), consultationStartedAt: started.consultation_started_at.toISOString(),
+  };
 }
 
 /**

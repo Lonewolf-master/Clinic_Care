@@ -44,5 +44,7 @@ The §2 plan is the target layout; the service ships these files (applied in fil
 | `002_seed_default_schedule_config.sql` | Default clinic schedule (§3 of `configuration.md`) if none exists | Idempotent |
 | `003_history_queue_number_audit_context.sql` | `appointment_history`; `queue_entries.queue_number` / `patient_id` / `created_by` / `updated_at` with backfill (ticket numbers in arrival order per doctor/day); `audit_logs.actor_role` / `correlation_id` | Expand-only; forward-only. Tested against pre-003 data (`test/reschedule-history-queue-cancel.test.js`) |
 | `004_outbox_and_processed_events.sql` | `outbox_events` (transactional outbox) and `processed_events` (consumer inbox) | Expand-only; new tables, nothing references them |
+| `005_queue_called_status.sql` | Adds `CALLED` to `queue_entry_status` | Expand-only; on its own because a new enum value cannot be used in the transaction that adds it. Cannot be rolled back (PostgreSQL cannot drop enum values); unused unless `QUEUE_TWO_STEP_CALL=true` |
+| `006_consultation_start_and_reminders.sql` | `queue_entries.consultation_started_at` (backfilled from `called_at`), active-entry index includes `CALLED`, outbox status `SUPERSEDED` + pending-reminder index | Expand-only; index rebuilt in the migration's transaction (brief lock on `queue_entries`) |
 
 Migrations currently run at startup when `RUN_MIGRATIONS=true`. AGENTS.md §13.10 asks for a controlled deployment step instead; `npm run migrate` exists for that and the startup hook should be disabled in production.

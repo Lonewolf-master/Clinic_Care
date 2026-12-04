@@ -174,17 +174,17 @@ CREATE TABLE appointment_svc.outbox_events (
 
 ---
 
-## 3. Implemented Schema (migrations `001`–`004`) — differences from the §1 blueprint
+## 3. Implemented Schema (migrations `001`–`006`) — differences from the §1 blueprint
 
 §1 is the target design. The running schema is defined by `migrations/*.sql`; where they differ, the migrations are authoritative and the gaps below are tracked work, not approved changes.
 
 | Area | Implemented | Status vs blueprint |
 |---|---|---|
 | `appointments` | As §1, plus `cancellation_reason` is enum `cancellation_reason` (`PATIENT_REQUEST`, `DOCTOR_UNAVAILABLE`, `NO_SHOW_LATE`, `RESCHEDULED`, `OTHER`); `updated_at` maintained by trigger | Matches (`OD-M2-07` code-list default) |
-| `queue_entries` | `queue_number` (immutable daily ticket, unique per `(doctor_id, queue_date)` — `uq_queue_entries_daily_number`), `position`, `patient_id`, `created_by`, `updated_at`, `checked_in_at`, `called_at`, `completed_at` | Missing `department_id` (`OD-M2-04`), `consultation_started_at` and status `CALLED` (`OD-M2-06`, two-step call not enabled). `created_by` is NULL only for rows created before migration 003. `appointment_id` is `NOT NULL` (`OD-M2-05` SPEC baseline) |
+| `queue_entries` | `queue_number` (immutable daily ticket, unique per `(doctor_id, queue_date)` — `uq_queue_entries_daily_number`), `position`, `patient_id`, `created_by`, `updated_at`, `checked_in_at`, `called_at`, `completed_at` | Missing `department_id` (`OD-M2-04`). `consultation_started_at` and status `CALLED` added in migrations 005/006 (`CALLED` used only with `QUEUE_TWO_STEP_CALL`); `uq_queue_entries_active_appointment` covers `CALLED`. `created_by` is NULL only for rows created before migration 003. `appointment_id` is `NOT NULL` (`OD-M2-05` SPEC baseline) |
 | `appointment_history` | As §1; `change_type` CHECK-limited to `BOOKED`, `RESCHEDULED`, `CANCELLED`, `CHECKED_IN`, `NO_SHOW`, `COMPLETED`; RESCHEDULED rows must carry old and new slot | Matches |
 | `schedule_configs` | As §1 (guard column named `singleton`) | Matches |
 | `audit_logs` | `audit_id`, `entity_type`, `entity_id`, `action`, `actor_id`, `actor_role`, `correlation_id`, `details` (JSONB), `created_at` | Blueprint calls `details` `metadata`. `actor_role` / `correlation_id` are NULL only for rows written before migration 003 |
-| `outbox_events` | As §1 plus `next_attempt_at` (retry schedule / claim lease); `status` CHECK-limited to `PENDING`, `PUBLISHED`, `UNROUTED`, `DEAD_LETTER`; `outbox_id` is the published `eventId` | `UNROUTED` added (no consumer/transport configured, OD-08). Migration 004 |
+| `outbox_events` | As §1 plus `next_attempt_at` (retry schedule / claim lease); `status` CHECK-limited to `PENDING`, `PUBLISHED`, `UNROUTED`, `DEAD_LETTER`, `SUPERSEDED` (a scheduled reminder withdrawn, migration 006); `outbox_id` is the published `eventId` | `UNROUTED` added (no consumer/transport configured, OD-08). Migration 004 |
 | `processed_events` | As §1 | Matches. Migration 004 |
 | `schema_migrations` | Migration bookkeeping table created by `src/db/migrate.js` | Implementation detail |

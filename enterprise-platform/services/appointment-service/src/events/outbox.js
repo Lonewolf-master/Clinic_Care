@@ -13,11 +13,12 @@
 
 export const OUTBOX_SOURCE = 'appointment-svc';
 
-export async function enqueueEvent(client, { topic, payload, correlationId = null, version = '1.0' }) {
+/** `availableAt` (a Date) schedules delivery for later — used for the 24h reminder. */
+export async function enqueueEvent(client, { topic, payload, correlationId = null, version = '1.0', availableAt = null }) {
   const { rows: [row] } = await client.query(
-    `INSERT INTO outbox_events (event_type, event_version, correlation_id, payload)
-     VALUES ($1, $2, $3, $4) RETURNING outbox_id`,
-    [topic, version, correlationId, JSON.stringify(payload)],
+    `INSERT INTO outbox_events (event_type, event_version, correlation_id, payload, next_attempt_at)
+     VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, NOW())) RETURNING outbox_id`,
+    [topic, version, correlationId, JSON.stringify(payload), availableAt],
   );
   return row.outbox_id;
 }
@@ -26,13 +27,26 @@ export async function enqueueEvent(client, { topic, payload, correlationId = nul
  * Notification events exist only to trigger an SMS, so a patient with no phone
  * gets no event at all (CONS BR-APT-04, TC-NOT-APT-04). Returns whether one was queued.
  */
-export async function enqueueNotification(client, { topic, payload, correlationId = null, logger = console }) {
+export async function enqueueNotification(client, { topic, payload, correlationId = null, availableAt = null, logger = console }) {
   if (!payload.patientPhone) {
     logger.info?.(`[events] ${topic} for ${payload.appointmentId} not queued: patient has no phone`);
     return false;
   }
-  await enqueueEvent(client, { topic, payload, correlationId });
+  await enqueueEvent(client, { topic, payload, correlationId, availableAt });
   return true;
+}
+
+/**
+ * Withdraws a not-yet-sent reminder for an appointment that was rescheduled,
+ * cancelled or marked no-show. A reminder already claimed by the dispatcher at
+ * this instant may still go out (at-least-once); it is then marked PUBLISHED.
+ */
+export async function supersedeReminder(client, appointmentId) {
+  await client.query(
+    `UPDATE outbox_events SET status = 'SUPERSEDED'
+      WHERE event_type = 'appointment.reminder_due' AND status = 'PENDING' AND payload ->> 'appointmentId' = $1`,
+    [appointmentId],
+  );
 }
 
 /** The published event envelope (events.md §1). `topic` duplicates eventType for prototype consumers. */

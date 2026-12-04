@@ -1,12 +1,12 @@
 import { SYSTEM_ROLE, recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
 import { TOPICS } from '../events/event-bus.js';
-import { enqueueEvent, enqueueNotification } from '../events/outbox.js';
+import { enqueueEvent, enqueueNotification, supersedeReminder } from '../events/outbox.js';
 import { buildCancelledPayload, buildCompletedPayload } from '../events/payloads.js';
 import { badRequest, notFound, validationError } from '../http/errors.js';
 import { isUuid, toHHMM } from '../http/validate.js';
 import { cancelWaitingEntry, lockDoctorDay } from '../queue/queue.js';
-import { hasPassed } from '../time.js';
+import { clinicInstant } from '../time.js';
 import { CANCELLATION_REASONS, toAppointment } from './model.js';
 
 const appointmentNotFound = () => notFound('APPOINTMENT_NOT_FOUND', 'Appointment does not exist');
@@ -48,6 +48,14 @@ export async function cancelAppointment(deps, appointmentId, body, user, token) 
     if (!CANCELLABLE.includes(row.status)) {
       throw badRequest('INVALID_STATUS_TRANSITION', `Cannot cancel an appointment that is ${row.status}`);
     }
+    // With QUEUE_TWO_STEP_CALL a checked-in patient may already be CALLED. Whether that can still be
+    // cancelled is open under OD-M2-06, so it is refused rather than leaving the queue entry orphaned.
+    const { rows: called } = await client.query(
+      `SELECT 1 FROM queue_entries WHERE appointment_id = $1 AND status = 'CALLED'`, [appointmentId],
+    );
+    if (called.length) {
+      throw badRequest('INVALID_STATUS_TRANSITION', 'The patient has already been called; cancelling a called patient awaits OD-M2-06');
+    }
     const { rows: [updated] } = await client.query(
       `UPDATE appointments SET status = 'CANCELLED', cancellation_reason = $2
         WHERE appointment_id = $1 RETURNING *`,
@@ -63,6 +71,7 @@ export async function cancelAppointment(deps, appointmentId, body, user, token) 
       if (waiting) entry = await cancelWaitingEntry(client, waiting);
     }
 
+    await supersedeReminder(client, appointmentId);
     await recordHistory(client, { appointmentId, changeType: 'CANCELLED', actor: user, reason });
     await recordAudit(client, {
       entityType: 'APPOINTMENT', entityId: appointmentId, action: 'CANCELLED', actor: user,
@@ -101,8 +110,13 @@ export async function markNoShow(deps, appointmentId, user) {
   if (found.status !== 'SCHEDULED') {
     throw badRequest('INVALID_STATUS_TRANSITION', `Only SCHEDULED appointments can be marked no-show (this one is ${found.status})`);
   }
-  if (!hasPassed(found.appointment_date, toHHMM(found.time_slot), config.clinicTz)) {
-    throw badRequest('APPOINTMENT_IN_FUTURE', 'The appointment date and time slot have not passed yet');
+  // SPEC BR-APT-07 + OD-M2-12: the slot plus NOSHOW_GRACE_MINUTES must have passed.
+  const graceMs = config.policies.noShowGraceMinutes * 60_000;
+  const start = clinicInstant(found.appointment_date, toHHMM(found.time_slot), config.clinicTz);
+  if (start.getTime() + graceMs > Date.now()) {
+    throw badRequest('APPOINTMENT_IN_FUTURE', config.policies.noShowGraceMinutes
+      ? `The appointment time plus the ${config.policies.noShowGraceMinutes}-minute grace period has not passed yet`
+      : 'The appointment date and time slot have not passed yet');
   }
 
   const updated = await withTransaction(pool, async (client) => {
@@ -112,6 +126,7 @@ export async function markNoShow(deps, appointmentId, user) {
       [appointmentId],
     );
     if (!row) throw badRequest('INVALID_STATUS_TRANSITION', 'Appointment status changed; it is no longer SCHEDULED');
+    await supersedeReminder(client, appointmentId);
     await recordHistory(client, { appointmentId, changeType: 'NO_SHOW', actor: user });
     await recordAudit(client, {
       entityType: 'APPOINTMENT', entityId: appointmentId, action: 'NO_SHOW', actor: user,
@@ -178,7 +193,8 @@ export async function finaliseEncounter(deps, payload, { correlationId = null, e
     });
     const seconds = (a, b) => (a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 1000)) : null);
     const waitTime = seconds(entry?.checked_in_at, entry?.called_at);
-    const duration = seconds(entry?.called_at, entry?.completed_at);
+    // Consultation length runs from when it actually started (differs from called_at in the two-step flow).
+    const duration = seconds(entry?.consultation_started_at ?? entry?.called_at, entry?.completed_at);
     await enqueueEvent(client, {
       topic: TOPICS.COMPLETED, payload: buildCompletedPayload({ appointmentId, duration, waitTime }), correlationId,
     });

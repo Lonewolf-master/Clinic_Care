@@ -37,6 +37,21 @@ Expose explicit config flags so behavior can be switched via config without rewr
 | `ENABLE_REMINDER_24H` | `true` (event only; `M10` gates SMS) | `OD-M2-09` |
 | `ENABLE_QUEUE_CALLED_SMS` | `false` (`Could Have`) | `OD-M2-09` |
 
+**Implementation status** (`src/config.js` `loadPolicies`). Every flag is read once at startup and validated; a bad value stops the service with a message naming the flag.
+
+| Flag | Implemented values | Not available (refused at startup) |
+|---|---|---|
+| `DUPLICATE_SAME_DAY_MODE` | `WARN` — `409 DUPLICATE_PATIENT_APPOINTMENT` unless the request sends `confirmDuplicate: true`; `BLOCK` — always `409` | — |
+| `QUEUE_NUMBER_SCOPE` | `PER_DOCTOR`, `CLINIC_WIDE` | `PER_DEPARTMENT` (departments undefined, `OD-M2-04`) |
+| `WALKIN_CREATE_APPOINTMENT` | `true` | `false` (QueueEntry-only walk-ins need a schema change, `OD-M2-05`) |
+| `QUEUE_TWO_STEP_CALL` | `false`, `true` (adds `CALLED` and `PUT /queue/{id}/start`) | — |
+| `OFFLINE_QUEUE_WRITES_ENABLED` | `false` | `true` (offline numbering unapproved, `OD-M2-08`) |
+| `NOSHOW_GRACE_MINUTES` | any whole number ≥ 0 | — |
+| `ENABLE_REMINDER_24H` | `true`, `false` | — |
+| `ENABLE_QUEUE_CALLED_SMS` | `false`, `true` | — |
+
+Changing `QUEUE_NUMBER_SCOPE` mid-day mixes numbering for that day; change it outside clinic hours.
+
 ---
 
 ## 3. Initial Clinic Schedule Seed (`Schedule Configuration`)

@@ -8,6 +8,7 @@ import { Errors, isDate, isTime, isUuid, toMinutes } from '../http/validate.js';
 import { getScheduleConfig } from '../schedule/schedule-config.js';
 import { clinicNow, weekdayOf } from '../time.js';
 import { toAppointment } from './model.js';
+import { checkSameDayDuplicate, scheduleReminder } from './policies.js';
 
 const UNIQUE_VIOLATION = '23505';
 export const SLOT_UNAVAILABLE_MESSAGE = 'Doctor has an existing appointment at this time slot';
@@ -26,8 +27,10 @@ function validateBookingBody(body) {
   if (b.reason != null && (typeof b.reason !== 'string' || b.reason.length > 500)) {
     e.add('reason', 'must be text of at most 500 characters');
   }
+  if (b.confirmDuplicate != null && typeof b.confirmDuplicate !== 'boolean') e.add('confirmDuplicate', 'must be true or false');
   if (e.any) throw validationError(e.list);
   return {
+    confirmDuplicate: b.confirmDuplicate === true,
     patientId: b.patientId.toLowerCase(),
     doctorId: b.doctorId.toLowerCase(),
     appointmentDate: b.appointmentDate,
@@ -105,18 +108,28 @@ export async function bookAppointment(deps, body, user, token) {
           input.appointmentType, input.reason, user.userId],
       );
       const appointmentId = inserted.appointment_id;
+      // After the insert, so a slot clash (hard error) is reported before the overridable duplicate warning.
+      const duplicates = await checkSameDayDuplicate(client, {
+        patientId: input.patientId, appointmentDate: input.appointmentDate, excludeAppointmentId: appointmentId,
+        confirmDuplicate: input.confirmDuplicate, mode: config.policies.duplicateSameDayMode,
+      });
       await recordHistory(client, {
         appointmentId, changeType: 'BOOKED', actor: user, newDate: input.appointmentDate, newTime: input.timeSlot,
       });
       await recordAudit(client, {
         entityType: 'APPOINTMENT', entityId: appointmentId, action: 'BOOKED', actor: user,
-        details: { doctorId: input.doctorId, appointmentDate: input.appointmentDate, timeSlot: input.timeSlot },
+        details: {
+          doctorId: input.doctorId, appointmentDate: input.appointmentDate, timeSlot: input.timeSlot,
+          ...(duplicates.length ? { duplicateConfirmed: true, existingAppointmentIds: duplicates } : {}),
+        },
       });
+      const appointment = toAppointment(inserted);
       await enqueueNotification(client, {
         topic: TOPICS.BOOKED,
-        payload: buildBookedPayload({ appointment: toAppointment(inserted), patient, doctor, clinic: config.clinic }),
+        payload: buildBookedPayload({ appointment, patient, doctor, clinic: config.clinic }),
         correlationId: user.correlationId,
       });
+      await scheduleReminder(client, { appointment, patient, doctor, config, correlationId: user.correlationId });
       return inserted;
     });
   } catch (err) {

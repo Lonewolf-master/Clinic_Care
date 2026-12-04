@@ -56,6 +56,12 @@ stateDiagram-v2
     CALLED --> CANCELLED : Patient No-Show / Left Before Consult (Confirm OD-M2-06)
 ```
 
+### Implemented
+- `QUEUE_TWO_STEP_CALL=false` (default): `PUT /queue/{id}/call` does `WAITING → IN_PROGRESS`, setting `called_at` and `consultation_started_at` together.
+- `QUEUE_TWO_STEP_CALL=true`: `call` does `WAITING → CALLED` (sets `called_at`, audit `QUEUE_CALLED`); `PUT /queue/{id}/start` does `CALLED → IN_PROGRESS` (sets `consultation_started_at`, emits `appointment.started`). The appointment stays `CHECKED_IN` until start.
+- `CALLED → CANCELLED` is **not** implemented (still open under `OD-M2-06`); cancelling the appointment of a called patient is refused.
+- `queue.called` is emitted on call (either flow) only when `ENABLE_QUEUE_CALLED_SMS=true`.
+
 ### Implementation Strategy Pending `OD-M2-06` Confirmation
 1. **Default Physical/API State Machine:**
    - Support **`WAITING`**, **`CALLED`** *(optional intermediate step if `queue.called` SMS / pre-call is enabled)*, **`IN_PROGRESS`** *(aliased/mapped to `IN_CONSULTATION` in domain vocabulary)*, **`COMPLETED`**, and **`CANCELLED`**.

@@ -213,6 +213,9 @@
 ---
 
 ### Implemented response additions
+- `INT-APT-01` booking and reschedule accept optional `confirmDuplicate: boolean` (CMP-APT-002, `DUPLICATE_SAME_DAY_MODE`); without it a same-day duplicate returns `409 DUPLICATE_PATIENT_APPOINTMENT`.
+- `INT-APT-08` returns `status: "CALLED"` instead of `"IN_PROGRESS"` when `QUEUE_TWO_STEP_CALL=true`. `INVALID_STATUS_TRANSITION` on queue moves carries `details: { currentStatus, allowedNextStatuses }`.
+- Cancelling an appointment whose queue entry is `CALLED` returns `400 INVALID_STATUS_TRANSITION` (open under `OD-M2-06`).
 - `INT-APT-03` check-in and `INT-APT-07` walk-in responses also return `queueNumber` (immutable daily ticket); `INT-APT-04` queue rows return `queueNumber` alongside the resequenced `position`.
 
 ## 3. Additional Endpoints Needed for `CC-M2-CONS-v1.1` (Confirm OpenAPI Spec)
@@ -242,5 +245,10 @@ Because `CC-M2-CONS-v1.1` §10.1 notes that reschedule, queue cancellation, and 
 - Only `WAITING` entries; remaining entries move forward one `position`; `queueNumber` never changes or gets reused. The linked appointment is not changed (open decision — see `06-decisions/open-decisions.md` §4).
 - 200: `{ queueEntryId, status: "CANCELLED", appointmentId, queueNumber, cancelledAt }`
 - Errors: `400 INVALID_STATUS_TRANSITION`, `403 FORBIDDEN`, `404 QUEUE_ENTRY_NOT_FOUND`.
+
+**`PUT /api/queue/{queueEntryId}/start`** — Doctor (own queue). Two-step flow only; `404 NOT_FOUND` when `QUEUE_TWO_STEP_CALL=false`.
+- `CALLED → IN_PROGRESS`; same `ANOTHER_IN_PROGRESS` guard as call-next; emits `appointment.started`.
+- 200: `{ queueEntryId, status: "IN_PROGRESS", appointmentId, patientId, calledAt, consultationStartedAt }`
+- Errors: `400 INVALID_STATUS_TRANSITION`, `400 ANOTHER_IN_PROGRESS`, `403 FORBIDDEN`, `404 QUEUE_ENTRY_NOT_FOUND`.
 
 Public paths through the API Gateway are `/api/v1/...`; the gateway rewrites them to the service's `/api/...`.
