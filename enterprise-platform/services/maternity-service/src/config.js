@@ -26,7 +26,7 @@ const schema = z.object({
   DELIVERY_CAPTURE_ENABLED: z.enum(['true', 'false']).default('false'),
 });
 
-function parseJson(value, name, fallback) {
+function parseJson(value, name, _fallback) {
   try {
     return JSON.parse(value);
   } catch {

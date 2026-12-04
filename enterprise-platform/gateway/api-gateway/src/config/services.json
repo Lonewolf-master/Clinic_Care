@@ -83,5 +83,19 @@
       "/api/v1/users",
       "/api/v1/audit-logs"
     ]
+  },
+  {
+    "name": "M4 — Laboratory",
+    "module": "M4 — Laboratory",
+    "slug": "laboratory-service",
+    "target": "http://localhost:3004",
+    "targetEnv": "LABORATORY_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/laboratory-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/test-catalogue",
+      "/api/v1/lab-requests"
+    ]
   }
 ]

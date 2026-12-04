@@ -1,0 +1,108 @@
+# Configuration — Laboratory Management (M4)
+
+> Source: SRS §5 Constraints (SRS-CON-01); SRS §8 Functional Requirements; SRS-SEC-06, SRS-SEC-07
+
+---
+
+## 1. Environment Variables
+
+The Laboratory Service is configured via environment variables. Secrets MUST NOT be committed to source control.
+
+### Database
+
+| Variable | Required | Description | Example |
+|----------|----------|-------------|---------|
+| `LAB_DB_HOST` | Yes | PostgreSQL host | `localhost` |
+| `LAB_DB_PORT` | Yes | PostgreSQL port | `5432` |
+| `LAB_DB_NAME` | Yes | Database name | `lab_db` |
+| `LAB_DB_USER` | Yes | Service account username | `lab_svc_user` |
+| `LAB_DB_PASSWORD` | Yes | Service account password | _(secret)_ |
+| `LAB_DB_SSL` | No | Enable SSL for DB connection | `true` |
+| `LAB_DB_MAX_CONNECTIONS` | No | Connection pool size | `20` |
+
+### Application
+
+| Variable | Required | Description | Default |
+|----------|----------|-------------|---------|
+| `PORT` | No | HTTP server port | `3004` |
+| `NODE_ENV` | Yes | Runtime environment | `production` |
+| `LOG_LEVEL` | No | Logging verbosity | `info` |
+| `SERVICE_NAME` | No | Service identifier in logs | `laboratory-service` |
+
+### Encryption (SRS-SEC-06)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `PHI_ENCRYPTION_KEY` | Yes | AES-256 key for PHI field encryption (base64-encoded, 32 bytes) |
+| `PHI_ENCRYPTION_IV_SECRET` | Yes | HMAC secret for deterministic IV derivation |
+
+> Keys MUST be rotated per clinic's key management policy. Store in a secrets manager or encrypted config store — not in `.env` files committed to source control.
+
+### Event Bus
+
+| Variable | Required | Description | Example |
+|----------|----------|-------------|---------|
+| `EVENT_BUS_URL` | Yes | Message broker connection URL | `amqp://localhost:5672` |
+| `EVENT_BUS_USER` | Yes | Broker username | `lab_svc` |
+| `EVENT_BUS_PASSWORD` | Yes | Broker password | _(secret)_ |
+| `EVENT_BUS_EXCHANGE` | No | Exchange name | `cliniccare.events` |
+| `LAB_REQUEST_QUEUE` | No | Queue name for inbound events | `lab.request.created` |
+
+### Authentication
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `JWT_PUBLIC_KEY` | Yes | Public key for JWT verification (RS256) |
+| `JWT_ISSUER` | Yes | Expected `iss` claim | `cliniccare-auth` |
+| `JWT_AUDIENCE` | No | Expected `aud` claim | `cliniccare-api` |
+
+### File Storage (Report Generation)
+
+| Variable | Required | Description | Example |
+|----------|----------|-------------|---------|
+| `REPORT_STORAGE_PATH` | Yes | Local filesystem path for generated reports | `/data/lab-reports` |
+| `REPORT_BASE_URL` | Yes | Base URL for report file access | `https://clinic.local/lab-reports` |
+
+---
+
+## 2. Database Migrations
+
+Migrations are managed by **Flyway**. See `05-operations/migrations.md` for full details.
+
+```bash
+# Run migrations (production)
+flyway -url=jdbc:postgresql://$LAB_DB_HOST:$LAB_DB_PORT/$LAB_DB_NAME \
+       -user=$LAB_DB_USER \
+       -password=$LAB_DB_PASSWORD \
+       migrate
+```
+
+---
+
+## 3. Android Configuration (SRS-SEC-07)
+
+| Setting | Value |
+|---------|-------|
+| SQLite encryption | SQLCipher (enabled) |
+| SQLCipher key | Derived from device keystore + user credential |
+| Sync endpoint | `LAB_SYNC_URL` env var on Android build |
+| Offline mode | Enabled for worklist and result entry |
+
+---
+
+## 4. Deployment Constraints (SRS-CON-01)
+
+- **On-premises only.** No cloud connectivity.
+- Node.js ≥ 18 LTS required.
+- PostgreSQL ≥ 14 required.
+- System runs on the clinic's local network; no internet-facing endpoints.
+
+---
+
+## 5. Feature Flags (Operational)
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `OFFLINE_MODE_ENABLED` | `true` | Allow offline result entry on Android |
+| `PRINT_REPORT_ENABLED` | `true` | Enable report generation endpoint |
+| `CATALOGUE_MANAGEMENT_ENABLED` | `true` | Allow ADMIN catalogue operations |

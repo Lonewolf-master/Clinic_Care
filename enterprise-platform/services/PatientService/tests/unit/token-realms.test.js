@@ -2,7 +2,6 @@
 // COVERS: staff/patient credential isolation and reset-token restrictions
 // USES: token service and validated test configuration
 import { describe, expect, it } from 'vitest';
-import { createTokenService } from '../../src/lib/tokens.js';
 import { buildTestApp } from '../helpers/build-test-app.js';
 
 describe('JWT realms', () => {

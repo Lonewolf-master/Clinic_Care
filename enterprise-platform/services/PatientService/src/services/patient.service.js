@@ -6,7 +6,7 @@ import { detectDuplicates } from '../domain/duplicate-detector.js';
 import { validateRegistration, validateUpdate, validateDeactivate } from '../domain/patient-schema.js';
 import { createPatient, applyUpdate, deactivate } from '../domain/patient.js';
 import { normalizeName, normalizePhone } from '../domain/normalize.js';
-import { buildClinicId, isValidClinicId, parseClinicId, yearInTimezone } from '../domain/clinic-id.js';
+import { buildClinicId, isValidClinicId, yearInTimezone } from '../domain/clinic-id.js';
 import { AppError } from '../domain/errors.js';
 import { systemClock } from '../lib/clock.js';
 import { can } from '../config/role-policy.js';
