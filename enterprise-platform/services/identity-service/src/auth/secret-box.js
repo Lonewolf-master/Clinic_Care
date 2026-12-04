@@ -1,5 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
+// GCM: 96-bit IV, full 128-bit tag. The tag length is pinned on decrypt so a truncated tag is
+// never accepted (a short tag makes forgeries feasible).
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
 /**
  * AES-256-GCM for the MFA secret at rest (security-privacy.md: never stored in clear).
  * Key = MFA_ENCRYPTION_KEY (32 bytes, base64 / base64url / hex). Stored as v1.<iv>.<tag>.<ciphertext>.
@@ -13,8 +18,8 @@ export function parseKey(value) {
 }
 
 export function seal(key, plaintext) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_BYTES });
   const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   return ['v1', iv, cipher.getAuthTag(), data].map((p) => (typeof p === 'string' ? p : p.toString('base64url'))).join('.');
 }
@@ -22,7 +27,10 @@ export function seal(key, plaintext) {
 export function open(key, sealed) {
   const [version, iv, tag, data] = String(sealed).split('.');
   if (version !== 'v1') throw new Error('unknown secret format');
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  const ivBytes = Buffer.from(iv ?? '', 'base64url');
+  const tagBytes = Buffer.from(tag ?? '', 'base64url');
+  if (ivBytes.length !== IV_BYTES || tagBytes.length !== TAG_BYTES) throw new Error('malformed secret');
+  const decipher = createDecipheriv('aes-256-gcm', key, ivBytes, { authTagLength: TAG_BYTES });
+  decipher.setAuthTag(tagBytes);
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
 }
