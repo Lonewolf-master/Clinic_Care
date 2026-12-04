@@ -30,7 +30,7 @@ beforeEach(async () => {
   doctorAuth = await bearer({ role: 'Doctor', sub: doctor.doctorId });
 });
 
-const settle = () => new Promise((r) => setTimeout(r, 20));
+const settle = () => ctx.outbox.drain();
 
 async function seed({ date = TODAY, time = '09:00', status = 'SCHEDULED', phone = '+237670000000' } = {}) {
   const patient = ctx.patientClient.add({ patientName: 'Jean Mbah', patientPhone: phone });

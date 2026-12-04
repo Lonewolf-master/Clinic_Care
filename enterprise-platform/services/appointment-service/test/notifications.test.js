@@ -30,7 +30,7 @@ beforeEach(async () => {
   auth = await bearer({ role: 'Nurse' });
 });
 
-const settle = () => new Promise((r) => setTimeout(r, 20));
+const settle = () => ctx.outbox.drain();
 
 async function book(phone, reason = 'Severe abdominal pain, query appendicitis') {
   const patient = ctx.patientClient.add({ patientName: 'Ngwa Miracleanne Fomunyam', patientPhone: phone });

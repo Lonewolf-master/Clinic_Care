@@ -4,6 +4,10 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 
 ## [Unreleased]
 ### Added
+- Transactional outbox (SRS-INT-25..29, AGENTS.md §8.9): every event is written to `outbox_events` in the same transaction as its change and delivered by `OutboxDispatcher` — at least once, exponential backoff with jitter, `DEAD_LETTER` + error-level alert after `OUTBOX_MAX_ATTEMPTS`, `UNROUTED` when no consumer/transport is configured. Safe with several replicas.
+- Consumer inbox `processed_events` (SRS-INT-28): `encounter.finalised` with an `eventId` is applied once; a rejected delivery is not recorded so it can be retried. `POST /internal/events` accepts `eventType` (and still `topic`).
+- Migration `004_outbox_and_processed_events.sql` (expand-only, new tables).
+- Env vars `OUTBOX_POLL_INTERVAL_MS`, `OUTBOX_MAX_ATTEMPTS`, `OUTBOX_BASE_DELAY_MS`, `OUTBOX_MAX_DELAY_MS`.
 - `PUT /api/appointments/{id}/reschedule` (CMP-APT-003, [PROPOSED] route): same-doctor date/slot change with full booking validation, history + audit, `appointment.rescheduled` event. Nurse, Admin.
 - `GET /api/appointments/{id}/history` (CMP-APT-003, OD-M2-17): appointment timeline. Nurse, Admin, Doctor (own only).
 - `PUT /api/queue/{queueEntryId}/cancel` (CMP-APT-010, SPEC BR-APT-09): cancel a WAITING entry and resequence. Nurse only. Linked appointment unchanged (open decision recorded).
@@ -12,6 +16,12 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 - Migration `003_history_queue_number_audit_context.sql` (expand-only, forward-only): `appointment_history`; `queue_entries.queue_number/patient_id/created_by/updated_at` with backfill; `audit_logs.actor_role/correlation_id`. Runs at startup before traffic.
 - `migrate()` option `until` (tests only) to check migrations against older data.
 ### Changed
+- Published event envelope now carries `eventId` (stable across retries), `eventType`, `eventVersion` and `correlationId`; `topic` kept for compatibility. HTTP mode forwards `X-Correlation-ID`.
+- Cancellation looks up the patient phone and doctor name before its transaction instead of after the response (no locks held during the calls; lookup failure still never blocks the cancel).
+- Graceful shutdown waits for the outbox's current batch before closing the pool.
+### Removed
+- `publishInBackground` / `publishNotification` (fire-and-forget after commit), replaced by the outbox.
+### Changed (earlier)
 - Accepts the gateway's `X-Correlation-ID` (falls back to `X-Request-Id`), echoes it, and stores it with the actor role in audit rows (SRS-INT-24).
 - Booking and schedule-config updates now run in a transaction with their audit/history rows.
 ### Added (port)
@@ -29,6 +39,6 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
 ### Changed
 - Imported the M2 documentation set (CC-M2-SPEC-v1.0 + CC-M2-CONS-v1.1 synthesis) into `docs/` per AGENTS.md §14; updated paths, port (3001), local DB URL and compose service name to match this repo.
 - Default port `5002` → `3001`; package renamed `appointment-svc` → `appointment-service`.
-### Known gaps (not yet implemented — see services/docs)
-- Transactional outbox / `processed_events`, OD-M2 feature flags, OpenAPI contract + `/docs`, `/health/live` + `/health/ready`,
-  Correlation-ID propagation, structured logging.
+### Known gaps (not yet implemented — see docs/)
+- OD-M2 feature flags, OpenAPI contract + `/docs`, `/health/live` + `/health/ready`, structured logging,
+  24h reminder / `queue.called` events.

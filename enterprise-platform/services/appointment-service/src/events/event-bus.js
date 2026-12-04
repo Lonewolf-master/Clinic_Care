@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { OUTBOX_SOURCE } from './outbox.js';
 
-/** Events published by the Appointment Service — CC-M2-SPEC-v1.0 §6.1. */
+/** Events published by the Appointment Service — CC-M2-SPEC-v1.0 §6.1, events.md §2. */
 export const TOPICS = Object.freeze({
   BOOKED: 'appointment.booked',
   RESCHEDULED: 'appointment.rescheduled',
@@ -20,22 +21,27 @@ const CONSUMER_BY_TOPIC = Object.freeze({
   [TOPICS.COMPLETED]: 'reporting',
 });
 
-function envelope(topic, payload) {
+/** Envelope for an event that did not come from the outbox (ad-hoc publish). */
+function adHocEnvelope(topic, payload) {
   return {
     eventId: randomUUID(),
+    eventType: topic,
+    eventVersion: '1.0',
     topic,
-    source: 'appointment-svc',
+    source: OUTBOX_SOURCE,
     occurredAt: new Date().toISOString(),
+    correlationId: null,
     payload,
   };
 }
 
 /**
- * Prototype transport allowed by OD-08: POSTs each event to the consumer's
- * `/internal/events` endpoint. publish() never throws — events are sent after
- * the database commit, so a slow or missing consumer must not fail the request.
- * It is best-effort only: production needs a durable broker/outbox (OD-08).
+ * Transport drivers behind one interface (OD-08). `send(envelope)` delivers one
+ * event and resolves to `{ delivered, reason?, error? }`; it never throws.
+ * Reliability (persisting, retrying, dead-lettering) is the outbox's job.
  */
+
+/** Prototype transport allowed by OD-08: POSTs each event to the consumer's `/internal/events`. */
 export class HttpEventBus {
   constructor({ services, fetchImpl = fetch, timeoutMs = 3000, logger = console }) {
     this.services = services;
@@ -44,43 +50,54 @@ export class HttpEventBus {
     this.logger = logger;
   }
 
-  async publish(topic, payload) {
-    const consumer = CONSUMER_BY_TOPIC[topic];
+  async send(event) {
+    const consumer = CONSUMER_BY_TOPIC[event.eventType];
     const baseUrl = consumer && this.services[consumer];
-    const event = envelope(topic, payload);
     if (!baseUrl) {
-      this.logger.info?.(`[events] ${topic} not delivered: no URL configured for ${consumer ?? 'consumer'}`);
-      return { delivered: false, reason: 'NO_CONSUMER_URL', event };
+      this.logger.info?.(`[events] ${event.eventType} not delivered: no URL configured for ${consumer ?? 'consumer'}`);
+      return { delivered: false, reason: 'NO_CONSUMER_URL' };
     }
     try {
       const res = await this.fetchImpl(new URL('/internal/events', baseUrl), {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(event.correlationId ? { 'x-correlation-id': event.correlationId } : {}),
+        },
         body: JSON.stringify(event),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return { delivered: true, event };
+      return { delivered: true };
     } catch (err) {
-      this.logger.warn?.(`[events] ${topic} delivery to ${consumer} failed: ${err.message}`);
-      return { delivered: false, reason: 'DELIVERY_FAILED', event };
+      this.logger.warn?.(`[events] ${event.eventType} delivery to ${consumer} failed: ${err.message}`);
+      return { delivered: false, reason: 'DELIVERY_FAILED', error: err.message };
     }
+  }
+
+  async publish(topic, payload) {
+    const event = adHocEnvelope(topic, payload);
+    return { ...(await this.send(event)), event };
   }
 }
 
 /**
  * Placeholder for the production broker. [BLOCKED: OD-08] — the event bus
- * technology is undecided, so this only logs. Swap in a real driver here.
+ * technology is undecided, so nothing is sent; outbox rows are parked as UNROUTED.
  */
 export class AsyncEventBus {
   constructor({ logger = console } = {}) {
     this.logger = logger;
   }
 
+  async send(event) {
+    this.logger.warn?.(`[events] ${event.eventType} not sent: async event bus not implemented [BLOCKED: OD-08]`);
+    return { delivered: false, reason: 'NOT_IMPLEMENTED' };
+  }
+
   async publish(topic, payload) {
-    const event = envelope(topic, payload);
-    this.logger.warn?.(`[events] ${topic} dropped: async event bus not implemented [BLOCKED: OD-08]`);
-    return { delivered: false, reason: 'NOT_IMPLEMENTED', event };
+    const event = adHocEnvelope(topic, payload);
+    return { ...(await this.send(event)), event };
   }
 }
 
@@ -90,39 +107,20 @@ export class InMemoryEventBus {
     this.events = [];
   }
 
-  async publish(topic, payload) {
-    const event = envelope(topic, payload);
+  async send(event) {
     this.events.push(event);
+    return { delivered: true };
+  }
+
+  async publish(topic, payload) {
+    const event = adHocEnvelope(topic, payload);
+    await this.send(event);
     return { delivered: true, event };
   }
 
   ofTopic(topic) {
-    return this.events.filter((e) => e.topic === topic).map((e) => e.payload);
+    return this.events.filter((e) => e.eventType === topic).map((e) => e.payload);
   }
-}
-
-/**
- * Publishes without making the HTTP response wait for consumers
- * (NFR-PERF-01). Call only after the related DB transaction has committed.
- */
-export function publishInBackground(eventBus, topic, payload) {
-  Promise.resolve()
-    .then(() => eventBus.publish(topic, payload))
-    .catch((err) => console.warn(`[events] ${topic} publish error: ${err.message}`));
-}
-
-/**
- * appointment.booked / appointment.cancelled exist only to trigger an SMS, so
- * when the patient has no registered phone nothing is dispatched at all
- * (FR-APT-04, TC-NOT-APT-04). Returns whether the event was dispatched.
- */
-export function publishNotification(eventBus, topic, payload) {
-  if (!payload.patientPhone) {
-    console.info(`[events] ${topic} for ${payload.appointmentId} not dispatched: patient has no phone`);
-    return false;
-  }
-  publishInBackground(eventBus, topic, payload);
-  return true;
 }
 
 export function createEventBus(config, deps = {}) {

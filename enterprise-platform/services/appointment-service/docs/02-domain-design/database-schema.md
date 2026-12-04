@@ -174,7 +174,7 @@ CREATE TABLE appointment_svc.outbox_events (
 
 ---
 
-## 3. Implemented Schema (migrations `001`–`003`) — differences from the §1 blueprint
+## 3. Implemented Schema (migrations `001`–`004`) — differences from the §1 blueprint
 
 §1 is the target design. The running schema is defined by `migrations/*.sql`; where they differ, the migrations are authoritative and the gaps below are tracked work, not approved changes.
 
@@ -185,5 +185,6 @@ CREATE TABLE appointment_svc.outbox_events (
 | `appointment_history` | As §1; `change_type` CHECK-limited to `BOOKED`, `RESCHEDULED`, `CANCELLED`, `CHECKED_IN`, `NO_SHOW`, `COMPLETED`; RESCHEDULED rows must carry old and new slot | Matches |
 | `schedule_configs` | As §1 (guard column named `singleton`) | Matches |
 | `audit_logs` | `audit_id`, `entity_type`, `entity_id`, `action`, `actor_id`, `actor_role`, `correlation_id`, `details` (JSONB), `created_at` | Blueprint calls `details` `metadata`. `actor_role` / `correlation_id` are NULL only for rows written before migration 003 |
-| `processed_events`, `outbox_events` | **Not yet implemented** | Pending (transactional outbox / idempotent consumer work) |
+| `outbox_events` | As §1 plus `next_attempt_at` (retry schedule / claim lease); `status` CHECK-limited to `PENDING`, `PUBLISHED`, `UNROUTED`, `DEAD_LETTER`; `outbox_id` is the published `eventId` | `UNROUTED` added (no consumer/transport configured, OD-08). Migration 004 |
+| `processed_events` | As §1 | Matches. Migration 004 |
 | `schema_migrations` | Migration bookkeeping table created by `src/db/migrate.js` | Implementation detail |

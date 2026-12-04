@@ -44,3 +44,13 @@ Every published event must carry:
 1. **Prototype vs. Production (`OD-08`):** While the production event bus is undecided, `HttpEventBus` posts the JSON event envelope to configured internal webhook URLs (`NOTIFICATION_SVC_URL`, `CLINICAL_SVC_URL`, `REPORTING_SVC_URL`) asynchronously from an outbox worker so user-facing REST requests never block or fail on downstream SMS/reporting errors.
 2. **At-Least-Once & Dead-Letter:** Outbox dispatcher retries transient failures with exponential backoff; after max retries, marks row `DEAD_LETTER` and emits an Admin alert log.
 3. **Consumer Idempotency:** All event consumers must deduplicate on `eventId` via `appointment_svc.processed_events`.
+
+---
+
+## 5. Implementation Status
+
+- **Outbox:** every published event is inserted into `appointment_svc.outbox_events` in the same transaction as the change (`src/events/outbox.js`). `OutboxDispatcher` delivers it right after commit and on a poll (`OUTBOX_POLL_INTERVAL_MS`), at least once, retrying with exponential backoff and jitter; after `OUTBOX_MAX_ATTEMPTS` it is `DEAD_LETTER` and an error-level alert is logged. Events with no configured consumer/transport are parked as `UNROUTED` and can be replayed. Multiple replicas are safe (`FOR UPDATE SKIP LOCKED` + claim lease).
+- **Ordering:** not guaranteed across retries; consumers must tolerate out-of-order and duplicate delivery (AGENTS.md §8.4).
+- **Envelope as sent:** `{ eventId, eventType, eventVersion, topic, source: "appointment-svc", occurredAt, correlationId, payload }` — `eventId` is the outbox row id and stays the same on every retry; `topic` duplicates `eventType` for prototype consumers; HTTP mode also sends `X-Correlation-ID`.
+- **Published now:** `appointment.booked`, `appointment.rescheduled`, `appointment.cancelled` (only when the patient has a phone), `appointment.checked_in`, `appointment.started`, `appointment.completed`. Not yet: `appointment.reminder_due`, `queue.called` (`OD-M2-09`).
+- **Consumed:** `encounter.finalised` via `POST /internal/events` (envelope) or `POST /internal/events/encounter-finalised` (payload). When an `eventId` is supplied it is recorded in `processed_events` in the same transaction, so a redelivery is ignored; if the change is rejected the id is not recorded and the event can be retried.

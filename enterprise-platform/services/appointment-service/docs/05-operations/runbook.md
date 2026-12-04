@@ -38,5 +38,7 @@ Recommended CI stages on every Pull Request:
 - **Availability Target:** 99.5% uptime during clinic working hours (Mon–Sat); automatic container restart policy (`restart: unless-stopped`) ensures recovery within **≤ 5 minutes** after unexpected server restart.
 - **Health Probe:** Configure Docker `HEALTHCHECK` on `GET /health` (checks DB connectivity).
 - **Daily Queue Rollover:** Queue numbering resets at `00:00` in `CLINIC_TIMEZONE` (`Africa/Douala`) automatically because `queue_date` partitions sequence lookups (`CONS BR-APT-01`).
+- **Outbox statuses:** `PENDING` (waiting or retrying), `PUBLISHED`, `UNROUTED` (no consumer URL / transport configured — expected while sibling services do not exist), `DEAD_LETTER`. Check backlog with `SELECT status, count(*) FROM appointment_svc.outbox_events GROUP BY status;`. Dead letters also log `[outbox] ALERT dead-lettered ...` at error level.
+- **Replaying UNROUTED events** once a consumer URL is configured: `UPDATE appointment_svc.outbox_events SET status = 'PENDING', next_attempt_at = NOW() WHERE status = 'UNROUTED';` — consumers must deduplicate on `eventId`.
 - **Dead-Letter Incident Handling:** If `appointment_svc.outbox_events` accumulates `DEAD_LETTER` rows (e.g., Notification Service unreachable), inspect `last_error`, restore downstream service, and reset `status = 'PENDING'` for replay.
 - **Offline Tablet Reconnection:** Tablets automatically push queued offline bookings on LAN reconnect (`≤ 5 min` / `≤ 60s` per 100 ops) and resolve stale states via server-timestamp last-write-wins (`SRS-INT-40`).

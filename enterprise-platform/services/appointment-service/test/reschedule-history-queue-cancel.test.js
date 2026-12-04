@@ -34,7 +34,7 @@ beforeEach(async () => {
   nurseAuth = await bearer({ role: 'Nurse', sub: nurseId });
 });
 
-const settle = () => new Promise((r) => setTimeout(r, 20));
+const settle = () => ctx.outbox.drain();
 
 const book = (patch = {}) => request(ctx.app).post('/api/appointments').set('Authorization', nurseAuth).send({
   patientId: patient.patientId, doctorId: doctor.doctorId, appointmentDate: MONDAY, timeSlot: '09:00',
@@ -307,7 +307,8 @@ describe('migration 003 on existing data', () => {
     const p1 = await make('09:00', 2, '2027-03-01T08:00:00Z');
     const p2 = await make('09:15', 1, '2027-03-01T08:30:00Z');
 
-    expect(await migrate(legacy, { dbSchema: SCHEMA })).toEqual(['003_history_queue_number_audit_context.sql']);
+    expect(await migrate(legacy, { dbSchema: SCHEMA, until: '003_history_queue_number_audit_context.sql' }))
+      .toEqual(['003_history_queue_number_audit_context.sql']);
 
     const { rows } = await legacy.query('SELECT patient_id, queue_number, created_by FROM queue_entries ORDER BY queue_number');
     expect(rows).toEqual([

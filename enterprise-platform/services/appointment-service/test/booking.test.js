@@ -80,7 +80,7 @@ describe('POST /api/appointments (INT-APT-01)', () => {
 
   it('publishes appointment.booked with logistics only (BR-APT-08)', async () => {
     const res = await book(booking());
-    await new Promise((r) => setImmediate(r));
+    await ctx.outbox.drain();
     const [payload] = ctx.eventBus.ofTopic('appointment.booked');
     expect(payload).toEqual({
       appointmentId: res.body.data.appointmentId,

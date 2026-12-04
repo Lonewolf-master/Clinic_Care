@@ -25,6 +25,6 @@ const SEED_SQL = readFileSync(
 
 /** Empties the data tables and restores the default seeded schedule config. */
 export async function truncateAll(pool) {
-  await pool.query('TRUNCATE queue_entries, appointment_history, appointments, audit_logs, schedule_configs');
+  await pool.query('TRUNCATE queue_entries, appointment_history, appointments, audit_logs, schedule_configs, outbox_events, processed_events');
   await pool.query(SEED_SQL);
 }

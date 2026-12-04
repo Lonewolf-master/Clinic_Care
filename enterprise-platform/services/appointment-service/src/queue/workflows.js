@@ -1,7 +1,8 @@
 import { toAppointment } from '../appointments/model.js';
 import { recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
-import { TOPICS, publishInBackground } from '../events/event-bus.js';
+import { TOPICS } from '../events/event-bus.js';
+import { enqueueEvent } from '../events/outbox.js';
 import { buildCheckedInPayload, buildStartedPayload } from '../events/payloads.js';
 import { badRequest, forbidden, notFound, validationError } from '../http/errors.js';
 import { Errors, isUuid } from '../http/validate.js';
@@ -33,7 +34,7 @@ async function auditQueueJoin(client, { appointmentId, entry, user, isWalkIn }) 
 
 /** PUT /api/appointments/{id}/checkin — INT-APT-03, CMP-APT-006. */
 export async function checkIn(deps, appointmentId, user, token) {
-  const { pool, config, patientClient, eventBus, queueHub } = deps;
+  const { pool, config, patientClient, outbox, queueHub } = deps;
   if (!isUuid(appointmentId)) throw appointmentNotFound();
 
   const { rows: [found] } = await pool.query('SELECT * FROM appointments WHERE appointment_id = $1', [appointmentId]);
@@ -61,12 +62,17 @@ export async function checkIn(deps, appointmentId, user, token) {
       entryType: 'APPOINTMENT', createdBy: user.userId,
     });
     await auditQueueJoin(client, { appointmentId, entry: queueEntry, user, isWalkIn: false });
+    await enqueueEvent(client, {
+      topic: TOPICS.CHECKED_IN,
+      payload: buildCheckedInPayload({
+        appointmentId, patientId: row.patient_id, doctorId: row.doctor_id, queueEntryId: queueEntry.queue_entry_id,
+      }),
+      correlationId: user.correlationId,
+    });
     return { appointment: toAppointment(updated), entry: queueEntry };
   });
 
-  publishInBackground(eventBus, TOPICS.CHECKED_IN, buildCheckedInPayload({
-    appointmentId, patientId: appointment.patientId, doctorId: appointment.doctorId, queueEntryId: entry.queue_entry_id,
-  }));
+  outbox.wake();
   queueHub.notify(appointment.doctorId, entry.queue_date, 'checked_in');
 
   return {
@@ -81,7 +87,7 @@ export async function checkIn(deps, appointmentId, user, token) {
 
 /** POST /api/queue/walk-in — INT-APT-07 [PROPOSED], CMP-APT-007, SPEC BR-APT-05. */
 export async function addWalkIn(deps, body, user, token) {
-  const { pool, config, patientClient, identityClient, eventBus, queueHub } = deps;
+  const { pool, config, patientClient, identityClient, outbox, queueHub } = deps;
   const e = new Errors();
   const b = body && typeof body === 'object' ? body : {};
   if (!isUuid(b.patientId)) e.add('patientId', 'must be a UUID');
@@ -117,12 +123,17 @@ export async function addWalkIn(deps, body, user, token) {
       entryType: 'WALK_IN', createdBy: user.userId,
     });
     await auditQueueJoin(client, { appointmentId: row.appointment_id, entry: queueEntry, user, isWalkIn: true });
+    await enqueueEvent(client, {
+      topic: TOPICS.CHECKED_IN,
+      payload: buildCheckedInPayload({
+        appointmentId: row.appointment_id, patientId, doctorId, queueEntryId: queueEntry.queue_entry_id,
+      }),
+      correlationId: user.correlationId,
+    });
     return { appointment: toAppointment(row), entry: queueEntry };
   });
 
-  publishInBackground(eventBus, TOPICS.CHECKED_IN, buildCheckedInPayload({
-    appointmentId: appointment.appointmentId, patientId, doctorId, queueEntryId: entry.queue_entry_id,
-  }));
+  outbox.wake();
   queueHub.notify(doctorId, now.date, 'walk_in');
 
   return {
@@ -137,7 +148,7 @@ export async function addWalkIn(deps, body, user, token) {
 
 /** PUT /api/queue/{queueEntryId}/call — INT-APT-08 [PROPOSED], CMP-APT-009, SPEC BR-APT-04. */
 export async function callPatient(deps, queueEntryId, user) {
-  const { pool, eventBus, queueHub } = deps;
+  const { pool, outbox, queueHub } = deps;
   if (!isUuid(queueEntryId)) throw queueEntryNotFound();
 
   const { rows: [found] } = await pool.query('SELECT * FROM queue_entries WHERE queue_entry_id = $1', [queueEntryId]);
@@ -173,6 +184,14 @@ export async function callPatient(deps, queueEntryId, user) {
         entityType: 'QUEUE_ENTRY', entityId: queueEntryId, action: 'QUEUE_STARTED', actor: user,
         details: { appointmentId: entry.appointment_id, queueNumber: entry.queue_number },
       });
+      await enqueueEvent(client, {
+        topic: TOPICS.STARTED,
+        payload: buildStartedPayload({
+          appointmentId: called.appointment_id, patientId: appt.patient_id, doctorId: called.doctor_id,
+          queueEntryId, calledAt: called.called_at.toISOString(),
+        }),
+        correlationId: user.correlationId,
+      });
       return { called, patientId: appt.patient_id };
     });
   } catch (err) {
@@ -183,9 +202,7 @@ export async function callPatient(deps, queueEntryId, user) {
 
   const { called, patientId } = result;
   const calledAt = called.called_at.toISOString();
-  publishInBackground(eventBus, TOPICS.STARTED, buildStartedPayload({
-    appointmentId: called.appointment_id, patientId, doctorId: called.doctor_id, queueEntryId, calledAt,
-  }));
+  outbox.wake();
   queueHub.notify(called.doctor_id, called.queue_date, 'called');
 
   return { queueEntryId, status: 'IN_PROGRESS', appointmentId: called.appointment_id, patientId, calledAt };

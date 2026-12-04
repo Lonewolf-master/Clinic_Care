@@ -14,7 +14,7 @@ import { internalEventsRouter } from './routes/internal-events.js';
  * @param {Function} deps.verifyToken   createTokenVerifier() result
  * @param {object} [deps.patientClient]
  * @param {object} [deps.identityClient]
- * @param {object} [deps.eventBus]
+ * @param {object} [deps.outbox]          OutboxDispatcher (wake() after commits that queue events)
  * @param {object} [deps.queueHub]      QueueHub for live queue pushes
  * @param {Function[]} [deps.routes]    (router, deps) => void — mounts M2 routes
  */

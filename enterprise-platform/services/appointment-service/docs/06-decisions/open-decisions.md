@@ -57,3 +57,5 @@ Do **not** invent business policy for unresolved `[BLOCKED]` or `OD-*` decisions
 |---|---|---|
 | Queue cancel → linked appointment | When a Nurse cancels a `WAITING` queue entry (CMP-APT-010), what happens to its appointment (stays `CHECKED_IN`, becomes `CANCELLED` with a reason, or returns to `SCHEDULED`)? A `CHECKED_IN` appointment keeps its slot reserved and cannot be checked in again. | Appointment left unchanged; it can still be cancelled via `PUT /api/appointments/{id}/cancel`. |
 | Reschedule scope | May a `CHECKED_IN` appointment be rescheduled (workflows.md §2), and may the doctor change? | Only `SCHEDULED`; same doctor. |
+| Outbox retention | How long must `PUBLISHED` outbox rows and `processed_events` be kept? No approved retention period exists. | Kept indefinitely; no purge job. |
+| Outgoing event authentication | How should appointment-svc authenticate itself to sibling `/internal/events` endpoints (shared token, mTLS `SRS-INT-12`)? | HTTP mode sends no credential; only the correlation id header. |

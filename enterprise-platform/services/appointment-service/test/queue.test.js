@@ -29,7 +29,7 @@ beforeEach(async () => {
   doctorAuth = await bearer({ role: 'Doctor', sub: doctor.doctorId });
 });
 
-const flushEvents = () => new Promise((r) => setImmediate(r));
+const flushEvents = () => ctx.outbox.drain();
 
 /** Inserts a SCHEDULED appointment directly (booking rules are covered in booking.test.js). */
 async function seedAppointment({ name = 'Jean Mbah', date = TODAY, time = '09:00', doctorId = doctor.doctorId, type = 'OPD' } = {}) {

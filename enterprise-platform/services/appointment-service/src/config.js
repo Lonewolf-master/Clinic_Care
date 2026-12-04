@@ -29,6 +29,14 @@ export function loadConfig(env = process.env) {
       reporting: env.REPORTING_SVC_URL || '',
     },
     eventBusMode: env.EVENT_BUS_MODE === 'async' ? 'async' : 'http',
+    // Outbox delivery tuning (SRS-INT-25..29). Retry count/backoff are operational settings,
+    // not approved targets — defaults are conservative and documented in configuration.md.
+    outbox: {
+      intervalMs: int(env.OUTBOX_POLL_INTERVAL_MS, 1000),
+      maxAttempts: int(env.OUTBOX_MAX_ATTEMPTS, 8),
+      baseDelayMs: int(env.OUTBOX_BASE_DELAY_MS, 1000),
+      maxDelayMs: int(env.OUTBOX_MAX_DELAY_MS, 300_000),
+    },
     // Shared secret sibling services send on POST /internal/events (OD-08 HTTP mode)
     internalToken: env.INTERNAL_EVENT_TOKEN || '',
     // Clinic details allowed in SMS payloads (BR-APT-08)

@@ -3,6 +3,7 @@ import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
 import { notFound } from '../../src/http/errors.js';
 import { InMemoryEventBus } from '../../src/events/event-bus.js';
+import { OutboxDispatcher } from '../../src/events/outbox.js';
 import { QueueHub } from '../../src/queue/realtime.js';
 import { routes } from '../../src/routes/index.js';
 import { verifyToken } from './auth.js';
@@ -49,15 +50,21 @@ export class FakeIdentityClient {
   }
 }
 
-/** The real app wired to the test schema, fake sibling services and an in-memory event bus. */
+/**
+ * The real app wired to the test schema, fake sibling services and an in-memory
+ * event bus behind the real outbox. The dispatcher is not started: tests call
+ * `ctx.outbox.drain()` to deliver whatever is due, then inspect `ctx.eventBus`.
+ */
 export function createTestApp(pool, overrides = {}) {
+  const eventBus = overrides.eventBus ?? new InMemoryEventBus();
   const deps = {
     config: loadConfig({ CLINIC_PHONE: '+237233000000', INTERNAL_EVENT_TOKEN: INTERNAL_TOKEN, ...overrides.env }),
     pool,
     verifyToken,
     patientClient: new FakePatientClient(),
     identityClient: new FakeIdentityClient(),
-    eventBus: new InMemoryEventBus(),
+    eventBus,
+    outbox: new OutboxDispatcher({ pool, eventBus, logger: { info() {}, warn() {}, error() {} } }),
     queueHub: new QueueHub(),
     routes,
     ...overrides,

@@ -1,6 +1,7 @@
 import { SYSTEM_ROLE, recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
-import { TOPICS, publishInBackground, publishNotification } from '../events/event-bus.js';
+import { TOPICS } from '../events/event-bus.js';
+import { enqueueEvent, enqueueNotification } from '../events/outbox.js';
 import { buildCancelledPayload, buildCompletedPayload } from '../events/payloads.js';
 import { badRequest, notFound, validationError } from '../http/errors.js';
 import { isUuid, toHHMM } from '../http/validate.js';
@@ -24,12 +25,20 @@ async function findAppointment(pool, appointmentId) {
  * BR-APT-09 (queue closes the gap).
  */
 export async function cancelAppointment(deps, appointmentId, body, user, token) {
-  const { pool, eventBus, queueHub } = deps;
+  const { pool, config, patientClient, identityClient, outbox, queueHub } = deps;
   const reason = body?.cancellationReason;
   if (!CANCELLATION_REASONS.includes(reason)) {
     throw badRequest('MISSING_REASON', `cancellationReason is required and must be one of ${CANCELLATION_REASONS.join(', ')}`);
   }
   const found = await findAppointment(pool, appointmentId);
+
+  // Phone and doctor name for the SMS event are fetched before the transaction, so no
+  // lock is held during the HTTP calls (AGENTS.md §4.3). A failed lookup never blocks
+  // the cancellation: the patient then counts as having no phone and no SMS is queued.
+  const [patient, doctor] = await Promise.all([
+    patientClient.getPatient(found.patient_id, { token }).catch(() => null),
+    identityClient.getDoctor(found.doctor_id, { token }).catch(() => null),
+  ]);
 
   const { appointment, cancelledEntry } = await withTransaction(pool, async (client) => {
     await lockDoctorDay(client, found.doctor_id, found.appointment_date);
@@ -65,11 +74,17 @@ export async function cancelAppointment(deps, appointmentId, body, user, token) 
         details: { appointmentId, queueNumber: entry.queue_number, position: entry.position },
       });
     }
-    return { appointment: toAppointment(updated), cancelledEntry: entry };
+    const cancelled = toAppointment(updated);
+    await enqueueNotification(client, {
+      topic: TOPICS.CANCELLED,
+      payload: buildCancelledPayload({ appointment: cancelled, patient, doctor, clinic: config.clinic }),
+      correlationId: user.correlationId,
+    });
+    return { appointment: cancelled, cancelledEntry: entry };
   });
 
+  outbox.wake();
   if (cancelledEntry) queueHub.notify(cancelledEntry.doctor_id, cancelledEntry.queue_date, 'cancelled');
-  publishCancelled(deps, appointment, token);
 
   return {
     appointmentId,
@@ -77,21 +92,6 @@ export async function cancelAppointment(deps, appointmentId, body, user, token) 
     cancellationReason: reason,
     cancelledAt: appointment.updatedAt,
   };
-}
-
-/**
- * Looks up the phone and doctor name after the response has gone, so a slow
- * Patient/Identity Service cannot delay the cancellation. If the lookup fails
- * the patient counts as having no phone and nothing is sent.
- */
-function publishCancelled({ patientClient, identityClient, eventBus, config }, appointment, token) {
-  const lookups = Promise.all([
-    patientClient.getPatient(appointment.patientId, { token }).catch(() => null),
-    identityClient.getDoctor(appointment.doctorId, { token }).catch(() => null),
-  ]);
-  lookups.then(([patient, doctor]) => publishNotification(
-    eventBus, TOPICS.CANCELLED, buildCancelledPayload({ appointment, patient, doctor, clinic: config.clinic }),
-  ));
 }
 
 /** PUT /api/appointments/{id}/no-show — INT-APT-06 [PROPOSED], FR-APT-05, BR-APT-07. */
@@ -128,10 +128,13 @@ export async function markNoShow(deps, appointmentId, user) {
  * appointment and its queue entry COMPLETED and reports wait/consult times
  * (seconds) to the Reporting Service. Safe to receive more than once.
  */
-export async function finaliseEncounter(deps, payload, correlationId = null) {
-  const { pool, eventBus, queueHub } = deps;
+export async function finaliseEncounter(deps, payload, { correlationId = null, eventId = null } = {}) {
+  const { pool, outbox, queueHub } = deps;
   const { appointmentId, encounterId, finalisedAt } = payload ?? {};
   const errors = [];
+  if (eventId !== null && (typeof eventId !== 'string' || !eventId || eventId.length > 100)) {
+    errors.push({ field: 'eventId', message: 'must be a non-empty string of at most 100 characters' });
+  }
   if (!isUuid(appointmentId)) errors.push({ field: 'appointmentId', message: 'must be a UUID' });
   if (typeof encounterId !== 'string' || !encounterId) errors.push({ field: 'encounterId', message: 'is required' });
   if (typeof finalisedAt !== 'string' || Number.isNaN(Date.parse(finalisedAt))) {
@@ -144,6 +147,16 @@ export async function finaliseEncounter(deps, payload, correlationId = null) {
 
   const result = await withTransaction(pool, async (client) => {
     await lockDoctorDay(client, found.doctor_id, found.appointment_date);
+    // SRS-INT-28: one eventId is applied once. Rolled back with everything else if the change fails,
+    // so a delivery that was rejected can be retried.
+    if (eventId) {
+      const { rows: inserted } = await client.query(
+        `INSERT INTO processed_events (event_id, event_type) VALUES ($1, 'encounter.finalised')
+         ON CONFLICT (event_id) DO NOTHING RETURNING event_id`,
+        [eventId],
+      );
+      if (!inserted.length) return null;
+    }
     const { rows: [row] } = await client.query(
       'SELECT * FROM appointments WHERE appointment_id = $1 FOR UPDATE', [appointmentId],
     );
@@ -163,16 +176,18 @@ export async function finaliseEncounter(deps, payload, correlationId = null) {
     await recordAudit(client, {
       entityType: 'APPOINTMENT', entityId: appointmentId, action: 'COMPLETED', actor, details: { encounterId },
     });
-    return entry;
+    const seconds = (a, b) => (a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 1000)) : null);
+    const waitTime = seconds(entry?.checked_in_at, entry?.called_at);
+    const duration = seconds(entry?.called_at, entry?.completed_at);
+    await enqueueEvent(client, {
+      topic: TOPICS.COMPLETED, payload: buildCompletedPayload({ appointmentId, duration, waitTime }), correlationId,
+    });
+    return { entry, waitTime, duration };
   });
   if (result === null) return { appointmentId, status: 'COMPLETED', alreadyCompleted: true };
 
-  const entry = result;
-  const seconds = (a, b) => (a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 1000)) : null);
-  const waitTime = seconds(entry?.checked_in_at, entry?.called_at);
-  const duration = seconds(entry?.called_at, entry?.completed_at);
-
-  publishInBackground(eventBus, TOPICS.COMPLETED, buildCompletedPayload({ appointmentId, duration, waitTime }));
+  const { entry, waitTime, duration } = result;
+  outbox.wake();
   if (entry) queueHub.notify(entry.doctor_id, entry.queue_date, 'completed');
 
   return { appointmentId, status: 'COMPLETED', waitTime, duration };

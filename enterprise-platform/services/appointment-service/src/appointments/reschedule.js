@@ -1,7 +1,8 @@
 import { recordAudit, recordHistory } from '../audit/records.js';
 import { ROLES } from '../auth/permissions.js';
 import { withTransaction } from '../db/pool.js';
-import { TOPICS, publishNotification } from '../events/event-bus.js';
+import { TOPICS } from '../events/event-bus.js';
+import { enqueueNotification } from '../events/outbox.js';
 import { buildRescheduledPayload } from '../events/payloads.js';
 import { badRequest, forbidden, notFound, validationError } from '../http/errors.js';
 import { Errors, isDate, isTime, isUuid, toHHMM } from '../http/validate.js';
@@ -41,7 +42,7 @@ function validateRescheduleBody(body) {
  * CHECKED_IN appointments are not reschedulable (workflows.md §2 leaves it to policy).
  */
 export async function rescheduleAppointment(deps, appointmentId, body, user, token) {
-  const { pool, config, patientClient, identityClient, eventBus } = deps;
+  const { pool, config, patientClient, identityClient, outbox } = deps;
   if (!isUuid(appointmentId)) throw appointmentNotFound();
   const input = validateRescheduleBody(body);
 
@@ -88,7 +89,13 @@ export async function rescheduleAppointment(deps, appointmentId, body, user, tok
           newAppointmentDate: input.appointmentDate, newTimeSlot: input.timeSlot,
         },
       });
-      return { appointment: toAppointment(updated), old };
+      const appointment = toAppointment(updated);
+      await enqueueNotification(client, {
+        topic: TOPICS.RESCHEDULED,
+        payload: buildRescheduledPayload({ appointment, old, patient, doctor, clinic: config.clinic }),
+        correlationId: user.correlationId,
+      });
+      return { appointment, old };
     });
   } catch (err) {
     if (err.code === UNIQUE_VIOLATION) throw badRequest('SLOT_UNAVAILABLE', SLOT_UNAVAILABLE_MESSAGE);
@@ -96,9 +103,7 @@ export async function rescheduleAppointment(deps, appointmentId, body, user, tok
   }
 
   const { appointment, old } = result;
-  publishNotification(eventBus, TOPICS.RESCHEDULED, buildRescheduledPayload({
-    appointment, old, patient, doctor, clinic: config.clinic,
-  }));
+  outbox.wake();
 
   return {
     appointmentId,

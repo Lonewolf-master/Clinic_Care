@@ -1,6 +1,7 @@
 import { recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
-import { TOPICS, publishNotification } from '../events/event-bus.js';
+import { TOPICS } from '../events/event-bus.js';
+import { enqueueNotification } from '../events/outbox.js';
 import { buildBookedPayload } from '../events/payloads.js';
 import { badRequest, validationError } from '../http/errors.js';
 import { Errors, isDate, isTime, isUuid, toMinutes } from '../http/validate.js';
@@ -79,7 +80,7 @@ export function checkAppointmentType(appointmentType, schedule) {
  * Validation order follows procedures.md Step 4.
  */
 export async function bookAppointment(deps, body, user, token) {
-  const { pool, config, patientClient, identityClient, eventBus } = deps;
+  const { pool, config, patientClient, identityClient, outbox } = deps;
   const input = validateBookingBody(body);
   const schedule = await getScheduleConfig(pool);
   const now = clinicNow(config.clinicTz);
@@ -111,6 +112,11 @@ export async function bookAppointment(deps, body, user, token) {
         entityType: 'APPOINTMENT', entityId: appointmentId, action: 'BOOKED', actor: user,
         details: { doctorId: input.doctorId, appointmentDate: input.appointmentDate, timeSlot: input.timeSlot },
       });
+      await enqueueNotification(client, {
+        topic: TOPICS.BOOKED,
+        payload: buildBookedPayload({ appointment: toAppointment(inserted), patient, doctor, clinic: config.clinic }),
+        correlationId: user.correlationId,
+      });
       return inserted;
     });
   } catch (err) {
@@ -118,11 +124,6 @@ export async function bookAppointment(deps, body, user, token) {
     throw err;
   }
 
-  const appointment = toAppointment(row);
-  publishNotification(
-    eventBus,
-    TOPICS.BOOKED,
-    buildBookedPayload({ appointment, patient, doctor, clinic: config.clinic }),
-  );
-  return appointment;
+  outbox.wake();
+  return toAppointment(row);
 }
