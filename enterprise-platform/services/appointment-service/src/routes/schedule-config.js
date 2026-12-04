@@ -16,7 +16,7 @@ export function scheduleConfigRoutes(router, { pool }) {
     authorize('CONFIGURE_SCHEDULE'),
     asyncHandler(async (req, res) => {
       const config = validateScheduleConfig(req.body);
-      return sendSuccess(req, res, await updateScheduleConfig(pool, config, req.user.userId));
+      return sendSuccess(req, res, await updateScheduleConfig(pool, config, req.user));
     }),
   );
 }

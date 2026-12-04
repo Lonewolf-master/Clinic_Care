@@ -1,3 +1,5 @@
+import { recordAudit, recordHistory } from '../audit/records.js';
+import { withTransaction } from '../db/pool.js';
 import { TOPICS, publishNotification } from '../events/event-bus.js';
 import { buildBookedPayload } from '../events/payloads.js';
 import { badRequest, validationError } from '../http/errors.js';
@@ -90,16 +92,27 @@ export async function bookAppointment(deps, body, user, token) {
 
   let row;
   try {
-    // The partial unique index uq_appointments_doctor_slot_active is the
-    // conflict check: it is atomic, so concurrent bookings cannot both win.
-    ({ rows: [row] } = await pool.query(
-      `INSERT INTO appointments
-         (patient_id, doctor_id, appointment_date, time_slot, appointment_type, reason, status, is_walk_in, booked_by)
-       VALUES ($1, $2, $3, $4, $5, $6, 'SCHEDULED', FALSE, $7)
-       RETURNING *`,
-      [input.patientId, input.doctorId, input.appointmentDate, input.timeSlot,
-        input.appointmentType, input.reason, user.userId],
-    ));
+    row = await withTransaction(pool, async (client) => {
+      // The partial unique index uq_appointments_doctor_slot_active is the
+      // conflict check: it is atomic, so concurrent bookings cannot both win.
+      const { rows: [inserted] } = await client.query(
+        `INSERT INTO appointments
+           (patient_id, doctor_id, appointment_date, time_slot, appointment_type, reason, status, is_walk_in, booked_by)
+         VALUES ($1, $2, $3, $4, $5, $6, 'SCHEDULED', FALSE, $7)
+         RETURNING *`,
+        [input.patientId, input.doctorId, input.appointmentDate, input.timeSlot,
+          input.appointmentType, input.reason, user.userId],
+      );
+      const appointmentId = inserted.appointment_id;
+      await recordHistory(client, {
+        appointmentId, changeType: 'BOOKED', actor: user, newDate: input.appointmentDate, newTime: input.timeSlot,
+      });
+      await recordAudit(client, {
+        entityType: 'APPOINTMENT', entityId: appointmentId, action: 'BOOKED', actor: user,
+        details: { doctorId: input.doctorId, appointmentDate: input.appointmentDate, timeSlot: input.timeSlot },
+      });
+      return inserted;
+    });
   } catch (err) {
     if (err.code === UNIQUE_VIOLATION) throw badRequest('SLOT_UNAVAILABLE', SLOT_UNAVAILABLE_MESSAGE);
     throw err;

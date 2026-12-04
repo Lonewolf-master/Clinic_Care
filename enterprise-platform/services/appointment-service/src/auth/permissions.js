@@ -18,13 +18,16 @@ const { DOCTOR, NURSE, CASHIER, ADMIN } = ROLES;
  */
 export const PERMISSIONS = Object.freeze({
   BOOK_APPOINTMENT: [NURSE, ADMIN],
-  MODIFY_APPOINTMENT: [NURSE, ADMIN],
+  MODIFY_APPOINTMENT: [NURSE, ADMIN], // reschedule (CMP-APT-003)
+  VIEW_APPOINTMENT_HISTORY: [DOCTOR, NURSE, ADMIN], // Doctor: own appointments only (api.md §3)
   CANCEL_APPOINTMENT: [NURSE, ADMIN],
   CHECK_IN: [NURSE, ADMIN],
   VIEW_QUEUE: [DOCTOR, NURSE, ADMIN], // Doctor: own queue only (BR-APT-10)
   CALL_NEXT: [DOCTOR],
   MARK_NO_SHOW: [NURSE, ADMIN],
   ADD_WALK_IN: [NURSE, ADMIN],
+  // CMP-APT-010 grants Nurse; Admin override is open under OD-M2-18, so not granted.
+  CANCEL_QUEUE_ENTRY: [NURSE],
   CONFIGURE_SCHEDULE: [ADMIN],
   VIEW_CALENDAR: [DOCTOR, NURSE, CASHIER, ADMIN], // Doctor: own calendar only
   // INT-APT-09: "All authenticated users (read)"

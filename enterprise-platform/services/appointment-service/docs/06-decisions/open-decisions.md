@@ -48,3 +48,12 @@ Do **not** invent business policy for unresolved `[BLOCKED]` or `OD-*` decisions
 3. **`INT-APT-06`:** `PUT /api/appointments/{id}/no-show` endpoint and past-time check rule.
 4. **`SPEC BR-APT-04`:** Strictly one `IN_PROGRESS` queue entry per doctor at a time (confirm no "pre-call" exception needed).
 5. **`INT-APT-07` – `INT-APT-10`:** Walk-in, call-next, and schedule-config endpoint contracts marked `[PROPOSED]` in `SPEC §4`.
+
+---
+
+## 4. Implementation Questions Raised During the Build (need PO / Architect answer; no ID assigned yet)
+
+| Topic | Question | Interim behaviour (safe default) |
+|---|---|---|
+| Queue cancel → linked appointment | When a Nurse cancels a `WAITING` queue entry (CMP-APT-010), what happens to its appointment (stays `CHECKED_IN`, becomes `CANCELLED` with a reason, or returns to `SCHEDULED`)? A `CHECKED_IN` appointment keeps its slot reserved and cannot be checked in again. | Appointment left unchanged; it can still be cancelled via `PUT /api/appointments/{id}/cancel`. |
+| Reschedule scope | May a `CHECKED_IN` appointment be rescheduled (workflows.md §2), and may the doctor change? | Only `SCHEDULED`; same doctor. |

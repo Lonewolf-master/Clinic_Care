@@ -1,4 +1,5 @@
 import { toAppointment } from '../appointments/model.js';
+import { recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
 import { TOPICS, publishInBackground } from '../events/event-bus.js';
 import { buildCheckedInPayload, buildStartedPayload } from '../events/payloads.js';
@@ -6,7 +7,7 @@ import { badRequest, forbidden, notFound, validationError } from '../http/errors
 import { Errors, isUuid } from '../http/validate.js';
 import { getScheduleConfig } from '../schedule/schedule-config.js';
 import { clinicNow } from '../time.js';
-import { insertQueueEntry, lockDoctorDay } from './queue.js';
+import { cancelWaitingEntry, insertQueueEntry, lockDoctorDay } from './queue.js';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -18,7 +19,19 @@ const queueEntryNotFound = () => notFound('QUEUE_ENTRY_NOT_FOUND', 'Queue entry 
  *   1. advisory lock for (doctorId, queueDate)   2. row locks (FOR UPDATE)
  */
 
-/** PUT /api/appointments/{id}/checkin — INT-APT-03, FR-APT-03. */
+/** Audit rows shared by check-in and walk-in (audit-and-observability.md §1). */
+async function auditQueueJoin(client, { appointmentId, entry, user, isWalkIn }) {
+  await recordHistory(client, { appointmentId, changeType: 'CHECKED_IN', actor: user });
+  await recordAudit(client, {
+    entityType: 'APPOINTMENT', entityId: appointmentId, action: 'CHECKED_IN', actor: user, details: { isWalkIn },
+  });
+  await recordAudit(client, {
+    entityType: 'QUEUE_ENTRY', entityId: entry.queue_entry_id, action: 'QUEUE_CREATED', actor: user,
+    details: { appointmentId, entryType: entry.entry_type, queueNumber: entry.queue_number, position: entry.position },
+  });
+}
+
+/** PUT /api/appointments/{id}/checkin — INT-APT-03, CMP-APT-006. */
 export async function checkIn(deps, appointmentId, user, token) {
   const { pool, config, patientClient, eventBus, queueHub } = deps;
   if (!isUuid(appointmentId)) throw appointmentNotFound();
@@ -44,8 +57,10 @@ export async function checkIn(deps, appointmentId, user, token) {
       `UPDATE appointments SET status = 'CHECKED_IN' WHERE appointment_id = $1 RETURNING *`, [appointmentId],
     );
     const queueEntry = await insertQueueEntry(client, {
-      appointmentId, doctorId: row.doctor_id, queueDate: row.appointment_date, entryType: 'APPOINTMENT',
+      appointmentId, patientId: row.patient_id, doctorId: row.doctor_id, queueDate: row.appointment_date,
+      entryType: 'APPOINTMENT', createdBy: user.userId,
     });
+    await auditQueueJoin(client, { appointmentId, entry: queueEntry, user, isWalkIn: false });
     return { appointment: toAppointment(updated), entry: queueEntry };
   });
 
@@ -58,12 +73,13 @@ export async function checkIn(deps, appointmentId, user, token) {
     appointmentId,
     status: 'CHECKED_IN',
     queueEntryId: entry.queue_entry_id,
+    queueNumber: entry.queue_number,
     queuePosition: entry.position,
     checkedInAt: entry.checked_in_at.toISOString(),
   };
 }
 
-/** POST /api/queue/walk-in — INT-APT-07 [PROPOSED], FR-APT-06, BR-APT-05. */
+/** POST /api/queue/walk-in — INT-APT-07 [PROPOSED], CMP-APT-007, SPEC BR-APT-05. */
 export async function addWalkIn(deps, body, user, token) {
   const { pool, config, patientClient, identityClient, eventBus, queueHub } = deps;
   const e = new Errors();
@@ -97,8 +113,10 @@ export async function addWalkIn(deps, body, user, token) {
       [patientId, doctorId, now.date, now.time, appointmentType, user.userId],
     );
     const queueEntry = await insertQueueEntry(client, {
-      appointmentId: row.appointment_id, doctorId, queueDate: now.date, entryType: 'WALK_IN',
+      appointmentId: row.appointment_id, patientId, doctorId, queueDate: now.date,
+      entryType: 'WALK_IN', createdBy: user.userId,
     });
+    await auditQueueJoin(client, { appointmentId: row.appointment_id, entry: queueEntry, user, isWalkIn: true });
     return { appointment: toAppointment(row), entry: queueEntry };
   });
 
@@ -110,13 +128,14 @@ export async function addWalkIn(deps, body, user, token) {
   return {
     appointmentId: appointment.appointmentId,
     queueEntryId: entry.queue_entry_id,
+    queueNumber: entry.queue_number,
     queuePosition: entry.position,
     isWalkIn: true,
     status: 'CHECKED_IN',
   };
 }
 
-/** PUT /api/queue/{queueEntryId}/call — INT-APT-08 [PROPOSED], BR-APT-04. */
+/** PUT /api/queue/{queueEntryId}/call — INT-APT-08 [PROPOSED], CMP-APT-009, SPEC BR-APT-04. */
 export async function callPatient(deps, queueEntryId, user) {
   const { pool, eventBus, queueHub } = deps;
   if (!isUuid(queueEntryId)) throw queueEntryNotFound();
@@ -150,6 +169,10 @@ export async function callPatient(deps, queueEntryId, user) {
         `UPDATE appointments SET status = 'IN_PROGRESS' WHERE appointment_id = $1 RETURNING patient_id`,
         [entry.appointment_id],
       );
+      await recordAudit(client, {
+        entityType: 'QUEUE_ENTRY', entityId: queueEntryId, action: 'QUEUE_STARTED', actor: user,
+        details: { appointmentId: entry.appointment_id, queueNumber: entry.queue_number },
+      });
       return { called, patientId: appt.patient_id };
     });
   } catch (err) {
@@ -166,6 +189,46 @@ export async function callPatient(deps, queueEntryId, user) {
   queueHub.notify(called.doctor_id, called.queue_date, 'called');
 
   return { queueEntryId, status: 'IN_PROGRESS', appointmentId: called.appointment_id, patientId, calledAt };
+}
+
+/**
+ * PUT /api/queue/{queueEntryId}/cancel — CMP-APT-010 (FRS FR-APT-09), SPEC BR-APT-09.
+ * Only WAITING entries can be cancelled. The entry leaves the live queue but stays in
+ * the day's history; everyone behind it moves forward one place.
+ * The linked appointment is NOT changed: what should happen to it is an open
+ * decision (see docs/06-decisions/open-decisions.md, "queue cancel → appointment").
+ */
+export async function cancelQueueEntry(deps, queueEntryId, user) {
+  const { pool, queueHub } = deps;
+  if (!isUuid(queueEntryId)) throw queueEntryNotFound();
+
+  const { rows: [found] } = await pool.query('SELECT * FROM queue_entries WHERE queue_entry_id = $1', [queueEntryId]);
+  if (!found) throw queueEntryNotFound();
+
+  const cancelled = await withTransaction(pool, async (client) => {
+    await lockDoctorDay(client, found.doctor_id, found.queue_date);
+    const { rows: [entry] } = await client.query(
+      'SELECT * FROM queue_entries WHERE queue_entry_id = $1 FOR UPDATE', [queueEntryId],
+    );
+    if (entry.status !== 'WAITING') {
+      throw badRequest('INVALID_STATUS_TRANSITION', `Only WAITING queue entries can be cancelled (this one is ${entry.status})`);
+    }
+    const row = await cancelWaitingEntry(client, entry);
+    await recordAudit(client, {
+      entityType: 'QUEUE_ENTRY', entityId: queueEntryId, action: 'QUEUE_CANCELLED', actor: user,
+      details: { appointmentId: entry.appointment_id, queueNumber: entry.queue_number, position: entry.position },
+    });
+    return row;
+  });
+
+  queueHub.notify(cancelled.doctor_id, cancelled.queue_date, 'cancelled');
+  return {
+    queueEntryId,
+    status: 'CANCELLED',
+    appointmentId: cancelled.appointment_id,
+    queueNumber: cancelled.queue_number,
+    cancelledAt: cancelled.updated_at.toISOString(),
+  };
 }
 
 function anotherInProgress() {

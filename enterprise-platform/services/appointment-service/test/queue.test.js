@@ -69,7 +69,7 @@ describe('PUT /api/appointments/{id}/checkin (INT-APT-03)', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
-      appointmentId, status: 'CHECKED_IN', queueEntryId: expect.any(String), queuePosition: 2, checkedInAt: expect.any(String),
+      appointmentId, status: 'CHECKED_IN', queueEntryId: expect.any(String), queueNumber: 2, queuePosition: 2, checkedInAt: expect.any(String),
     });
     expect(first.queuePosition).toBe(1);
 
@@ -131,7 +131,7 @@ describe('POST /api/queue/walk-in (INT-APT-07)', () => {
     const res = await walkIn({ patientId: patient.patientId, doctorId: doctor.doctorId, appointmentType: 'Emergency' });
     expect(res.status).toBe(201);
     expect(res.body.data).toEqual({
-      appointmentId: expect.any(String), queueEntryId: expect.any(String), queuePosition: 3, isWalkIn: true, status: 'CHECKED_IN',
+      appointmentId: expect.any(String), queueEntryId: expect.any(String), queueNumber: 3, queuePosition: 3, isWalkIn: true, status: 'CHECKED_IN',
     });
 
     const { rows: [appt] } = await pool.query('SELECT * FROM appointments WHERE appointment_id = $1', [res.body.data.appointmentId]);
@@ -194,7 +194,7 @@ describe('GET /api/queue (INT-APT-04)', () => {
     const res = await getQueue();
     expect(res.body.data).toEqual([
       {
-        queueEntryId: expect.any(String), appointmentId: expect.any(String), position: 1, patientDisplay: 'Jean M.',
+        queueEntryId: expect.any(String), appointmentId: expect.any(String), queueNumber: 1, position: 1, patientDisplay: 'Jean M.',
         appointmentType: 'OPD', entryType: 'APPOINTMENT', status: 'WAITING', checkedInAt: expect.any(String),
         estimatedWaitMinutes: 15, // no one called yet: falls back to slotDurationMin × place in line
       },

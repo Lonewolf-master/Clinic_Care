@@ -2,7 +2,7 @@ import { authorize } from '../auth/authenticate.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
 import { getQueue, parseQueueQuery } from '../queue/queue.js';
-import { addWalkIn, callPatient, checkIn } from '../queue/workflows.js';
+import { addWalkIn, callPatient, cancelQueueEntry, checkIn } from '../queue/workflows.js';
 
 /** FR-APT-03 / FR-APT-06 — INT-APT-03, 04, 07, 08 and the live stream. */
 export function queueRoutes(router, deps) {
@@ -46,5 +46,12 @@ export function queueRoutes(router, deps) {
     '/queue/:queueEntryId/call',
     authorize('CALL_NEXT'),
     asyncHandler(async (req, res) => sendSuccess(req, res, await callPatient(deps, req.params.queueEntryId, req.user))),
+  );
+
+  router.put(
+    '/queue/:queueEntryId/cancel',
+    authorize('CANCEL_QUEUE_ENTRY'),
+    asyncHandler(async (req, res) =>
+      sendSuccess(req, res, await cancelQueueEntry(deps, req.params.queueEntryId, req.user))),
   );
 }

@@ -1,9 +1,10 @@
+import { SYSTEM_ROLE, recordAudit, recordHistory } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
 import { TOPICS, publishInBackground, publishNotification } from '../events/event-bus.js';
 import { buildCancelledPayload, buildCompletedPayload } from '../events/payloads.js';
 import { badRequest, notFound, validationError } from '../http/errors.js';
 import { isUuid, toHHMM } from '../http/validate.js';
-import { lockDoctorDay } from '../queue/queue.js';
+import { cancelWaitingEntry, lockDoctorDay } from '../queue/queue.js';
 import { hasPassed } from '../time.js';
 import { CANCELLATION_REASONS, toAppointment } from './model.js';
 
@@ -15,13 +16,6 @@ async function findAppointment(pool, appointmentId) {
   const { rows: [row] } = await pool.query('SELECT * FROM appointments WHERE appointment_id = $1', [appointmentId]);
   if (!row) throw appointmentNotFound();
   return row;
-}
-
-async function audit(client, { entityType, entityId, action, actorId, details }) {
-  await client.query(
-    `INSERT INTO audit_logs (entity_type, entity_id, action, actor_id, details) VALUES ($1, $2, $3, $4, $5)`,
-    [entityType, entityId, action, actorId, JSON.stringify(details ?? {})],
-  );
 }
 
 /**
@@ -53,25 +47,24 @@ export async function cancelAppointment(deps, appointmentId, body, user, token) 
 
     let entry = null;
     if (row.status === 'CHECKED_IN') {
-      ({ rows: [entry] } = await client.query(
-        `UPDATE queue_entries SET status = 'CANCELLED'
-          WHERE appointment_id = $1 AND status = 'WAITING' RETURNING *`,
-        [appointmentId],
-      ));
-      if (entry) {
-        // BR-APT-09: everyone behind the cancelled patient moves forward one place.
-        await client.query(
-          `UPDATE queue_entries SET position = position - 1
-            WHERE doctor_id = $1 AND queue_date = $2 AND status <> 'CANCELLED' AND position > $3`,
-          [entry.doctor_id, entry.queue_date, entry.position],
-        );
-      }
+      const { rows: [waiting] } = await client.query(
+        `SELECT * FROM queue_entries WHERE appointment_id = $1 AND status = 'WAITING' FOR UPDATE`, [appointmentId],
+      );
+      // BR-APT-09: everyone behind the cancelled patient moves forward one place.
+      if (waiting) entry = await cancelWaitingEntry(client, waiting);
     }
 
-    await audit(client, {
-      entityType: 'APPOINTMENT', entityId: appointmentId, action: 'CANCELLED', actorId: user.userId,
+    await recordHistory(client, { appointmentId, changeType: 'CANCELLED', actor: user, reason });
+    await recordAudit(client, {
+      entityType: 'APPOINTMENT', entityId: appointmentId, action: 'CANCELLED', actor: user,
       details: { previousStatus: row.status, cancellationReason: reason },
     });
+    if (entry) {
+      await recordAudit(client, {
+        entityType: 'QUEUE_ENTRY', entityId: entry.queue_entry_id, action: 'QUEUE_CANCELLED', actor: user,
+        details: { appointmentId, queueNumber: entry.queue_number, position: entry.position },
+      });
+    }
     return { appointment: toAppointment(updated), cancelledEntry: entry };
   });
 
@@ -119,8 +112,9 @@ export async function markNoShow(deps, appointmentId, user) {
       [appointmentId],
     );
     if (!row) throw badRequest('INVALID_STATUS_TRANSITION', 'Appointment status changed; it is no longer SCHEDULED');
-    await audit(client, {
-      entityType: 'APPOINTMENT', entityId: appointmentId, action: 'NO_SHOW', actorId: user.userId,
+    await recordHistory(client, { appointmentId, changeType: 'NO_SHOW', actor: user });
+    await recordAudit(client, {
+      entityType: 'APPOINTMENT', entityId: appointmentId, action: 'NO_SHOW', actor: user,
       details: { appointmentDate: row.appointment_date, timeSlot: toHHMM(row.time_slot) },
     });
     return row;
@@ -134,7 +128,7 @@ export async function markNoShow(deps, appointmentId, user) {
  * appointment and its queue entry COMPLETED and reports wait/consult times
  * (seconds) to the Reporting Service. Safe to receive more than once.
  */
-export async function finaliseEncounter(deps, payload) {
+export async function finaliseEncounter(deps, payload, correlationId = null) {
   const { pool, eventBus, queueHub } = deps;
   const { appointmentId, encounterId, finalisedAt } = payload ?? {};
   const errors = [];
@@ -163,9 +157,11 @@ export async function finaliseEncounter(deps, payload) {
         WHERE appointment_id = $1 AND status = 'IN_PROGRESS' RETURNING *`,
       [appointmentId, finalisedAt],
     );
-    await audit(client, {
-      entityType: 'APPOINTMENT', entityId: appointmentId, action: 'COMPLETED',
-      actorId: found.doctor_id, details: { encounterId },
+    // Caused by the Clinical Service; recorded against the doctor who ran the consultation.
+    const actor = { userId: found.doctor_id, role: SYSTEM_ROLE, correlationId };
+    await recordHistory(client, { appointmentId, changeType: 'COMPLETED', actor });
+    await recordAudit(client, {
+      entityType: 'APPOINTMENT', entityId: appointmentId, action: 'COMPLETED', actor, details: { encounterId },
     });
     return entry;
   });

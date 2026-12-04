@@ -49,6 +49,28 @@ export function buildBookedPayload({ appointment, patient, doctor, clinic }) {
   });
 }
 
+/**
+ * `appointment.rescheduled` → Notification Service (CMP-APT-003, SRS FR-NOT-01; events.md §2).
+ * Same allow-list as booking plus the previous slot; the reschedule note is never included.
+ */
+export function buildRescheduledPayload({ appointment, old, patient, doctor, clinic }) {
+  return {
+    ...notificationPayload({
+      appointmentId: appointment.appointmentId,
+      patientId: appointment.patientId,
+      patientName: patient.patientName,
+      patientPhone: patient.patientPhone ?? null,
+      doctorName: doctor.doctorName,
+      appointmentDate: appointment.appointmentDate,
+      timeSlot: appointment.timeSlot,
+      clinicName: clinic.name,
+      clinicPhone: clinic.phone,
+    }),
+    oldAppointmentDate: old.date,
+    oldTimeSlot: old.time,
+  };
+}
+
 /** `appointment.cancelled` → Notification Service. */
 export function buildCancelledPayload({ appointment, patient, doctor, clinic }) {
   return notificationPayload(

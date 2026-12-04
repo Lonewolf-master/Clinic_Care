@@ -9,8 +9,10 @@ const LOCK_KEY = 4_200_202; // arbitrary, stable advisory-lock key for this serv
  * Applies pending `migrations/*.sql` files, in filename order, to the
  * service's private schema. Each file runs in its own transaction. An
  * advisory lock stops two replicas from migrating at the same time.
+ * `until` (a migration filename) stops after that file — used by tests that
+ * check a later migration against data in the earlier schema.
  */
-export async function migrate(pool, { dbSchema, log = () => {} }) {
+export async function migrate(pool, { dbSchema, log = () => {}, until = null }) {
   const client = await pool.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
@@ -24,7 +26,8 @@ export async function migrate(pool, { dbSchema, log = () => {} }) {
 
     const { rows } = await client.query('SELECT name FROM schema_migrations');
     const applied = new Set(rows.map((r) => r.name));
-    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
+    const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort()
+      .filter((f) => until === null || f <= until);
 
     const ran = [];
     for (const file of files) {

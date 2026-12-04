@@ -29,12 +29,12 @@ export function internalEventsRouter(deps) {
   });
 
   router.post('/encounter-finalised', asyncHandler(async (req, res) =>
-    sendSuccess(req, res, await finaliseEncounter(deps, req.body))));
+    sendSuccess(req, res, await finaliseEncounter(deps, req.body, req.id))));
 
   router.post('/', asyncHandler(async (req, res) => {
     const { topic, payload } = req.body ?? {};
     if (topic !== 'encounter.finalised') throw badRequest('UNSUPPORTED_TOPIC', `appointment-svc does not consume ${topic}`);
-    return sendSuccess(req, res, await finaliseEncounter(deps, payload));
+    return sendSuccess(req, res, await finaliseEncounter(deps, payload, req.id));
   }));
 
   return router;

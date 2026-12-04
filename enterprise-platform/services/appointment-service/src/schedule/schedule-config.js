@@ -1,3 +1,5 @@
+import { recordAudit } from '../audit/records.js';
+import { withTransaction } from '../db/pool.js';
 import { validationError } from '../http/errors.js';
 import { Errors, isDate, isTime, toHHMM, toMinutes } from '../http/validate.js';
 
@@ -95,9 +97,21 @@ export function validateScheduleConfig(body) {
 
 /**
  * Replaces the singleton. Existing appointments are deliberately not touched,
- * even when slotDurationMin changes (FR-APT-07).
+ * even when slotDurationMin changes (FR-APT-07). Audited as SCHEDULE_CONFIG_UPDATED.
  */
-export async function updateScheduleConfig(db, config, updatedBy) {
+export async function updateScheduleConfig(pool, config, user) {
+  return withTransaction(pool, async (client) => {
+    const { rows: [before] } = await client.query('SELECT * FROM schedule_configs LIMIT 1 FOR UPDATE');
+    const updated = await writeScheduleConfig(client, config, user.userId);
+    await recordAudit(client, {
+      entityType: 'SCHEDULE_CONFIG', entityId: updated.configId, action: 'SCHEDULE_CONFIG_UPDATED', actor: user,
+      details: { before: before ? toApi(before) : null, after: config },
+    });
+    return updated;
+  });
+}
+
+async function writeScheduleConfig(db, config, updatedBy) {
   const { rows } = await db.query(
     `UPDATE schedule_configs SET
        working_days = $1, start_time = $2, end_time = $3, slot_duration_min = $4,

@@ -31,3 +31,17 @@
 - Migrations run automatically at `appointment-svc` startup (or via dedicated `migrate` init container in `docker-compose.yml`) before serving HTTP traffic.
 - Never alter `slot_duration_min` migration logic in a way that mutates existing `appointments` rows (`FR-APT-07`).
 - Never drop `appointments`, `queue_entries`, or `audit_logs` in production upgrades (`CONS BR-APT-05`).
+
+---
+
+## 4. Implemented Migrations
+
+The §2 plan is the target layout; the service ships these files (applied in filename order by `src/db/migrate.js`, each in its own transaction, under an advisory lock, tracked in `schema_migrations`):
+
+| File | Contents | Recovery |
+|---|---|---|
+| `001_initial_schema.sql` | Enums, `appointments`, `queue_entries`, `audit_logs`, `schedule_configs`, BR-APT-01 / BR-APT-04 partial unique indexes | Forward-only |
+| `002_seed_default_schedule_config.sql` | Default clinic schedule (§3 of `configuration.md`) if none exists | Idempotent |
+| `003_history_queue_number_audit_context.sql` | `appointment_history`; `queue_entries.queue_number` / `patient_id` / `created_by` / `updated_at` with backfill (ticket numbers in arrival order per doctor/day); `audit_logs.actor_role` / `correlation_id` | Expand-only; forward-only. Tested against pre-003 data (`test/reschedule-history-queue-cancel.test.js`) |
+
+Migrations currently run at startup when `RUN_MIGRATIONS=true`. AGENTS.md §13.10 asks for a controlled deployment step instead; `npm run migrate` exists for that and the startup hook should be disabled in production.

@@ -212,6 +212,9 @@
 
 ---
 
+### Implemented response additions
+- `INT-APT-03` check-in and `INT-APT-07` walk-in responses also return `queueNumber` (immutable daily ticket); `INT-APT-04` queue rows return `queueNumber` alongside the resequenced `position`.
+
 ## 3. Additional Endpoints Needed for `CC-M2-CONS-v1.1` (Confirm OpenAPI Spec)
 
 Because `CC-M2-CONS-v1.1` §10.1 notes that reschedule, queue cancellation, and history paths were not fully specified in `INT-APT-01..04`, implement these clean REST additions for PO/OpenAPI approval:
@@ -223,3 +226,21 @@ Because `CC-M2-CONS-v1.1` §10.1 notes that reschedule, queue cancellation, and 
 | **Cancel Queue Entry (`CMP-APT-010`)** | `PUT /api/queue/{queueEntryId}/cancel` | `Nurse` | Cancels `WAITING` entry, retains in daily history, resequences remaining queue |
 | **Real-Time Stream (`CMP-APT-008`)** | `GET /api/queue/stream?doctorId={id}` (SSE or WS) | `Doctor` *(own)*, `Nurse`, `Admin` | Pushes live queue changes within `≤ 2s` |
 | **Internal Encounter Hook (`OD-08`)** | `POST /internal/events/encounter-finalised` | Internal service | Prototype HTTP webhook equivalent of `encounter.finalised` |
+
+### Implemented (`[PROPOSED]` until PO/OpenAPI approval)
+
+**`PUT /api/appointments/{id}/reschedule`** — Nurse, Admin. Only `SCHEDULED` appointments; same doctor (CMP-APT-003 covers date/time only).
+- Body: `{ "appointmentDate": "YYYY-MM-DD", "timeSlot": "HH:MM", "reason": "optional, ≤ 500 chars" }`
+- 200: `{ appointmentId, status, appointmentDate, timeSlot, previousAppointmentDate, previousTimeSlot, rescheduledAt }`
+- Errors: `400 VALIDATION_ERROR` (incl. unchanged slot), `400 BLOCKED_DATE`, `400 INVALID_SLOT`, `400 SLOT_UNAVAILABLE`, `400 INVALID_STATUS_TRANSITION`, `403 FORBIDDEN`, `404 APPOINTMENT_NOT_FOUND`, `404 PATIENT_NOT_FOUND`, `404 DOCTOR_NOT_FOUND`.
+- Side effects: `appointment_history` RESCHEDULED row, audit `RESCHEDULED`, event `appointment.rescheduled` (skipped if no patient phone).
+
+**`GET /api/appointments/{id}/history`** — Nurse, Admin, Doctor (own appointments only, else `403`).
+- 200: array, oldest first, of `{ historyId, changeType, oldAppointmentDate, oldTimeSlot, newAppointmentDate, newTimeSlot, reason, changedBy, changedAt }`.
+
+**`PUT /api/queue/{queueEntryId}/cancel`** — Nurse only (Admin override open under `OD-M2-18`).
+- Only `WAITING` entries; remaining entries move forward one `position`; `queueNumber` never changes or gets reused. The linked appointment is not changed (open decision — see `06-decisions/open-decisions.md` §4).
+- 200: `{ queueEntryId, status: "CANCELLED", appointmentId, queueNumber, cancelledAt }`
+- Errors: `400 INVALID_STATUS_TRANSITION`, `403 FORBIDDEN`, `404 QUEUE_ENTRY_NOT_FOUND`.
+
+Public paths through the API Gateway are `/api/v1/...`; the gateway rewrites them to the service's `/api/...`.

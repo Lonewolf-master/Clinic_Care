@@ -16,6 +16,9 @@ import { bearer, makeToken, verifyToken } from './helpers/auth.js';
 const SPEC_MATRIX = {
   BOOK_APPOINTMENT: [0, 1, 0, 0, 0, 1],
   MODIFY_APPOINTMENT: [0, 1, 0, 0, 0, 1],
+  // Not in SPEC §1.4 — from CONS (api.md §3 / security-privacy.md §1):
+  VIEW_APPOINTMENT_HISTORY: [1, 1, 0, 0, 0, 1], // Doctor own only (checked in the service)
+  CANCEL_QUEUE_ENTRY: [0, 1, 0, 0, 0, 0], // CMP-APT-010; Admin override open under OD-M2-18
   CANCEL_APPOINTMENT: [0, 1, 0, 0, 0, 1],
   CHECK_IN: [0, 1, 0, 0, 0, 1],
   VIEW_QUEUE: [1, 1, 0, 0, 0, 1],

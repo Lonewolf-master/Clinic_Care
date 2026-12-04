@@ -1,6 +1,7 @@
 import { bookAppointment } from '../appointments/booking.js';
 import { listAppointments, parseCalendarQuery } from '../appointments/calendar.js';
 import { cancelAppointment, markNoShow } from '../appointments/lifecycle.js';
+import { getAppointmentHistory, rescheduleAppointment } from '../appointments/reschedule.js';
 import { authorize } from '../auth/authenticate.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
@@ -30,6 +31,19 @@ export function appointmentRoutes(router, deps) {
     authorize('CANCEL_APPOINTMENT'),
     asyncHandler(async (req, res) =>
       sendSuccess(req, res, await cancelAppointment(deps, req.params.id, req.body, req.user, req.token))),
+  );
+
+  router.put(
+    '/appointments/:id/reschedule',
+    authorize('MODIFY_APPOINTMENT'),
+    asyncHandler(async (req, res) =>
+      sendSuccess(req, res, await rescheduleAppointment(deps, req.params.id, req.body, req.user, req.token))),
+  );
+
+  router.get(
+    '/appointments/:id/history',
+    authorize('VIEW_APPOINTMENT_HISTORY'),
+    asyncHandler(async (req, res) => sendSuccess(req, res, await getAppointmentHistory(deps, req.params.id, req.user))),
   );
 
   router.put(

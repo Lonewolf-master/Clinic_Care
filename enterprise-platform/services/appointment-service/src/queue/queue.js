@@ -27,15 +27,52 @@ export async function nextPosition(client, doctorId, queueDate) {
   return rows[0].next;
 }
 
-export async function insertQueueEntry(client, { appointmentId, doctorId, queueDate, entryType }) {
+/**
+ * Next daily ticket number (CMP-APT-006, CONS BR-APT-01). Unlike `position`
+ * it never changes and is never reused — cancelled tickets still count — and
+ * it starts again at 1 because the scope includes queue_date. Scope is per
+ * doctor (OD-M2-03 safe default); uq_queue_entries_daily_number backs it up.
+ */
+export async function nextQueueNumber(client, doctorId, queueDate) {
+  const { rows } = await client.query(
+    `SELECT COALESCE(MAX(queue_number), 0) + 1 AS next FROM queue_entries
+      WHERE doctor_id = $1 AND queue_date = $2`,
+    [doctorId, queueDate],
+  );
+  return rows[0].next;
+}
+
+export async function insertQueueEntry(client, { appointmentId, patientId, doctorId, queueDate, entryType, createdBy }) {
   await lockDoctorDay(client, doctorId, queueDate);
   const position = await nextPosition(client, doctorId, queueDate);
+  const queueNumber = await nextQueueNumber(client, doctorId, queueDate);
   const { rows } = await client.query(
-    `INSERT INTO queue_entries (appointment_id, doctor_id, queue_date, position, entry_type, status)
-     VALUES ($1, $2, $3, $4, $5, 'WAITING') RETURNING *`,
-    [appointmentId, doctorId, queueDate, position, entryType],
+    `INSERT INTO queue_entries
+       (appointment_id, patient_id, doctor_id, queue_date, queue_number, position, entry_type, status, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'WAITING', $8) RETURNING *`,
+    [appointmentId, patientId, doctorId, queueDate, queueNumber, position, entryType, createdBy],
   );
   return rows[0];
+}
+
+/**
+ * Cancels one WAITING entry and moves everyone behind it forward one place
+ * (SPEC BR-APT-09). Caller must hold lockDoctorDay and the row lock.
+ * Returns the cancelled row.
+ */
+export async function cancelWaitingEntry(client, entry) {
+  const { rows: [cancelled] } = await client.query(
+    `UPDATE queue_entries SET status = 'CANCELLED'
+      WHERE queue_entry_id = $1 AND status = 'WAITING' RETURNING *`,
+    [entry.queue_entry_id],
+  );
+  if (!cancelled) return null;
+  await client.query(
+    `UPDATE queue_entries SET position = position - 1
+      WHERE doctor_id = $1 AND queue_date = $2 AND status <> 'CANCELLED' AND position > $3`,
+    [cancelled.doctor_id, cancelled.queue_date, cancelled.position],
+  );
+  return cancelled;
 }
 
 /**
@@ -80,7 +117,7 @@ export function parseQueueQuery(query, user, tz) {
 export async function getQueue({ pool, patientClient }, { doctorId, date }, token) {
   const [{ rows }, { rows: [avg] }, schedule] = await Promise.all([
     pool.query(
-      `SELECT q.*, a.patient_id, a.appointment_type
+      `SELECT q.*, a.appointment_type
          FROM queue_entries q JOIN appointments a USING (appointment_id)
         WHERE q.doctor_id = $1 AND q.queue_date = $2 AND q.status <> 'CANCELLED'
         ORDER BY q.position, q.checked_in_at`,
@@ -107,6 +144,7 @@ export async function getQueue({ pool, patientClient }, { doctorId, date }, toke
     return {
       queueEntryId: r.queue_entry_id,
       appointmentId: r.appointment_id,
+      queueNumber: r.queue_number,
       position: r.position,
       patientDisplay: truncateName(patients.get(r.patient_id)?.patientName),
       appointmentType: r.appointment_type,

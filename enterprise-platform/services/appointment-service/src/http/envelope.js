@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-/** Gives every request an id (reusing an incoming X-Request-Id) for the response envelope and logs. */
+/**
+ * Gives every request an id for the response envelope, audit records and logs.
+ * Reuses the gateway's X-Correlation-ID (SRS-INT-24), else X-Request-Id, else a new UUID,
+ * and echoes it back in both headers.
+ */
 export function requestId(req, res, next) {
-  const incoming = req.get('x-request-id');
+  const incoming = req.get('x-correlation-id') || req.get('x-request-id');
   req.id = incoming && incoming.length <= 100 ? incoming : randomUUID();
+  res.set('X-Correlation-ID', req.id);
   res.set('X-Request-Id', req.id);
   next();
 }

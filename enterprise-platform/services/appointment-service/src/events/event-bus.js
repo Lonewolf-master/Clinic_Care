@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 /** Events published by the Appointment Service — CC-M2-SPEC-v1.0 §6.1. */
 export const TOPICS = Object.freeze({
   BOOKED: 'appointment.booked',
+  RESCHEDULED: 'appointment.rescheduled',
   CANCELLED: 'appointment.cancelled',
   CHECKED_IN: 'appointment.checked_in',
   STARTED: 'appointment.started',
@@ -12,6 +13,7 @@ export const TOPICS = Object.freeze({
 /** Which sibling service consumes each topic (§6.1 "Consumer" column). */
 const CONSUMER_BY_TOPIC = Object.freeze({
   [TOPICS.BOOKED]: 'notification',
+  [TOPICS.RESCHEDULED]: 'notification',
   [TOPICS.CANCELLED]: 'notification',
   [TOPICS.CHECKED_IN]: 'clinical',
   [TOPICS.STARTED]: 'clinical',

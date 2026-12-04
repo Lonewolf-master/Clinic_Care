@@ -47,7 +47,8 @@ export function authenticate(verify) {
     const match = /^Bearer\s+(.+)$/i.exec(header);
     if (!match) return next(unauthorized());
     try {
-      req.user = await verify(match[1].trim());
+      // correlationId rides along with the caller so audit records can carry it (SRS-INT-24).
+      req.user = { ...(await verify(match[1].trim())), correlationId: req.id ?? null };
       req.token = match[1].trim();
       return next();
     } catch {

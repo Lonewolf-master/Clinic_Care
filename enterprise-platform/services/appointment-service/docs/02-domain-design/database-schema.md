@@ -171,3 +171,19 @@ CREATE TABLE appointment_svc.outbox_events (
 ## 2. Notes on Schema Design
 1. **`queue_number` vs `position`:** Keeping both `queue_number` (immutable daily ticket number issued at check-in, e.g., `#1, #2, #3`) and `position` (mutable active waiting order resequenced on cancellation per `SPEC BR-APT-09`) satisfies both `CC-M2-CONS-v1.1` (immutable daily ticket) and `CC-M2-SPEC-v1.0` (position resequencing) cleanly!
 2. **Database Permissions:** Grant `appointment_user` `USAGE, CREATE` on schema `appointment_svc` only—never `public` or sibling service schemas.
+
+---
+
+## 3. Implemented Schema (migrations `001`–`003`) — differences from the §1 blueprint
+
+§1 is the target design. The running schema is defined by `migrations/*.sql`; where they differ, the migrations are authoritative and the gaps below are tracked work, not approved changes.
+
+| Area | Implemented | Status vs blueprint |
+|---|---|---|
+| `appointments` | As §1, plus `cancellation_reason` is enum `cancellation_reason` (`PATIENT_REQUEST`, `DOCTOR_UNAVAILABLE`, `NO_SHOW_LATE`, `RESCHEDULED`, `OTHER`); `updated_at` maintained by trigger | Matches (`OD-M2-07` code-list default) |
+| `queue_entries` | `queue_number` (immutable daily ticket, unique per `(doctor_id, queue_date)` — `uq_queue_entries_daily_number`), `position`, `patient_id`, `created_by`, `updated_at`, `checked_in_at`, `called_at`, `completed_at` | Missing `department_id` (`OD-M2-04`), `consultation_started_at` and status `CALLED` (`OD-M2-06`, two-step call not enabled). `created_by` is NULL only for rows created before migration 003. `appointment_id` is `NOT NULL` (`OD-M2-05` SPEC baseline) |
+| `appointment_history` | As §1; `change_type` CHECK-limited to `BOOKED`, `RESCHEDULED`, `CANCELLED`, `CHECKED_IN`, `NO_SHOW`, `COMPLETED`; RESCHEDULED rows must carry old and new slot | Matches |
+| `schedule_configs` | As §1 (guard column named `singleton`) | Matches |
+| `audit_logs` | `audit_id`, `entity_type`, `entity_id`, `action`, `actor_id`, `actor_role`, `correlation_id`, `details` (JSONB), `created_at` | Blueprint calls `details` `metadata`. `actor_role` / `correlation_id` are NULL only for rows written before migration 003 |
+| `processed_events`, `outbox_events` | **Not yet implemented** | Pending (transactional outbox / idempotent consumer work) |
+| `schema_migrations` | Migration bookkeeping table created by `src/db/migrate.js` | Implementation detail |

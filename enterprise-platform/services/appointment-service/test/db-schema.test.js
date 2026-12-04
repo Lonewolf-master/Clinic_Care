@@ -45,10 +45,12 @@ async function insertAppointment(overrides = {}) {
 
 async function insertQueueEntry(appointment, overrides = {}) {
   const row = { position: 1, status: 'WAITING', queue_date: '2027-03-01', ...overrides };
+  const queueNumber = row.queue_number ?? row.position;
   const { rows } = await pool.query(
-    `INSERT INTO queue_entries (appointment_id, doctor_id, queue_date, position, status)
-     VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [appointment.appointment_id, appointment.doctor_id, row.queue_date, row.position, row.status],
+    `INSERT INTO queue_entries (appointment_id, patient_id, doctor_id, queue_date, queue_number, position, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [appointment.appointment_id, appointment.patient_id, appointment.doctor_id, row.queue_date, queueNumber,
+      row.position, row.status],
   );
   return rows[0];
 }
