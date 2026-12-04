@@ -10,9 +10,11 @@ services:
       - NODE_ENV=development
       - APPOINTMENT_SVC_URL=http://appointment-service:3001
       - IDENTITY_SVC_URL=http://identity-service:3002
+      - PHARMACY_SVC_URL=http://pharmacy-service:3005
     depends_on:
       - appointment-service
       - identity-service
+      - pharmacy-service
     networks:
       - enterprise-net
 
@@ -89,6 +91,33 @@ services:
       CLINIC_PHONE: ${CLINIC_PHONE:-}
     ports:
       - "127.0.0.1:3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  pharmacy-service:
+    build: ./services/pharmacy-service
+    environment:
+      PORT: 3005
+      NODE_ENV: production
+      # Neon: set PHARMACY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${PHARMACY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: pharmacy_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${PHARMACY_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      # Shared with identity-service: audit delivery out, prescription.created.v1 in.
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
+    ports:
+      - "127.0.0.1:3005:3005"
     depends_on:
       postgres:
         condition: service_healthy

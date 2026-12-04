@@ -4,6 +4,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ## [Unreleased]
 ### Added
+- pharmacy-service (M5) added: port 3005, schema `pharmacy_svc`, Docker Compose service (`PHARMACY_DATABASE_URL` optional) and gateway routes for `/api/v1/drugs`, `/api/v1/inventory`, `/api/v1/prescriptions`. Its audit entries are delivered to identity-service with `INTERNAL_SERVICE_TOKEN`.
 - Added the initial proposed Billing Service with tariff administration, invoice/payment APIs, PostgreSQL schema, OpenAPI contract, automated tests, and service documentation. Integration and deployment remain gated on the open decisions documented at `../docs/open-decisions.md`.
 - Added the proposed Reporting & Analytics Service with role-scoped CQRS reports, a Reporting-owned PostgreSQL read model, internal idempotent event projectors, bilingual CSV/PDF/XLSX export, immutable local generation/export audits, and structured documentation. Producer schemas, broker, central Audit Service, migration deployment, and regulatory integrations remain open.
 - **BREAKING CHANGE (appointment-service):** role names now follow identity-service (`DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN`); tokens must come from identity-service.
