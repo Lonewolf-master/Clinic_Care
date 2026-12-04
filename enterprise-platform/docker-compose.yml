@@ -1,0 +1,16 @@
+version: '3.9'
+
+services:
+  api-gateway:
+    build: ./gateway/api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - NODE_ENV=development
+    networks:
+      - enterprise-net
+
+networks:
+  enterprise-net:
+    driver: bridge
