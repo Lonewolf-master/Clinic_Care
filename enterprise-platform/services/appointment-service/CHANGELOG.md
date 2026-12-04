@@ -16,6 +16,7 @@ All notable changes to **appointment-service** (ClinicCare M2 — Appointment & 
   - JWT auth (HS256 `JWT_SECRET` or `JWKS_URL`), SPEC §1.4 role matrix, BR-APT-10 own-queue check.
   - 244 automated tests (Vitest + Supertest) against an isolated `appointment_svc_test` schema.
 ### Changed
+- Imported the M2 documentation set (CC-M2-SPEC-v1.0 + CC-M2-CONS-v1.1 synthesis) into `docs/` per AGENTS.md §14; updated paths, port (3001), local DB URL and compose service name to match this repo.
 - Default port `5002` → `3001`; package renamed `appointment-svc` → `appointment-service`.
 ### Known gaps (not yet implemented — see services/docs)
 - Reschedule + `appointment_history` (CMP-APT-003), queue-entry cancel (CMP-APT-010), transactional outbox / `processed_events`,

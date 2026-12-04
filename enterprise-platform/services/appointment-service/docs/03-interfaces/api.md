@@ -1,0 +1,225 @@
+# REST & Real-Time API Specification — `appointment-svc`
+
+**Base URL:** `/api/v1` (or `/api` depending on API Gateway prefix — align with monorepo gateway in Step 0; note `CC-M2-SPEC-v1.0` states Base URL `/api/v1` while endpoint headers omit `/v1`).  
+**Authentication:** All external endpoints require `Authorization: Bearer <JWT>`.  
+**Correlation:** Accept/propagate `X-Correlation-ID` (`SRS-INT-24`).
+
+---
+
+## 1. Standard Response Envelope (`SPEC §4`, `SRS-INT-11`)
+
+### Success Envelope
+```json
+{
+  "status": "success",
+  "data": {},
+  "meta": {
+    "requestId": "uuid",
+    "timestamp": "2026-12-04T08:00:00Z"
+  }
+}
+```
+
+### Error Envelope
+```json
+{
+  "status": "error",
+  "error": {
+    "code": "SLOT_UNAVAILABLE",
+    "message": "Doctor has an existing appointment at this time slot"
+  },
+  "data": null,
+  "meta": {
+    "requestId": "uuid",
+    "timestamp": "2026-12-04T08:00:00Z"
+  }
+}
+```
+*(Never include SQL traces, stack traces, or PII/PHI in error messages.)*
+
+---
+
+## 2. Core Endpoints (`INT-APT-01` – `INT-APT-10`)
+
+### `INT-APT-01` — Book Appointment
+- **Method & Path:** `POST /api/appointments`
+- **Auth:** `Nurse`, `Admin`
+- **Request Body:**
+  ```json
+  {
+    "patientId": "uuid",
+    "doctorId": "uuid",
+    "appointmentDate": "YYYY-MM-DD",
+    "timeSlot": "HH:MM",
+    "appointmentType": "OPD",
+    "reason": "Optional visit reason (max 500 chars)"
+  }
+  ```
+- **201 Created:**
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "appointmentId": "uuid",
+      "status": "SCHEDULED",
+      "createdAt": "ISO8601"
+    },
+    "meta": { "requestId": "uuid", "timestamp": "ISO8601" }
+  }
+  ```
+- **Errors:** `400 INVALID_SLOT`, `400 SLOT_UNAVAILABLE`, `400 BLOCKED_DATE`, `404 PATIENT_NOT_FOUND`, `404 DOCTOR_NOT_FOUND`, `403 FORBIDDEN`. *(If `OD-M2-01` uses an overrideable same-patient/date warning, support optional `"confirmDuplicate": true` or warning metadata.)*
+
+---
+
+### `INT-APT-02` — Get Daily Schedule / Calendar
+- **Method & Path:** `GET /api/appointments`
+- **Auth:** `Doctor` *(own schedule auto-filled)*, `Nurse`, `Admin`, `Cashier` *(field scope TBD per `OD-M2-18`)*
+- **Query Params:**
+  - `doctorId` (`UUID`, required for Nurse/Admin/Cashier; auto-filled from JWT for Doctor)
+  - `date` (`YYYY-MM-DD`, required for day view)
+  - `from` & `to` (`YYYY-MM-DD`, conditional for week/month views; **max range: 31 days**)
+  - `status` (optional comma-separated statuses)
+- **200 OK:**
+  ```json
+  {
+    "status": "success",
+    "data": [
+      {
+        "appointmentId": "uuid",
+        "patientId": "uuid",
+        "patientName": "string",
+        "doctorId": "uuid",
+        "appointmentDate": "YYYY-MM-DD",
+        "timeSlot": "HH:MM",
+        "appointmentType": "OPD",
+        "status": "SCHEDULED",
+        "isWalkIn": false,
+        "reason": "string|null"
+      }
+    ],
+    "meta": { "requestId": "uuid", "timestamp": "ISO8601" }
+  }
+  ```
+  *(Note: Strip `reason` for non-clinical roles such as `Cashier`.)*
+
+---
+
+### `INT-APT-03` — Check In Scheduled Patient
+- **Method & Path:** `PUT /api/appointments/{id}/checkin`
+- **Auth:** `Nurse`, *(and `Admin` per SPEC)*
+- **Request Body:** `{}`
+- **200 OK:**
+  ```json
+  {
+    "status": "success",
+    "data": {
+      "appointmentId": "uuid",
+      "status": "CHECKED_IN",
+      "queueEntryId": "uuid",
+      "queueNumber": 3,
+      "queuePosition": 3,
+      "checkedInAt": "ISO8601"
+    },
+    "meta": { "requestId": "uuid", "timestamp": "ISO8601" }
+  }
+  ```
+- **Errors:** `400 INVALID_STATUS_TRANSITION`, `404 APPOINTMENT_NOT_FOUND`, `403 FORBIDDEN`.
+
+---
+
+### `INT-APT-04` — Get Doctor Live Queue
+- **Method & Path:** `GET /api/queue`
+- **Auth:** `Doctor` *(own queue only — `403 FORBIDDEN` if querying another `doctorId` per `BR-APT-10`)*, `Nurse`, `Admin`
+- **Query Params:** `doctorId` (`UUID`, required for Nurse/Admin; auto-filled for Doctor), `date` (`YYYY-MM-DD`, defaults to today)
+- **200 OK:**
+  ```json
+  {
+    "status": "success",
+    "data": [
+      {
+        "queueEntryId": "uuid",
+        "queueNumber": 1,
+        "position": 1,
+        "patientDisplay": "Jean M.",
+        "appointmentType": "OPD",
+        "entryType": "APPOINTMENT",
+        "status": "WAITING",
+        "checkedInAt": "ISO8601",
+        "estimatedWaitMinutes": 15
+      }
+    ],
+    "meta": { "requestId": "uuid", "timestamp": "ISO8601" }
+  }
+  ```
+
+---
+
+### `INT-APT-05 [PROPOSED]` — Cancel Appointment
+- **Method & Path:** `PUT /api/appointments/{id}/cancel`
+- **Auth:** `Nurse`, `Admin`
+- **Request Body:**
+  ```json
+  {
+    "cancellationReason": "PATIENT_REQUEST | DOCTOR_UNAVAILABLE | NO_SHOW_LATE | RESCHEDULED | OTHER"
+  }
+  ```
+- **200 OK:** `{ appointmentId, status: "CANCELLED", cancellationReason, cancelledAt }`
+- **Errors:** `400 MISSING_REASON`, `400 INVALID_STATUS_TRANSITION` (if `IN_PROGRESS` or terminal), `404 APPOINTMENT_NOT_FOUND`.
+
+---
+
+### `INT-APT-06 [PROPOSED]` — Record No-Show
+- **Method & Path:** `PUT /api/appointments/{id}/no-show`
+- **Auth:** `Nurse`, `Admin`
+- **Request Body:** `{}`
+- **200 OK:** `{ appointmentId, status: "NO_SHOW", recordedAt }`
+- **Errors:** `400 INVALID_STATUS_TRANSITION` (must be `SCHEDULED`), `400 APPOINTMENT_IN_FUTURE`, `404 APPOINTMENT_NOT_FOUND`.
+
+---
+
+### `INT-APT-07 [PROPOSED]` — Add Walk-In to Queue
+- **Method & Path:** `POST /api/queue/walk-in` *(FRS alternative: `POST /queue`)*
+- **Auth:** `Nurse`, *(and `Admin` per SPEC)*
+- **Request Body:** `{ "patientId": "uuid", "doctorId": "uuid", "appointmentType": "OPD" }`
+- **201 Created:** `{ appointmentId, queueEntryId, queueNumber, queuePosition, isWalkIn: true, status: "CHECKED_IN" }`
+- **Errors:** `404 PATIENT_NOT_FOUND`, `404 DOCTOR_NOT_FOUND`, `400 INVALID_SLOT` (invalid type).
+
+---
+
+### `INT-APT-08 [PROPOSED]` — Call Next / Update Queue Status
+- **Method & Path:** `PUT /api/queue/{queueEntryId}/call` *(FRS also proposes `PATCH /queue/{id}/status` for general transitions)*
+- **Auth:** `Doctor` *(must own queue; Nurse transition scope open in `OD-M2-18`)*
+- **Request Body:** `{}`
+- **200 OK:** `{ queueEntryId, status: "IN_PROGRESS", appointmentId, patientId, calledAt }`
+- **Errors:** `400 INVALID_STATUS_TRANSITION` (not `WAITING`), `400 ANOTHER_IN_PROGRESS`, `403 FORBIDDEN`, `404 QUEUE_ENTRY_NOT_FOUND`.
+
+---
+
+### `INT-APT-09 [PROPOSED]` & `INT-APT-10 [PROPOSED]` — Schedule Configuration
+- **`GET /api/schedule-config`** — Auth: All authenticated users.
+- **`PUT /api/schedule-config`** — Auth: `Admin` only.
+  ```json
+  {
+    "workingDays": ["MON", "TUE", "WED", "THU", "FRI", "SAT"],
+    "startTime": "08:00",
+    "endTime": "17:00",
+    "slotDurationMin": 15,
+    "breakPeriods": [{ "from": "13:00", "to": "14:00" }],
+    "appointmentTypes": ["OPD", "ANC", "Emergency", "Follow-Up", "Procedure"],
+    "blockedDates": ["2027-01-01", "2027-04-18"]
+  }
+  ```
+
+---
+
+## 3. Additional Endpoints Needed for `CC-M2-CONS-v1.1` (Confirm OpenAPI Spec)
+
+Because `CC-M2-CONS-v1.1` §10.1 notes that reschedule, queue cancellation, and history paths were not fully specified in `INT-APT-01..04`, implement these clean REST additions for PO/OpenAPI approval:
+
+| Feature | Suggested Route | Auth | Purpose |
+|---|---|---|---|
+| **Reschedule (`CMP-APT-003`)** | `PUT /api/appointments/{id}/reschedule` | `Nurse`, `Admin` | Validates new date/slot, writes `AppointmentHistory`, emits reschedule event |
+| **Appointment History (`CMP-APT-003`)** | `GET /api/appointments/{id}/history` | `Nurse`, `Admin`, `Doctor` *(own)* | Returns `AppointmentHistory` audit entries |
+| **Cancel Queue Entry (`CMP-APT-010`)** | `PUT /api/queue/{queueEntryId}/cancel` | `Nurse` | Cancels `WAITING` entry, retains in daily history, resequences remaining queue |
+| **Real-Time Stream (`CMP-APT-008`)** | `GET /api/queue/stream?doctorId={id}` (SSE or WS) | `Doctor` *(own)*, `Nurse`, `Admin` | Pushes live queue changes within `≤ 2s` |
+| **Internal Encounter Hook (`OD-08`)** | `POST /internal/events/encounter-finalised` | Internal service | Prototype HTTP webhook equivalent of `encounter.finalised` |

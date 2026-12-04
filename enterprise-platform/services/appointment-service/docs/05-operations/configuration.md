@@ -1,0 +1,47 @@
+# Configuration — `appointment-svc`
+
+## 1. Service Environment Variables
+
+| Variable | Example / Default | Purpose |
+|---|---|---|
+| `PORT` | `3001` | HTTP + WebSocket/SSE listen port |
+| `API_PREFIX` | `/api/v1` *(or `/api`)* | Match API Gateway route configuration |
+| `DATABASE_URL` | `postgres://clinic:clinic@localhost:5433/clinic_care` (local Docker; Neon URI with `sslmode=require` in production) | Connects `appointment-svc` to shared Postgres scoped to private schema `appointment_svc` |
+| `DB_SCHEMA` | `appointment_svc` | Target schema for migrations & queries |
+| `CLINIC_TIMEZONE` | `Africa/Douala` *(Cameroon WAT, UTC+1)* | Used for daily queue rollover, past-date checks, and `NO_SHOW` time comparisons (`OD-M2-15`) |
+| `JWT_PUBLIC_KEY` / `JWKS_URL` | From Identity Service | Verifies caller JWTs |
+| `PATIENT_SVC_URL` | `http://patient-svc:8081` | Synchronous patient lookup (`GET /api/patients/{id}`) |
+| `IDENTITY_SVC_URL` | `http://identity-svc:8080` | Synchronous doctor validation (`GET /api/users/{id}`) |
+| `EVENT_BUS_MODE` | `http` *(prototype per `OD-08`)* \| `broker` | Switches outbox dispatcher between prototype HTTP webhooks and async broker |
+| `NOTIFICATION_SVC_URL` | `http://notification-svc:8084` | Target for `appointment.*` / `queue.called` events in HTTP mode |
+| `CLINICAL_SVC_URL` | `http://clinical-svc:8083` | Target for `appointment.checked_in` / `appointment.started` in HTTP mode |
+| `REPORTING_SVC_URL` | `http://reporting-svc:8085` | Target for `appointment.completed` in HTTP mode |
+
+---
+
+## 2. Policy & Feature-Flag Toggles (For Unresolved `OD-M2-*` Decisions)
+
+Expose explicit config flags so behavior can be switched via config without rewriting core code once stakeholders approve `06-decisions/open-decisions.md`:
+
+| Flag | Default (Safe Baseline) | Controlled Open Decision |
+|---|---|---|
+| `DUPLICATE_SAME_DAY_MODE` | `WARN` | `OD-M2-01` (`WARN` vs `BLOCK`) |
+| `QUEUE_NUMBER_SCOPE` | `PER_DOCTOR` | `OD-M2-03` (`PER_DOCTOR` vs `PER_DEPARTMENT` vs `CLINIC_WIDE`) |
+| `WALKIN_CREATE_APPOINTMENT` | `true` (`SPEC` baseline) | `OD-M2-05` (`true` vs `false`) |
+| `QUEUE_TWO_STEP_CALL` | `false` (`WAITING -> IN_PROGRESS`) | `OD-M2-06` (`false` vs `true` with `CALLED` step) |
+| `OFFLINE_QUEUE_WRITES_ENABLED` | `false` (`SRS` read-only cache) | `OD-M2-08` (`false` until PO approves offline numbering) |
+| `NOSHOW_GRACE_MINUTES` | `0` | `OD-M2-12` (configurable grace period) |
+| `ENABLE_REMINDER_24H` | `true` (event only; `M10` gates SMS) | `OD-M2-09` |
+| `ENABLE_QUEUE_CALLED_SMS` | `false` (`Could Have`) | `OD-M2-09` |
+
+---
+
+## 3. Initial Clinic Schedule Seed (`Schedule Configuration`)
+
+Seeded on first startup if `appointment_svc.schedule_configs` is empty (editable via `PUT /api/schedule-config` by `Admin` only):
+- `workingDays`: `["MON", "TUE", "WED", "THU", "FRI", "SAT"]`
+- `startTime`: `"08:00"`, `endTime`: `"17:00"`
+- `slotDurationMin`: `15`
+- `breakPeriods`: `[{"from": "13:00", "to": "14:00"}]`
+- `appointmentTypes`: `["OPD", "ANC", "Emergency", "Follow-Up", "Procedure"]`
+- `blockedDates`: `[]`

@@ -1,0 +1,42 @@
+# Operations & Deployment Runbook — `appointment-svc`
+
+## 1. Local Docker Development
+
+### First-Time / Full-Stack Bring-Up
+```powershell
+docker compose up -d --build
+docker compose ps
+docker compose logs -f appointment-service
+```
+
+### Rebuild Only `appointment-svc` After Code/Dependency Changes
+```powershell
+docker compose up -d --build appointment-service
+```
+
+### Verify Schema Isolation in Shared Postgres
+```powershell
+docker compose exec postgres psql -U clinic -d clinic_care -c "\dn"
+docker compose exec postgres psql -U clinic -d clinic_care -c "\dt appointment_svc.*"
+```
+Confirm all M2 tables live exclusively in `appointment_svc`.
+
+---
+
+## 2. CI/CD Pipeline (`.github/workflows/ci.yml`)
+
+*(Verify the directory is `.github/workflows/` plural—not `.github/workflow/`.)*  
+Recommended CI stages on every Pull Request:
+1. **Backend (`appointment-svc`):** Install dependencies → lint → unit tests → integration tests against ephemeral PostgreSQL service container (testing `appointment_svc` migrations + `TC-APT-*`).
+2. **Frontend:** Install dependencies → lint/typecheck → unit/UI tests (including EN/FR i18n and RBAC view checks) → production build.
+3. **Container Build:** `docker compose build appointment-service` succeeds without errors.
+
+---
+
+## 3. Production / Clinic LAN Operations (`NFR-REL-01`, `SRS-REL-02/03`)
+
+- **Availability Target:** 99.5% uptime during clinic working hours (Mon–Sat); automatic container restart policy (`restart: unless-stopped`) ensures recovery within **≤ 5 minutes** after unexpected server restart.
+- **Health Probe:** Configure Docker `HEALTHCHECK` on `GET /health` (checks DB connectivity).
+- **Daily Queue Rollover:** Queue numbering resets at `00:00` in `CLINIC_TIMEZONE` (`Africa/Douala`) automatically because `queue_date` partitions sequence lookups (`CONS BR-APT-01`).
+- **Dead-Letter Incident Handling:** If `appointment_svc.outbox_events` accumulates `DEAD_LETTER` rows (e.g., Notification Service unreachable), inspect `last_error`, restore downstream service, and reset `status = 'PENDING'` for replay.
+- **Offline Tablet Reconnection:** Tablets automatically push queued offline bookings on LAN reconnect (`≤ 5 min` / `≤ 60s` per 100 ops) and resolve stale states via server-timestamp last-write-wins (`SRS-INT-40`).
