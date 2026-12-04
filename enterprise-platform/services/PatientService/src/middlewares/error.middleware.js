@@ -1,4 +1,4 @@
-module.exports = (err, req, res, next) => {
+module.exports = (err, req, res, _next) => {
   const statusCode = err.statusCode || 500;
   res.status(statusCode).json({
     status: 'error',

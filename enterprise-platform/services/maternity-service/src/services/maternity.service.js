@@ -405,7 +405,7 @@ export function createMaternityService({ models, patientClient, config, wakeOutb
       assertRole(request.role, WRITE_ROLES);
       if (!config.deliveryCaptureEnabled) throw new DomainError(503, 'ERR_DECISION_REQUIRED',
         'Delivery capture is disabled pending approved delivery and newborn scope.');
-      const pregnancy = await pregnancyFor(models, patientClient, pregnancyId, request);
+      await pregnancyFor(models, patientClient, pregnancyId, request); // existence / access check
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new DomainError(400, 'ERR_VALIDATION', 'A JSON object is required.');
       const deliveredAt = parseTimestamp(input?.deliveredAt, 'deliveredAt');
       const allowed = new Set([

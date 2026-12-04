@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 // WHAT: Checks EJS templates stay escaped, script-free, and free from business-layer access.
 // COVERS: MVC view separation and CSP requirements
 // USES: Node filesystem and translation dictionaries
@@ -13,7 +14,7 @@ async function walk(directory) {
 }
 describe('view static constraints', () => {
   it('keeps every EJS template escaped and independent from services and models', async () => {
-    const files = await walk(new URL('../../src/views/', import.meta.url).pathname);
+    const files = await walk(fileURLToPath(new URL('../../src/views/', import.meta.url)));
     for (const file of files.filter((name) => name.endsWith('.ejs'))) {
       const source = await readFile(file, 'utf8');
       expect(source.startsWith('<%# WHAT:')).toBe(true);
