@@ -26,8 +26,8 @@ beforeEach(async () => {
   ctx.eventBus.events.length = 0;
   doctor = ctx.identityClient.add({ doctorName: 'Dr. Tabi' });
   nurseId = randomUUID();
-  nurseAuth = await bearer({ role: 'Nurse', sub: nurseId });
-  doctorAuth = await bearer({ role: 'Doctor', sub: doctor.doctorId });
+  nurseAuth = await bearer({ role: 'NURSE', sub: nurseId });
+  doctorAuth = await bearer({ role: 'DOCTOR', sub: doctor.doctorId });
 });
 
 const settle = () => ctx.outbox.drain();
@@ -170,7 +170,7 @@ describe('PUT /api/appointments/{id}/cancel (INT-APT-05)', () => {
     expect(ctx.eventBus.ofTopic('appointment.cancelled')).toEqual([]);
   });
 
-  it.each(['Doctor', 'Cashier'])('%s gets 403', async (role) => {
+  it.each(['DOCTOR', 'CASHIER'])('%s gets 403', async (role) => {
     const { appointmentId } = await seed();
     expect((await cancel(appointmentId, undefined, await bearer({ role }))).status).toBe(403);
   });

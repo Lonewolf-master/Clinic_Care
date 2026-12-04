@@ -5,7 +5,7 @@ import { dependencyUnavailable } from '../http/errors.js';
  * response (including 404s, so callers can map them to spec error codes) and
  * throws 503 DEPENDENCY_UNAVAILABLE only when the service cannot be reached.
  */
-export async function getJson({ fetchImpl, baseUrl, path, token, timeoutMs, serviceName }) {
+export async function getJson({ fetchImpl, baseUrl, path, token, headers = {}, timeoutMs, serviceName }) {
   if (!baseUrl) throw dependencyUnavailable(serviceName);
   let res;
   try {
@@ -13,6 +13,7 @@ export async function getJson({ fetchImpl, baseUrl, path, token, timeoutMs, serv
       headers: {
         accept: 'application/json',
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...headers,
       },
       signal: AbortSignal.timeout(timeoutMs),
     });

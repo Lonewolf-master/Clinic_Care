@@ -27,7 +27,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await truncateAll(pool);
   ctx.eventBus.events.length = 0;
-  auth = await bearer({ role: 'Nurse' });
+  auth = await bearer({ role: 'NURSE' });
 });
 
 const settle = () => ctx.outbox.drain();

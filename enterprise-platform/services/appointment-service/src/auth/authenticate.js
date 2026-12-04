@@ -9,7 +9,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Service / Tech Lead confirmation): `sub` = user UUID (equal to doctorId for
  * doctors), `role` = one of ALL_ROLES, optional `name` and `lang`.
  */
-export function createTokenVerifier({ jwtSecret, jwksUrl }) {
+export function createTokenVerifier({ jwtSecret, jwksUrl, jwtIssuer = '' }) {
   let key;
   let algorithms;
   if (jwksUrl) {
@@ -23,7 +23,8 @@ export function createTokenVerifier({ jwtSecret, jwksUrl }) {
   }
 
   return async function verify(token) {
-    const { payload } = await jwtVerify(token, key, { algorithms });
+    // identity-svc signs with iss = "identity-svc"; when JWT_ISSUER is set, tokens from anyone else are refused.
+    const { payload } = await jwtVerify(token, key, { algorithms, ...(jwtIssuer ? { issuer: jwtIssuer } : {}) });
     const role = payload.role;
     if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) {
       throw new Error('token sub is not a UUID');
@@ -34,7 +35,7 @@ export function createTokenVerifier({ jwtSecret, jwksUrl }) {
     return {
       userId: payload.sub.toLowerCase(),
       role,
-      name: typeof payload.name === 'string' ? payload.name : null,
+      name: typeof payload.name === 'string' ? payload.name : (typeof payload.username === 'string' ? payload.username : null),
       lang: payload.lang === 'fr' ? 'fr' : 'en',
     };
   };

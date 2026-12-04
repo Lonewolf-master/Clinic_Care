@@ -9,8 +9,10 @@ services:
       - PORT=8000
       - NODE_ENV=development
       - APPOINTMENT_SVC_URL=http://appointment-service:3001
+      - IDENTITY_SVC_URL=http://identity-service:3002
     depends_on:
       - appointment-service
+      - identity-service
     networks:
       - enterprise-net
 
@@ -35,6 +37,32 @@ services:
     networks:
       - enterprise-net
 
+  identity-service:
+    build: ./services/identity-service
+    environment:
+      PORT: 3002
+      NODE_ENV: production
+      # Neon: set IDENTITY_DATABASE_URL (direct endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${IDENTITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: identity_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${IDENTITY_API_DOCS_ENABLED:-true}
+      JWT_ALG: RS256
+      # Required with NODE_ENV=production: an RSA PKCS#8 PEM, newlines written as \n. Never commit it.
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      MFA_METHOD: ${MFA_METHOD:-NONE}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+    ports:
+      - "127.0.0.1:3002:3002"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - enterprise-net
+
   appointment-service:
     build: ./services/appointment-service
     environment:
@@ -46,9 +74,12 @@ services:
       DATABASE_URL: ${APPOINTMENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "true"
-      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
+      # Tokens come from identity-service (RS256); verified locally against its public keys.
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
       PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
-      IDENTITY_SVC_URL: ${IDENTITY_SVC_URL:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      IDENTITY_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       CLINICAL_SVC_URL: ${CLINICAL_SVC_URL:-}
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
@@ -61,6 +92,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      identity-service:
+        condition: service_started
     networks:
       - enterprise-net
 

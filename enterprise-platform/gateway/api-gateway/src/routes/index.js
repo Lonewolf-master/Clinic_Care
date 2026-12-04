@@ -27,6 +27,18 @@ router.use(
   })
 );
 
+// --- identity-service (M9 Identity, Access Management and Audit) ---
+// The service already serves /api/v1/..., so paths are forwarded unchanged.
+// /api/v1/internal/* is deliberately NOT routed: it is service-to-service only.
+const IDENTITY_SVC_URL = process.env.IDENTITY_SVC_URL || 'http://localhost:3002';
+router.use(
+  createProxyMiddleware({
+    target: IDENTITY_SVC_URL,
+    pathFilter: ['/api/v1/auth', '/api/v1/users', '/api/v1/audit-logs'],
+    changeOrigin: true,
+  })
+);
+
 // Mount further microservice proxy routes below:
 // Example:
 // router.use('/docs/order-service.json', createProxyMiddleware({ target: 'http://localhost:3001', pathRewrite: { '^/docs/order-service.json': '/api-docs.json' }, changeOrigin: true }));

@@ -1,0 +1,216 @@
+import { decodeJwt } from 'jose';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PASSWORD, auditRows, createTestApp, createUser } from './helpers/app.js';
+import { resetDb, testPool } from './helpers/db.js';
+
+let pool;
+let ctx;
+let admin;
+let adminToken;
+
+beforeAll(() => { pool = testPool(); });
+afterAll(async () => { await pool?.end(); });
+beforeEach(async () => {
+  await resetDb();
+  ctx = await createTestApp(pool);
+  admin = await createUser(pool, { username: 'admin_one', role: 'ADMIN', fullName: 'Admin One' });
+  adminToken = await tokenFor('admin_one');
+});
+
+async function tokenFor(username, password = PASSWORD) {
+  const res = await request(ctx.app).post('/api/v1/auth/login').send({ username, password });
+  return res.body.data.accessToken;
+}
+const as = (token) => ({
+  get: (p) => request(ctx.app).get(p).set('Authorization', `Bearer ${token}`),
+  post: (p, b) => request(ctx.app).post(p).set('Authorization', `Bearer ${token}`).send(b),
+  put: (p, b) => request(ctx.app).put(p).set('Authorization', `Bearer ${token}`).send(b),
+});
+const userRow = async (id) => (await pool.query('SELECT * FROM users WHERE user_id = $1', [id])).rows[0];
+
+describe('POST /api/v1/users (FR-IDN-06)', () => {
+  it('creates a user with a generated one-time password that must be changed at first login', async () => {
+    const res = await as(adminToken).post('/api/v1/users', { username: 'Nurse_Bih', fullName: ' Bih Example ', role: 'NURSE', email: 'bih@example.org' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.user).toMatchObject({ username: 'nurse_bih', fullName: 'Bih Example', role: 'NURSE', isActive: true, mustChangePassword: true, mfaEnabled: false });
+    expect(res.body.data.temporaryPassword).toMatch(/^.{16}$/);
+    expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|password_hash|mfaSecret/);
+
+    const login = await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_bih', password: res.body.data.temporaryPassword });
+    expect(login.body.data).toMatchObject({ refreshToken: null, user: { mustChangePassword: true } });
+
+    const [audit] = await auditRows(pool, 'USER_CREATED');
+    expect(audit).toMatchObject({ user_id: admin.user_id, role: 'ADMIN', resource_id: res.body.data.user.userId, details: { role: 'NURSE', passwordGenerated: true } });
+    expect(JSON.stringify(audit)).not.toContain(res.body.data.temporaryPassword);
+    expect((await userRow(res.body.data.user.userId)).created_by).toBe(admin.user_id);
+  });
+
+  it('accepts an Admin-chosen password (not echoed) and flags MFA for ADMIN accounts', async () => {
+    const res = await as(adminToken).post('/api/v1/users', { username: 'admin_two', fullName: 'Admin Two', role: 'ADMIN', password: 'Chosen-Pass-4$' });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ temporaryPassword: null, user: { mfaEnabled: true, mustChangePassword: true } });
+  });
+
+  it('422 lists every invalid field', async () => {
+    const res = await as(adminToken).post('/api/v1/users', { username: 'ab', role: 'Lab Tech', email: 'nope', password: 'weak' });
+    expect(res.status).toBe(422);
+    expect(res.body.error.fields.map((f) => f.field)).toEqual(['username', 'fullName', 'role', 'email', 'password']);
+  });
+
+  it('409 ERR_DUPLICATE for a taken username (case-insensitive)', async () => {
+    const res = await as(adminToken).post('/api/v1/users', { username: 'ADMIN_ONE', fullName: 'X', role: 'NURSE' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject({ code: 'ERR_DUPLICATE', message: 'That username is already taken' });
+  });
+
+  it('TC-IDN-002 / NFR-SEC-02: non-Admins get 403, anonymous callers 401', async () => {
+    await createUser(pool, { username: 'doctor_tabi', role: 'DOCTOR' });
+    const doctor = await tokenFor('doctor_tabi');
+    expect((await as(doctor).post('/api/v1/users', { username: 'x_user', fullName: 'X', role: 'NURSE' })).status).toBe(403);
+    expect((await as(doctor).get('/api/v1/users')).body.error.code).toBe('ERR_FORBIDDEN');
+    expect((await request(ctx.app).get('/api/v1/users')).status).toBe(401);
+  });
+
+  it('an Admin holding only a password-change token cannot manage users', async () => {
+    await createUser(pool, { username: 'admin_new', role: 'ADMIN', mustChangePassword: true });
+    const restricted = await tokenFor('admin_new');
+    const res = await as(restricted).get('/api/v1/users');
+    expect(res.status).toBe(403);
+    expect(res.body.error.message).toMatch(/change your password/);
+  });
+});
+
+describe('GET /api/v1/users', () => {
+  it('lists with filters and pagination, never exposing hashes', async () => {
+    await createUser(pool, { username: 'doctor_tabi', role: 'DOCTOR', fullName: 'Tabi Example' });
+    await createUser(pool, { username: 'nurse_amina', role: 'NURSE' });
+    await createUser(pool, { username: 'nurse_gone', role: 'NURSE', isActive: false });
+    await createUser(pool, { username: 'nurse_locked', role: 'NURSE', lockedAt: new Date(), failedLoginCount: 5 });
+
+    const all = await as(adminToken).get('/api/v1/users?pageSize=2');
+    expect(all.body.data.pagination).toEqual({ page: 1, pageSize: 2, total: 5, totalPages: 3 });
+    expect(all.body.data.items.map((u) => u.username)).toEqual(['admin_one', 'doctor_tabi']);
+    expect(JSON.stringify(all.body)).not.toMatch(/\$2[aby]\$/);
+
+    const nurses = await as(adminToken).get('/api/v1/users?role=NURSE&isActive=true');
+    expect(nurses.body.data.items.map((u) => u.username)).toEqual(['nurse_amina', 'nurse_locked']);
+    const locked = await as(adminToken).get('/api/v1/users?isLocked=true');
+    expect(locked.body.data.items).toEqual([expect.objectContaining({ username: 'nurse_locked', isLocked: true, failedLoginCount: 5 })]);
+    const search = await as(adminToken).get('/api/v1/users?q=tabi');
+    expect(search.body.data.items.map((u) => u.username)).toEqual(['doctor_tabi']);
+    expect((await as(adminToken).get('/api/v1/users?q=%25')).body.data.items).toEqual([]);
+
+    const bad = await as(adminToken).get('/api/v1/users?role=Doctor&isActive=yes&pageSize=500');
+    expect(bad.body.error.fields.map((f) => f.field)).toEqual(['pageSize', 'role', 'isActive']);
+  });
+
+  it('GET /{id}: Admin or a service with X-Internal-Token; 404 for unknown or malformed ids', async () => {
+    const nurse = await createUser(pool, { username: 'nurse_amina' });
+    const internal = await createTestApp(pool, { INTERNAL_SERVICE_TOKEN: 's'.repeat(40) });
+
+    expect((await as(adminToken).get(`/api/v1/users/${nurse.user_id}`)).body.data).toMatchObject({ userId: nurse.user_id, role: 'NURSE' });
+    const svc = await request(internal.app).get(`/api/v1/users/${nurse.user_id}`).set('X-Internal-Token', 's'.repeat(40));
+    expect(svc.body.data).toMatchObject({ userId: nurse.user_id, isActive: true });
+    expect((await request(internal.app).get(`/api/v1/users/${nurse.user_id}`).set('X-Internal-Token', 'wrong')).status).toBe(401);
+    expect((await request(ctx.app).get(`/api/v1/users/${nurse.user_id}`).set('X-Internal-Token', '')).status).toBe(401);
+
+    expect((await as(adminToken).get('/api/v1/users/00000000-0000-4000-8000-000000000000')).status).toBe(404);
+    expect((await as(adminToken).get('/api/v1/users/not-a-uuid')).body.error.code).toBe('ERR_NOT_FOUND');
+  });
+});
+
+describe('PUT /api/v1/users/{id}', () => {
+  it('a role change takes effect at once: sessions revoked, old access token refused, audited ROLE_CHANGED', async () => {
+    const nurse = await createUser(pool, { username: 'nurse_amina' });
+    const login = (await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).body.data;
+
+    const res = await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, { role: 'ADMIN', fullName: 'Amina Promoted' });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ role: 'ADMIN', fullName: 'Amina Promoted', mfaEnabled: true });
+    expect((await request(ctx.app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken })).status).toBe(401);
+    // the old token still says NURSE, but authorisation uses the stored role
+    expect(decodeJwt(login.accessToken).role).toBe('NURSE');
+    expect((await as(login.accessToken).get('/api/v1/users')).status).toBe(200);
+
+    expect((await auditRows(pool, 'ROLE_CHANGED'))[0].details).toMatchObject({ from: 'NURSE', to: 'ADMIN', revokedSessions: 1 });
+    expect((await auditRows(pool, 'USER_UPDATED'))[0].details).toEqual({ fields: ['fullName'] });
+  });
+
+  it('deactivation blocks login and existing tokens; reactivation is audited as USER_UPDATED', async () => {
+    const nurse = await createUser(pool, { username: 'nurse_amina' });
+    const token = await tokenFor('nurse_amina');
+    await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, { isActive: false });
+    expect((await as(token).post('/api/v1/auth/logout', { refreshToken: 'x' })).status).toBe(401);
+    expect((await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).status).toBe(401);
+    expect(await auditRows(pool, 'USER_DEACTIVATED')).toHaveLength(1);
+
+    await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, { isActive: true });
+    expect((await auditRows(pool, 'USER_UPDATED'))[0].details).toEqual({ fields: ['isActive'] });
+  });
+
+  it('an Admin cannot deactivate or demote themselves, but can edit their own name', async () => {
+    expect((await as(adminToken).put(`/api/v1/users/${admin.user_id}`, { isActive: false })).body.error).toMatchObject({
+      code: 'ERR_FORBIDDEN', message: 'Administrators cannot deactivate, demote or reset their own account',
+    });
+    expect((await as(adminToken).put(`/api/v1/users/${admin.user_id}`, { role: 'NURSE' })).status).toBe(403);
+    expect((await as(adminToken).put(`/api/v1/users/${admin.user_id}`, { fullName: 'Still Me' })).status).toBe(200);
+  });
+
+  it('two Admins demoting each other at the same moment: one wins, one active Admin always remains', async () => {
+    const other = await createUser(pool, { username: 'admin_two', role: 'ADMIN' });
+    const otherToken = await tokenFor('admin_two');
+    const results = await Promise.all([
+      as(adminToken).put(`/api/v1/users/${other.user_id}`, { role: 'NURSE' }),
+      as(otherToken).put(`/api/v1/users/${admin.user_id}`, { isActive: false }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, expect.any(Number)]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    // the loser is refused either because it is no longer an Admin (403/401) or by the last-Admin rule (422)
+    expect([401, 403, 422]).toContain(results.find((r) => r.status !== 200).status);
+    const { rows: [{ n }] } = await pool.query(`SELECT count(*)::int AS n FROM users WHERE role = 'ADMIN' AND is_active`);
+    expect(n).toBe(1);
+  });
+
+  it('422 for an empty or invalid body; 404 for an unknown user', async () => {
+    const nurse = await createUser(pool, { username: 'nurse_amina' });
+    expect((await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, {})).body.error.fields[0].field).toBe('body');
+    const bad = await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, { role: 'Nurse', isActive: 'no', email: 'x' });
+    expect(bad.body.error.fields.map((f) => f.field)).toEqual(['role', 'email', 'isActive']);
+    expect((await as(adminToken).put('/api/v1/users/00000000-0000-4000-8000-000000000000', { fullName: 'X' })).status).toBe(404);
+  });
+});
+
+describe('unlock and reset password (FR-IDN-05, SRS-SEC-09)', () => {
+  it('TC-IDN-005: unlock needs a reason, resets the counter and is audited with it', async () => {
+    const nurse = await createUser(pool, { username: 'nurse_amina', lockedAt: new Date(), failedLoginCount: 5 });
+    expect((await as(adminToken).post(`/api/v1/users/${nurse.user_id}/unlock`, {})).body.error.fields).toEqual([{ field: 'reason', message: 'is required' }]);
+    const res = await as(adminToken).post(`/api/v1/users/${nurse.user_id}/unlock`, { reason: 'Identity confirmed by phone' });
+    expect(res.body.data).toMatchObject({ isLocked: false, failedLoginCount: 0 });
+    expect((await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).status).toBe(200);
+    expect((await auditRows(pool, 'ACCOUNT_UNLOCKED'))[0]).toMatchObject({
+      user_id: admin.user_id, resource_id: nurse.user_id, details: { reason: 'Identity confirmed by phone', wasLocked: true, failedLoginCount: 5 },
+    });
+  });
+
+  it('reset gives a one-time password, forces a change and ends every session', async () => {
+    const nurse = await createUser(pool, { username: 'nurse_amina' });
+    const s = (await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).body.data;
+    const res = await as(adminToken).post(`/api/v1/users/${nurse.user_id}/reset-password`, {});
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ temporaryPassword: expect.any(String), user: { mustChangePassword: true } });
+
+    expect((await request(ctx.app).post('/api/v1/auth/refresh').send({ refreshToken: s.refreshToken })).status).toBe(401);
+    expect((await as(s.accessToken).get('/api/v1/users')).status).toBe(403); // password change pending
+    expect((await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).status).toBe(401);
+    const temp = await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: res.body.data.temporaryPassword });
+    expect(temp.body.data.refreshToken).toBeNull();
+    const [audit] = await auditRows(pool, 'PASSWORD_RESET_BY_ADMIN');
+    expect(audit.details).toEqual({ revokedSessions: 1 });
+    expect(JSON.stringify(audit)).not.toContain(res.body.data.temporaryPassword);
+  });
+
+  it('an Admin cannot reset their own password here', async () => {
+    expect((await as(adminToken).post(`/api/v1/users/${admin.user_id}/reset-password`, {})).status).toBe(403);
+  });
+});

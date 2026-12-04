@@ -28,7 +28,7 @@ const app = createApp({
   pool,
   verifyToken: createTokenVerifier(config),
   patientClient: new PatientClient({ baseUrl: config.services.patient }),
-  identityClient: new IdentityClient({ baseUrl: config.services.identity }),
+  identityClient: new IdentityClient({ baseUrl: config.services.identity, internalToken: config.identityInternalToken }),
   outbox,
   queueHub: new QueueHub(),
   routes,

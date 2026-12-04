@@ -51,7 +51,7 @@ Module M2 is the front-door operational workflow for every patient visit at **Sa
 
 The consolidated specification (`CC-M2-CONS-v1.1` §2.1) and developer spec (`CC-M2-SPEC-v1.0` §1.4) define the following role permissions. Items with cross-source differences are annotated and tracked in [`06-decisions/open-decisions.md`](../06-decisions/open-decisions.md).
 
-| Action | Nurse | Doctor | Admin | Cashier | Lab Tech | Pharmacy Tech | Notes |
+| Action | NURSE | DOCTOR | ADMIN | CASHIER | LABORATORY | PHARMACY | Notes |
 |---|---|---|---|---|---|---|---|
 | View appointment calendar / daily schedule | ✓ | ✓ *(own)* | ✓ | ✓ *(view only)* | ✗ | ✗ | Cashier field visibility requires confirmation (`OD-M2-18`). Doctor defaults to own schedule. |
 | Book appointment | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | — |

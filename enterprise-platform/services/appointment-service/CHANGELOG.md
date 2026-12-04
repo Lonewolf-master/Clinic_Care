@@ -3,6 +3,10 @@
 All notable changes to **appointment-service** (ClinicCare M2 — Appointment & Queue Management) are documented here.
 
 ## [Unreleased]
+### Changed
+- **BREAKING CHANGE:** role names follow identity-svc (M9): `DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN` (were `Doctor`, `Nurse`, `Lab Tech`, `Pharmacy Tech`, `Cashier`, `Admin`). Tokens with the old names are refused (401). Migration: issue tokens from identity-svc. Permission matrix unchanged.
+- Doctor lookup calls identity-svc `GET /api/v1/users/{id}` (was `/api/users/{id}`) with `X-Internal-Token` (`IDENTITY_INTERNAL_TOKEN`) instead of the caller's token; deactivated doctors count as not found.
+- New config `JWT_ISSUER` (checks the `iss` claim) and `IDENTITY_INTERNAL_TOKEN`. Docker Compose now verifies tokens with identity-svc's JWKS (`JWKS_URL`) instead of `JWT_SECRET`. Tokens without a `name` claim show `username`.
 ### Added
 - Neon Postgres as the hosted development database (direct endpoint, `sslmode=verify-full`); verified: all migrations applied, `/health/ready` ready, gateway requests and audited writes. Docker Compose reads `APPOINTMENT_DATABASE_URL` (falls back to the local Postgres container).
 - OpenAPI 3.0.3 contract `openapi/openapi.yaml` covering every route, served as `GET /docs/openapi.json` with Swagger UI at `/docs` (Try it out, bearer Authorize) when `API_DOCS_ENABLED` (default on outside production). Contract test fails on undocumented or phantom routes.
