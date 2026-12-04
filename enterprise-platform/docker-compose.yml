@@ -8,14 +8,16 @@ services:
     environment:
       - PORT=8000
       - NODE_ENV=development
-      - APPOINTMENT_SVC_URL=http://appointment-service:3001
-      - IDENTITY_SVC_URL=http://identity-service:3002
-      - PHARMACY_SVC_URL=http://pharmacy-service:3005
-      - BILLING_SVC_URL=http://billing-service:3006
-      - REPORTING_SVC_URL=http://reporting-service:3007
+      # Names read by gateway/api-gateway/src/config/services.json (targetEnv).
+      - APPOINTMENT_SERVICE_URL=http://appointment-service:3001
+      - IDENTITY_SERVICE_URL=http://identity-service:3002
+      - PHARMACY_SERVICE_URL=http://pharmacy-service:3005
+      - BILLING_SERVICE_URL=http://billing-service:3006
+      - REPORTING_SERVICE_URL=http://reporting-service:3007
+      - NOTIFICATION_SERVICE_URL=http://notification-service:3008
+      - PATIENT_SERVICE_URL=http://patient-service:8002
+      - LABORATORY_SERVICE_URL=http://laboratory-service:3004
       - MATERNITY_SVC_URL=http://maternity-service:8008
-      - PATIENT_SVC_URL=http://patient-service:8002
-      - NOTIFICATION_SVC_URL=http://notification-service:3008
     depends_on:
       - appointment-service
       - identity-service
@@ -25,6 +27,7 @@ services:
       - maternity-service
       - patient-service
       - notification-service
+      - laboratory-service
     networks:
       - enterprise-net
 
@@ -286,6 +289,35 @@ services:
       IDENTITY_SVC_URL: http://identity-service:3002
     ports:
       - "127.0.0.1:3008:3008"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  laboratory-service:
+    build: ./services/laboratory-service
+    environment:
+      PORT: 3004
+      NODE_ENV: production
+      # Neon: set LABORATORY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${LABORATORY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: laboratory_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${LABORATORY_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      # Required: 32 bytes (hex or base64). Encrypts PHI at rest; losing it makes stored results unreadable. Never commit it.
+      LAB_PHI_ENCRYPTION_KEY: ${LAB_PHI_ENCRYPTION_KEY:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      CLINIC_NAME: ${CLINIC_NAME:-Santé Plus Polyclinic}
+      CLINIC_ADDRESS: ${CLINIC_ADDRESS:-}
+    ports:
+      - "127.0.0.1:3004:3004"
     depends_on:
       postgres:
         condition: service_healthy

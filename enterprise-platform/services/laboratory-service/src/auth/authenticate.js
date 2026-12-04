@@ -1,0 +1,43 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { authRequired, forbidden, tokenInvalid } from '../http/errors.js';
+import { ALL_ROLES, PERMISSIONS } from './roles.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Verifies identity-svc access tokens locally (NFR-SEC-02, security-privacy.md): RS256 against
+ * JWKS_URL in every real deployment; HS256 with JWT_SECRET only for local tests. Tokens with a
+ * `scope` (password-change, MFA challenge) or an unknown role are refused.
+ */
+export function createTokenVerifier({ jwksUrl, jwtSecret, issuer }) {
+  const key = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : new TextEncoder().encode(jwtSecret);
+  const algorithms = jwksUrl ? ['RS256'] : ['HS256'];
+  return async (token) => {
+    const { payload } = await jwtVerify(token, key, { algorithms, ...(issuer ? { issuer } : {}) });
+    if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) throw new Error('sub is not a UUID');
+    if (payload.scope !== undefined) throw new Error('restricted token');
+    if (!ALL_ROLES.includes(payload.role)) throw new Error('unknown role');
+    return { userId: payload.sub.toLowerCase(), role: payload.role, username: typeof payload.username === 'string' ? payload.username : null };
+  };
+}
+
+/** Requires `Authorization: Bearer <token>`; sets req.user = { userId, role, username }. */
+export function authenticate(verify) {
+  return async (req, _res, next) => {
+    const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') ?? '');
+    if (!match) return next(authRequired());
+    try {
+      req.user = await verify(match[1].trim());
+      return next();
+    } catch {
+      return next(tokenInvalid());
+    }
+  };
+}
+
+/** 403 unless the caller's role holds `action` (roles.js). */
+export const authorize = (action) => {
+  const allowed = PERMISSIONS[action];
+  if (!allowed) throw new Error(`Unknown permission ${action}`);
+  return (req, _res, next) => next(allowed.includes(req.user?.role) ? undefined : forbidden());
+};

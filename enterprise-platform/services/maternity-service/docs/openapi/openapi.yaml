@@ -287,7 +287,7 @@ paths:
             schema: { $ref: '#/components/schemas/LabourEpisodeRequest' }
             example: { pregnancyId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17, startedAt: '2026-11-20T04:30:00.000Z' }
       responses:
-        '201': { description: Episode created., content: { application/json: { schema: { $ref: '#/components/schemas/LabourSuccess' } } }
+        '201': { description: Episode created., content: { application/json: { schema: { $ref: '#/components/schemas/LabourSuccess' } } } }
         '200': { $ref: '#/components/responses/IdempotentReplay' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -317,7 +317,7 @@ paths:
             schema: { $ref: '#/components/schemas/PartographRequest' }
             example: { observedAt: '2026-11-20T05:00:00.000Z', observations: { cervicalDilation: 3, maternalPulse: 80 } }
       responses:
-        '201': { description: Observation stored., content: { application/json: { schema: { $ref: '#/components/schemas/PartographSuccess' } } }
+        '201': { description: Observation stored., content: { application/json: { schema: { $ref: '#/components/schemas/PartographSuccess' } } } }
         '200': { $ref: '#/components/responses/IdempotentReplay' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -377,7 +377,7 @@ paths:
             schema: { $ref: '#/components/schemas/DeliveryRequest' }
             example: { deliveredAt: '2026-11-20T12:15:00.000Z', modeOfDelivery: null, birthWeight: null, babySex: null }
       responses:
-        '201': { description: Delivery outcome stored., content: { application/json: { schema: { $ref: '#/components/schemas/DeliverySuccess' } } }
+        '201': { description: Delivery outcome stored., content: { application/json: { schema: { $ref: '#/components/schemas/DeliverySuccess' } } } }
         '200': { $ref: '#/components/responses/IdempotentReplay' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -392,7 +392,7 @@ paths:
       description: Unauthenticated process probe. No database call and no PHI returned. Not routed to the patient plane.
       security: []
       responses:
-        '200': { description: Process is alive., content: { application/json: { schema: { $ref: '#/components/schemas/HealthSuccess' } } }
+        '200': { description: Process is alive., content: { application/json: { schema: { $ref: '#/components/schemas/HealthSuccess' } } } }
   /health/ready:
     get:
       tags: [Health]
@@ -401,7 +401,7 @@ paths:
       description: Unauthenticated probe that checks the Maternity schema/table. Returns 503 unless migrations have run and database is reachable.
       security: []
       responses:
-        '200': { description: Database is ready., content: { application/json: { schema: { $ref: '#/components/schemas/HealthSuccess' } } }
+        '200': { description: Database is ready., content: { application/json: { schema: { $ref: '#/components/schemas/HealthSuccess' } } } }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
 components:
   securitySchemes:

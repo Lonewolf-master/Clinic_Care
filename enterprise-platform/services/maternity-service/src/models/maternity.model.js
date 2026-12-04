@@ -14,6 +14,7 @@ const visitColumns = `
   risk_description AS "riskDescription", clinical_notes AS "clinicalNotes",
   next_visit_date AS "nextVisitDate", schedule_override_reason AS "scheduleOverrideReason",
   recorded_by AS "recordedBy", recorded_at AS "recordedAt"`;
+
 export function createMaternityModel(pool) {
   const query = (text, values) => pool.query(text, values);
   return {
@@ -62,11 +63,7 @@ export function createMaternityModel(pool) {
           ORDER BY created_at DESC, pregnancy_id LIMIT $2 OFFSET $3`,
         [patientId, limit, offset],
       );
-      return { rows: rows.map((row) => {
-        const result = { ...row };
-        delete result.total;
-        return result;
-      }), total: rows[0]?.total ?? 0 };
+      return { rows: rows.map(({ total: _total, ...row }) => row), total: rows[0]?.total ?? 0 };
     },
     async createSchedule(record) {
       const { rows } = await query(
