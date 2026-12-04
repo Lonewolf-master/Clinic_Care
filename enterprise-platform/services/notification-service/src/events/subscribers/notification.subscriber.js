@@ -16,7 +16,8 @@ export async function consumeDomainEvent(repository, input, config) {
   const messages = event.messages.map((message) => {
     if (!message.recipientPhone) return message;
     const encryptedPhone = encryptPhone(message.recipientPhone, config.encryptionKey);
-    const { recipientPhone, ...safeMessage } = message;
+    const safeMessage = { ...message };
+    delete safeMessage.recipientPhone;
     return { ...safeMessage, encryptedPhone };
   });
   return repository.persistEvent({ ...event, payloadHash, messages });

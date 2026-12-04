@@ -8,7 +8,9 @@
     "shared/*"
   ],
   "scripts": {
-    "create:service": "bash scripts/create-service.sh",
+    "dev": "node scripts/run-all.js dev",
+    "start": "node scripts/run-all.js start",
+    "create:service": "bash scripts/microservice.sh",
     "dev:gateway": "npm --workspace=gateway/api-gateway run dev",
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",

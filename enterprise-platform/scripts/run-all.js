@@ -1,0 +1,120 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const mode = process.argv[2] === 'start' ? 'start' : 'dev';
+const failFast = process.argv.includes('--fail-fast');
+const rootDir = path.resolve(__dirname, '..');
+
+function loadDotEnv(dir) {
+  const envFile = path.join(dir, '.env');
+  const parsed = {};
+  if (!fs.existsSync(envFile)) return parsed;
+  for (const rawLine of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    parsed[key] = val;
+  }
+  return parsed;
+}
+
+function discoverWorkspaces() {
+  const targets = [];
+
+  const gatewayDir = path.join(rootDir, 'gateway', 'api-gateway');
+  if (fs.existsSync(path.join(gatewayDir, 'package.json'))) {
+    targets.push({ name: 'api-gateway', cwd: gatewayDir, critical: true });
+  }
+
+  const servicesRoot = path.join(rootDir, 'services');
+  if (fs.existsSync(servicesRoot)) {
+    for (const entry of fs.readdirSync(servicesRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const serviceDir = path.join(servicesRoot, entry.name);
+      if (fs.existsSync(path.join(serviceDir, 'package.json'))) {
+        targets.push({ name: entry.name, cwd: serviceDir, critical: false });
+      }
+    }
+  }
+
+  return targets;
+}
+
+function prefixStream(stream, prefix, output) {
+  let buffer = '';
+  stream.on('data', (chunk) => {
+    buffer += chunk.toString();
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      output.write(`[${prefix}] ${line}\n`);
+    }
+  });
+  stream.on('end', () => {
+    if (buffer.length > 0) {
+      output.write(`[${prefix}] ${buffer}\n`);
+    }
+  });
+}
+
+const targets = discoverWorkspaces();
+
+if (targets.length === 0) {
+  console.error('No gateway or services with package.json found.');
+  process.exit(1);
+}
+
+console.log(`Starting ${targets.length} service(s) in "${mode}" mode: ${targets.map((t) => t.name).join(', ')}`);
+
+const children = [];
+let shuttingDown = false;
+
+function shutdown(signal = 'SIGTERM') {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const child of children) {
+    if (!child.killed) {
+      child.kill(signal);
+    }
+  }
+}
+
+for (const target of targets) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(target.cwd, 'package.json'), 'utf8'));
+  const scriptName = pkg.scripts && pkg.scripts[mode] ? mode : 'start';
+  const serviceEnv = loadDotEnv(target.cwd);
+
+  const child = spawn('npm', ['run', scriptName], {
+    cwd: target.cwd,
+    env: { ...serviceEnv, ...process.env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  prefixStream(child.stdout, target.name, process.stdout);
+  prefixStream(child.stderr, target.name, process.stderr);
+
+  child.on('exit', (code, signal) => {
+    if (shuttingDown) return;
+    if (code !== 0) {
+      if (target.critical || failFast) {
+        console.error(`[${target.name}] exited unexpectedly (code=${code}, signal=${signal}). Stopping all services...`);
+        shutdown('SIGTERM');
+        process.exitCode = code || 1;
+      } else {
+        console.warn(`[${target.name}] stopped (code=${code}, signal=${signal}). Check its .env / PostgreSQL connection; API Gateway remains running.`);
+      }
+    }
+  });
+
+  children.push(child);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

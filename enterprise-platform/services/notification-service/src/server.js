@@ -1,10 +1,13 @@
-require('dotenv').config();
-const app = require('./app');
-const { initSubscribers } = require('./events/subscribers/notification.subscriber');
+import 'dotenv/config';
+import app from './app.js';
 
 const PORT = process.env.PORT || 3008;
 
-app.listen(PORT, async () => {
-  await initSubscribers();
-  console.log(`🚀 notification-service running on port ${PORT}`);
+app.listen(PORT, () => {
+  console.log(JSON.stringify({
+    level: 'info',
+    service: 'notification-service',
+    message: 'Notification Service listening.',
+    port: PORT,
+  }));
 });

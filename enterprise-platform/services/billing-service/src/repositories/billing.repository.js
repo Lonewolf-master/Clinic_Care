@@ -563,7 +563,6 @@ export class BillingRepository {
       const tariff = tariffResult.rows[0];
       const unitPriceXaf = parseXafAmount(tariff.unit_price_xaf, { allowZero: true });
       const lineTotalXaf = multiplyXaf(unitPriceXaf, event.data.quantity);
-      const subtotalXaf = addXaf(BigInt(invoice.subtotalXaf), lineTotalXaf);
       const lineInsert = await client.query(
         `INSERT INTO billing_invoice_line_items
           (line_item_id, invoice_id, source_service, source_entity_id, source_event_id,

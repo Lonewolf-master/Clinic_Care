@@ -1,9 +1,9 @@
-const express = require('express');
-const controller = require('../controllers/notification.controller');
+import express from 'express';
+import { getAll, create } from '../controllers/notification.controller.js';
 
 const router = express.Router();
 
-router.get('/', controller.getAll);
-router.post('/', controller.create);
+router.get('/', getAll);
+router.post('/', create);
 
-module.exports = router;
+export default router;

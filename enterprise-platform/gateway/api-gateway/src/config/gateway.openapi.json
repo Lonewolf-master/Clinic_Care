@@ -1,0 +1,40 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ClinicCare API Gateway",
+    "version": "1.0.0",
+    "description": "Edge entry point and unified Swagger portal for ClinicCare microservices. Select a microservice from the top-right 'Select a definition' menu as services are registered."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000",
+      "description": "Local API Gateway"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getGatewayHealth",
+        "tags": ["Gateway"],
+        "summary": "API Gateway liveness check",
+        "description": "Returns liveness status for the ClinicCare API Gateway and attaches an x-correlation-id response header.",
+        "responses": {
+          "200": {
+            "description": "API Gateway is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "OK" },
+                    "service": { "type": "string", "example": "api-gateway" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

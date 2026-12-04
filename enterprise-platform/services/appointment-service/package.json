@@ -24,6 +24,6 @@
   },
   "devDependencies": {
     "supertest": "^7.0.0",
-    "vitest": "^3.0.7"
+    "vitest": "4.1.12"
   }
 }
