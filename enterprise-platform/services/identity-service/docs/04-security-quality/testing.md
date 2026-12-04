@@ -41,6 +41,7 @@ Run `npx vitest run` in `services/identity-service` (needs local Postgres on `lo
 | `test/auth.test.js` | TC-IDN-001 login + RS256/JWKS, SRS-ERR-07 generic failures, TC-IDN-005 lockout incl. concurrent failures, refresh rotation and reuse detection, logout, TC-SEC-001 tampered/foreign tokens, SRS-SEC-09 temporary password, SRS-BRL-08 password rules, TC-SEC-008 bcrypt cost, TC-IDN-003 audit immutability (UPDATE/DELETE/TRUNCATE) |
 | `test/users.test.js` | FR-IDN-06 create/list/get/update, TC-IDN-002 RBAC (403/401), role change and deactivation revoking sessions, Admin self-protection, concurrent demotion keeps one Admin, FR-IDN-05 unlock with reason, admin password reset |
 | `test/audit.test.js` | FR-IDN-03 search filters/pagination/validation, no mutation routes, SRS-SEC-14 CSV export (formula neutralising, `AUDIT_EXPORT` entry), internal append (idempotent on `eventId`, validation, token), token introspection |
+| `test/mfa.test.js` | RFC 6238 vectors, ±1 step, replay refusal, AES-256-GCM tamper detection, FR-IDN-04 challenge token scope, enrolment, no re-enrolment without Admin reset, wrong codes → lockout (no reset by re-login), password change then MFA, introspection, Admin reset-mfa, MFA off by default |
 | `test/platform.test.js` | health probes, OpenAPI contract = registered routes, configuration guards, bootstrap Admin |
 
 Manual check: start the service, open `http://localhost:3002/docs`, log in as the bootstrap Admin, change the password, log in again, **Authorize**, then create a user and search `/audit-logs`.

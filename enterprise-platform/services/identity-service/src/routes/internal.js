@@ -1,7 +1,7 @@
 import express from 'express';
 import { appendAudit } from '../audit/service.js';
 import { requireInternal } from '../auth/internal.js';
-import { PASSWORD_CHANGE_SCOPE, verifyAccessToken } from '../auth/tokens.js';
+import { verifyAccessToken } from '../auth/tokens.js';
 import { sendSuccess } from '../http/envelope.js';
 import { FieldErrors, asyncHandler } from '../http/errors.js';
 
@@ -34,7 +34,7 @@ export function internalRoutes(deps) {
     const { rows: [u] } = await deps.pool.query(
       'SELECT user_id, username, role, is_active, locked_at, must_change_password FROM users WHERE user_id = $1', [claims.sub],
     );
-    const active = Boolean(u && u.is_active && !u.locked_at && !u.must_change_password && claims.scope !== PASSWORD_CHANGE_SCOPE);
+    const active = Boolean(u && u.is_active && !u.locked_at && !u.must_change_password && claims.scope === undefined);
     return sendSuccess(req, res, active
       ? { active, userId: u.user_id, username: u.username, role: u.role, expiresAt: new Date(claims.exp * 1000).toISOString() }
       : { active: false });

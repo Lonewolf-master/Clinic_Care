@@ -23,7 +23,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await truncateAll(pool);
-  nurseAuth = await bearer({ role: 'Nurse' });
+  nurseAuth = await bearer({ role: 'NURSE' });
 });
 
 /** A fresh app with the given policy env, one patient (with phone) and one doctor, plus request helpers. */
@@ -31,7 +31,7 @@ async function setup(env = {}) {
   const ctx = createTestApp(pool, { env });
   const patient = ctx.patientClient.add({ patientName: 'Jean Mbah', patientPhone: '+237670000000' });
   const doctor = ctx.identityClient.add({ doctorName: 'Dr. Tabi' });
-  const doctorAuth = await bearer({ role: 'Doctor', sub: doctor.doctorId });
+  const doctorAuth = await bearer({ role: 'DOCTOR', sub: doctor.doctorId });
   const send = (method, path, body = {}, auth = nurseAuth) =>
     request(ctx.app)[method](path).set('Authorization', auth).send(body);
   const s = {
@@ -301,7 +301,7 @@ describe('two-step call (OD-M2-06, QUEUE_TWO_STEP_CALL)', () => {
     await s.call(b.queueEntryId);
     expect((await s.start(a.queueEntryId)).status).toBe(200);
     expect((await s.start(b.queueEntryId)).body.error.code).toBe('ANOTHER_IN_PROGRESS');
-    const stranger = await bearer({ role: 'Doctor', sub: randomUUID() });
+    const stranger = await bearer({ role: 'DOCTOR', sub: randomUUID() });
     expect((await s.start(b.queueEntryId, stranger)).status).toBe(403);
   });
 

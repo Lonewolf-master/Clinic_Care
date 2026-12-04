@@ -4,7 +4,7 @@ import { authenticate, authorize } from '../auth/authenticate.js';
 import { hasInternalToken } from '../auth/internal.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
-import { createUser, getUser, listUsers, resetPassword, unlockUser, updateUser } from '../users/service.js';
+import { createUser, getUser, listUsers, resetMfa, resetPassword, unlockUser, updateUser } from '../users/service.js';
 
 /** /api/v1/users/* — FR-IDN-05/06, SRS-SEC-09. Admin only, except GET /{id} for sibling services. */
 export function userRoutes(deps) {
@@ -22,5 +22,6 @@ export function userRoutes(deps) {
   router.put('/:id', admin, run((req) => updateUser(deps, req.params.id, req.body, req.user, auditContext(req))));
   router.post('/:id/unlock', admin, run((req) => unlockUser(deps, req.params.id, req.body, auditContext(req))));
   router.post('/:id/reset-password', admin, run((req) => resetPassword(deps, req.params.id, req.user, auditContext(req))));
+  router.post('/:id/reset-mfa', admin, run((req) => resetMfa(deps, req.params.id, req.user, auditContext(req))));
   return router;
 }

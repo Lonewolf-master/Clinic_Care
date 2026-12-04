@@ -26,6 +26,8 @@ export function authenticate({ keys, config, pool }, { allowPasswordChange = fal
       );
       if (!user || !user.is_active || user.locked_at) throw tokenInvalid();
 
+      // Only full tokens (no scope) and password-change tokens are accepted here; an MFA challenge token is not.
+      if (claims.scope !== undefined && claims.scope !== PASSWORD_CHANGE_SCOPE) throw tokenInvalid();
       const restricted = claims.scope === PASSWORD_CHANGE_SCOPE;
       if ((restricted || user.must_change_password) && !allowPasswordChange) throw forbidden('PASSWORD_CHANGE_REQUIRED');
 

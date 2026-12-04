@@ -1,7 +1,7 @@
 import express from 'express';
 import { auditContext } from '../audit/records.js';
 import { authenticate } from '../auth/authenticate.js';
-import { changePassword, login, logout, refresh } from '../auth/session.js';
+import { changePassword, login, logout, refresh, setupMfa, verifyMfa } from '../auth/session.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
 
@@ -12,6 +12,10 @@ export function authRoutes(deps) {
   router.post('/login', asyncHandler(async (req, res) => sendSuccess(req, res, await login(deps, req.body, auditContext(req)))));
 
   router.post('/refresh', asyncHandler(async (req, res) => sendSuccess(req, res, await refresh(deps, req.body, auditContext(req)))));
+
+  // FR-IDN-04 (OD-02): second step of an Admin login; the body carries the challenge token from /login.
+  router.post('/mfa/setup', asyncHandler(async (req, res) => sendSuccess(req, res, await setupMfa(deps, req.body, auditContext(req)))));
+  router.post('/mfa/verify', asyncHandler(async (req, res) => sendSuccess(req, res, await verifyMfa(deps, req.body, auditContext(req)))));
 
   router.post('/logout', authenticate(deps, { allowPasswordChange: true }), asyncHandler(async (req, res) =>
     sendSuccess(req, res, await logout(deps, req.body, req.user, auditContext(req)))));

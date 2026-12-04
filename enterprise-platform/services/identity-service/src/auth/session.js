@@ -1,8 +1,10 @@
 import { SYSTEM_USER_ID, UNKNOWN_ROLE, recordAudit } from '../audit/records.js';
 import { withTransaction } from '../db/pool.js';
-import { FieldErrors, forbidden, invalidCredentials, tokenInvalid } from '../http/errors.js';
+import { AppError, FieldErrors, forbidden, invalidCredentials, tokenInvalid } from '../http/errors.js';
 import { burnTime, hashPassword, passwordProblem, verifyPassword } from './passwords.js';
-import { hashRefreshToken, newRefreshToken, signAccessToken } from './tokens.js';
+import { open, seal } from './secret-box.js';
+import { MFA_CHALLENGE_SCOPE, hashRefreshToken, newRefreshToken, signAccessToken, verifyAccessToken } from './tokens.js';
+import { generateTotpSecret, matchTotp, otpauthUri } from './totp.js';
 
 const nonEmptyString = (v) => typeof v === 'string' && v.length > 0;
 
@@ -19,6 +21,58 @@ async function issueSession(client, { keys, config }, user, { expiresAt = null }
   );
   const accessToken = await signAccessToken(keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, user);
   return { tokenId: row.token_id, accessToken, refreshToken, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer' };
+}
+
+/**
+ * One failed attempt (wrong password or wrong MFA code) towards lockout (FR-IDN-05, SRS-BRL-09).
+ * data-integrity.md §2: row-locked read-then-update, so concurrent failures are counted exactly and
+ * `lockedNow` is true for exactly one request (one ACCOUNT_LOCKED audit row) even when many race.
+ */
+async function countFailedAttempt({ pool, config }, user, audit) {
+  const counted = await withTransaction(pool, async (client) => {
+    const { rows: [before] } = await client.query('SELECT locked_at FROM users WHERE user_id = $1 FOR UPDATE', [user.user_id]);
+    const { rows: [after] } = await client.query(
+      `UPDATE users
+          SET failed_login_count = LEAST(failed_login_count + 1, $2),
+              locked_at = CASE WHEN failed_login_count + 1 >= $2 THEN COALESCE(locked_at, NOW()) ELSE locked_at END
+        WHERE user_id = $1
+        RETURNING failed_login_count, locked_at`,
+      [user.user_id, config.maxFailedLogins],
+    );
+    return { failedLoginCount: after.failed_login_count, lockedNow: !before.locked_at && Boolean(after.locked_at) };
+  });
+  if (counted.lockedNow) {
+    await recordAudit(pool, {
+      ...audit, actorId: user.user_id, actorRole: user.role, action: 'ACCOUNT_LOCKED', resourceType: 'USER',
+      resourceId: user.user_id, outcome: 'DENIED', details: { failedLoginCount: counted.failedLoginCount },
+    });
+  }
+}
+
+/** Admin MFA applies when TOTP is switched on and the account is flagged (FR-IDN-04, OD-02). */
+export const mfaRequired = (config, user) => config.mfaMethod === 'TOTP' && user.mfa_enabled;
+
+/** Completes a login: resets the counter, records LOGIN_SUCCESS and issues the session (or a password-change token). */
+async function completeLogin(deps, client, userId, audit, extraDetails = {}) {
+  const { config } = deps;
+  const { rows: [fresh] } = await client.query(
+    `UPDATE users SET failed_login_count = 0, last_login_at = NOW() WHERE user_id = $1 RETURNING *`, [userId],
+  );
+  const details = { ...extraDetails, ...(fresh.must_change_password ? { passwordChangeRequired: true } : {}) };
+  await recordAudit(client, {
+    ...audit, actorId: fresh.user_id, actorRole: fresh.role, action: 'LOGIN_SUCCESS', resourceType: 'SESSION',
+    resourceId: fresh.user_id, details: Object.keys(details).length ? details : null,
+  });
+
+  // SRS-SEC-09: after an Admin reset, only a restricted token that can change the password.
+  if (fresh.must_change_password) {
+    const accessToken = await signAccessToken(
+      deps.keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, fresh, { restricted: true },
+    );
+    return { accessToken, refreshToken: null, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer', user: publicUser(fresh) };
+  }
+  const { tokenId, ...session } = await issueSession(client, deps, fresh);
+  return { ...session, user: publicUser(fresh) };
 }
 
 const publicUser = (u) => ({
@@ -69,26 +123,7 @@ export async function login(deps, body, audit) {
   if (!user.is_active) throw await fail('INACTIVE');
 
   if (!passwordOk) {
-    // data-integrity.md §2: row-locked read-then-update, so concurrent failures are counted exactly and
-    // `lockedNow` is true for exactly one request (one ACCOUNT_LOCKED audit row) even when many race.
-    const counted = await withTransaction(pool, async (client) => {
-      const { rows: [before] } = await client.query('SELECT locked_at FROM users WHERE user_id = $1 FOR UPDATE', [user.user_id]);
-      const { rows: [after] } = await client.query(
-        `UPDATE users
-            SET failed_login_count = LEAST(failed_login_count + 1, $2),
-                locked_at = CASE WHEN failed_login_count + 1 >= $2 THEN COALESCE(locked_at, NOW()) ELSE locked_at END
-          WHERE user_id = $1
-          RETURNING failed_login_count, locked_at`,
-        [user.user_id, config.maxFailedLogins],
-      );
-      return { failed_login_count: after.failed_login_count, lockedNow: !before.locked_at && Boolean(after.locked_at) };
-    });
-    if (counted.lockedNow) {
-      await recordAudit(pool, {
-        ...audit, actorId: user.user_id, actorRole: user.role, action: 'ACCOUNT_LOCKED', resourceType: 'USER',
-        resourceId: user.user_id, outcome: 'DENIED', details: { failedLoginCount: counted.failed_login_count },
-      });
-    }
+    await countFailedAttempt(deps, user, audit);
     throw await fail(user.locked_at ? 'BAD_PASSWORD_WHILE_LOCKED' : 'BAD_PASSWORD');
   }
 
@@ -100,27 +135,104 @@ export async function login(deps, body, audit) {
     throw forbidden('ACCOUNT_LOCKED');
   }
 
-  return withTransaction(pool, async (client) => {
-    const { rows: [fresh] } = await client.query(
-      `UPDATE users SET failed_login_count = 0, last_login_at = NOW() WHERE user_id = $1 RETURNING *`, [user.user_id],
-    );
-    await recordAudit(client, {
-      ...audit, actorId: fresh.user_id, actorRole: fresh.role, action: 'LOGIN_SUCCESS', resourceType: 'SESSION',
-      resourceId: fresh.user_id, details: fresh.must_change_password ? { passwordChangeRequired: true } : null,
+  // FR-IDN-04: an Admin with MFA gets a short challenge token instead of a session. The failed-login
+  // counter is NOT reset here, so wrong codes and repeated password logins cannot dodge the lockout.
+  // A pending password change comes first; MFA is asked at the next login.
+  if (mfaRequired(config, user) && !user.must_change_password) {
+    await recordAudit(pool, {
+      ...audit, actorId: user.user_id, actorRole: user.role, action: 'LOGIN_MFA_CHALLENGE', resourceType: 'SESSION',
+      resourceId: user.user_id, details: { enrolled: user.mfa_enrolled_at !== null },
     });
+    const challengeToken = await signAccessToken(
+      deps.keys, { issuer: config.jwt.issuer, ttlSec: config.mfaChallengeTtlSec }, user, { scope: MFA_CHALLENGE_SCOPE },
+    );
+    return { mfaRequired: true, mfaEnrolled: user.mfa_enrolled_at !== null, challengeToken, expiresIn: config.mfaChallengeTtlSec };
+  }
 
-    // SRS-SEC-09: after an Admin reset, only a restricted token that can change the password.
-    if (fresh.must_change_password) {
-      const accessToken = await signAccessToken(
-        deps.keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, fresh, { restricted: true },
-      );
-      return {
-        accessToken, refreshToken: null, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer', user: publicUser(fresh),
-      };
-    }
-    const { tokenId, ...session } = await issueSession(client, deps, fresh);
-    return { ...session, user: publicUser(fresh) };
+  return withTransaction(pool, (client) => completeLogin(deps, client, user.user_id, audit));
+}
+
+/** Verifies an MFA challenge token; the user must still be active and unlocked. */
+async function challengeUser({ pool, keys, config }, challengeToken) {
+  let claims;
+  try {
+    claims = await verifyAccessToken(keys, config.jwt, challengeToken);
+  } catch {
+    throw tokenInvalid();
+  }
+  if (claims.scope !== MFA_CHALLENGE_SCOPE) throw tokenInvalid();
+  const { rows: [user] } = await pool.query('SELECT * FROM users WHERE user_id = $1', [claims.sub]);
+  if (!user || !user.is_active || !mfaRequired(config, user)) throw tokenInvalid();
+  if (user.locked_at) throw forbidden('ACCOUNT_LOCKED');
+  return user;
+}
+
+function requireChallenge(body) {
+  if (!nonEmptyString(body?.challengeToken)) {
+    const e = new FieldErrors();
+    e.add('challengeToken', 'REQUIRED');
+    e.throwIfAny();
+  }
+}
+
+/**
+ * POST /api/v1/auth/mfa/setup — first-time enrolment only. Returns a new TOTP secret and its
+ * otpauth:// URI (for a QR code) once; it becomes active when the first code is verified.
+ * An enrolled account cannot be re-enrolled with just a password: an Admin must reset its MFA.
+ */
+export async function setupMfa(deps, body, audit) {
+  requireChallenge(body);
+  const user = await challengeUser(deps, body.challengeToken);
+  if (user.mfa_enrolled_at) throw forbidden('MFA_ALREADY_ENROLLED');
+  const secret = generateTotpSecret();
+  await deps.pool.query(
+    'UPDATE users SET mfa_secret_encrypted = $2, mfa_last_step = NULL WHERE user_id = $1 AND mfa_enrolled_at IS NULL',
+    [user.user_id, seal(deps.config.mfaEncryptionKey, secret)],
+  );
+  await recordAudit(deps.pool, {
+    ...audit, actorId: user.user_id, actorRole: user.role, action: 'MFA_SETUP_STARTED', resourceType: 'USER', resourceId: user.user_id,
   });
+  return { secret, otpauthUri: otpauthUri({ issuer: deps.config.mfaIssuerLabel, account: user.username, secret }) };
+}
+
+/**
+ * POST /api/v1/auth/mfa/verify — FR-IDN-04. Checks the 6-digit code (±30 s, never the same code
+ * twice) and issues the session. A wrong code counts towards lockout like a wrong password.
+ * The first correct code after setup completes enrolment (MFA_ENROLLED).
+ */
+export async function verifyMfa(deps, body, audit) {
+  requireChallenge(body);
+  const e = new FieldErrors();
+  if (!nonEmptyString(body?.code)) e.add('code', 'REQUIRED');
+  e.throwIfAny();
+  const user = await challengeUser(deps, body.challengeToken);
+  const actor = { ...audit, actorId: user.user_id, actorRole: user.role };
+  if (!user.mfa_secret_encrypted) throw forbidden('MFA_NOT_SET_UP');
+
+  const secret = open(deps.config.mfaEncryptionKey, user.mfa_secret_encrypted);
+  const step = matchTotp(secret, String(body.code).trim(), { lastStep: user.mfa_last_step === null ? null : Number(user.mfa_last_step) });
+  const fail = async (reason) => {
+    await recordAudit(deps.pool, { ...actor, action: 'MFA_FAILURE', resourceType: 'SESSION', resourceId: user.user_id, outcome: 'FAILURE', details: { reason } });
+    await countFailedAttempt(deps, user, audit);
+    return new AppError(401, 'ERR_TOKEN_INVALID', 'MFA_CODE_INVALID');
+  };
+  if (step === null) throw await fail('BAD_CODE');
+
+  const result = await withTransaction(deps.pool, async (client) => {
+    // Accept each time step once, even under concurrent requests with the same code.
+    const { rowCount } = await client.query(
+      `UPDATE users SET mfa_last_step = $2, mfa_enrolled_at = COALESCE(mfa_enrolled_at, NOW())
+        WHERE user_id = $1 AND locked_at IS NULL AND (mfa_last_step IS NULL OR mfa_last_step < $2)`,
+      [user.user_id, step],
+    );
+    if (!rowCount) return null;
+    if (!user.mfa_enrolled_at) {
+      await recordAudit(client, { ...actor, action: 'MFA_ENROLLED', resourceType: 'USER', resourceId: user.user_id });
+    }
+    return completeLogin(deps, client, user.user_id, audit, { mfa: 'TOTP' });
+  });
+  if (!result) throw await fail('CODE_REUSED');
+  return result;
 }
 
 /**
@@ -236,6 +348,13 @@ export async function changePassword(deps, body, user, audit) {
       ...audit, action: 'PASSWORD_CHANGED', resourceType: 'USER', resourceId: user.userId,
       details: { wasTemporary: row.must_change_password, revokedSessions: revoked },
     });
+    // FR-IDN-04: an Admin with MFA still has to pass the code step before getting a session.
+    if (mfaRequired(config, updated)) {
+      const challengeToken = await signAccessToken(
+        deps.keys, { issuer: config.jwt.issuer, ttlSec: config.mfaChallengeTtlSec }, updated, { scope: MFA_CHALLENGE_SCOPE },
+      );
+      return { mfaRequired: true, mfaEnrolled: updated.mfa_enrolled_at !== null, challengeToken, expiresIn: config.mfaChallengeTtlSec };
+    }
     const { tokenId, ...session } = await issueSession(client, deps, updated);
     return { ...session, user: publicUser(updated) };
   });

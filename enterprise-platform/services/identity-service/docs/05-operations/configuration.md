@@ -32,7 +32,9 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `ACCESS_TOKEN_TTL_SEC` / `REFRESH_TOKEN_TTL_SEC` / `IDLE_TIMEOUT_SEC` | 900 / 28800 / 1800 | [PROPOSED], OD-09 |
 | `BCRYPT_COST` | 12 | values below 12 refused (SRS-SEC-08) |
 | `MAX_FAILED_LOGINS` | 5 | values above 5 refused (SRS-BRL-09; schema caps the counter at 5) |
-| `MFA_METHOD` | `NONE` | `SMS_OTP` refused until OD-02/OD-05; `TOTP` arrives in batch 3 |
+| `MFA_METHOD` | `NONE` | `TOTP` = authenticator-app codes for Admins (FR-IDN-04); `SMS_OTP` refused until OD-02/OD-05 |
+| `MFA_ENCRYPTION_KEY` | none | Required with `TOTP`: 32 bytes (hex or base64), AES-256-GCM key for stored secrets. Losing it forces every Admin to re-enrol |
+| `MFA_ISSUER_LABEL` / `MFA_CHALLENGE_TTL_SEC` | `ClinicCare` / 300 | Name shown in the authenticator app / lifetime of the password-step challenge token |
 | `BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_FULL_NAME` | empty | first Admin only |
 | `INTERNAL_SERVICE_TOKEN` | empty | ≥ 32 bytes; required for `/api/v1/internal/*` and service reads of `GET /users/{id}` (header `X-Internal-Token`). Empty = refused |
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | hops allowed to set `X-Forwarded-For` (audit `sourceIp`) |

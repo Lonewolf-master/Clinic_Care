@@ -25,8 +25,8 @@ beforeEach(async () => {
   await truncateAll(pool);
   ctx.eventBus.events.length = 0;
   doctor = ctx.identityClient.add({ doctorName: 'Dr. Tabi' });
-  nurseAuth = await bearer({ role: 'Nurse' });
-  doctorAuth = await bearer({ role: 'Doctor', sub: doctor.doctorId });
+  nurseAuth = await bearer({ role: 'NURSE' });
+  doctorAuth = await bearer({ role: 'DOCTOR', sub: doctor.doctorId });
 });
 
 const flushEvents = () => ctx.outbox.drain();
@@ -109,7 +109,7 @@ describe('PUT /api/appointments/{id}/checkin (INT-APT-03)', () => {
     }
   });
 
-  it.each(['Doctor', 'Cashier', 'Lab Tech'])('%s gets 403', async (role) => {
+  it.each(['DOCTOR', 'CASHIER', 'LABORATORY'])('%s gets 403', async (role) => {
     const { appointmentId } = await seedAppointment();
     expect((await checkIn(appointmentId, await bearer({ role }))).status).toBe(403);
   });
@@ -234,7 +234,7 @@ describe('GET /api/queue (INT-APT-04)', () => {
     expect((await getQueue({ doctorId: doctor.doctorId, date: '2027-02-30' })).status).toBe(400);
   });
 
-  it.each(['Cashier', 'Lab Tech', 'Pharmacy Tech'])('%s gets 403', async (role) => {
+  it.each(['CASHIER', 'LABORATORY', 'PHARMACY'])('%s gets 403', async (role) => {
     expect((await getQueue({ doctorId: doctor.doctorId }, await bearer({ role }))).status).toBe(403);
   });
 });
@@ -284,11 +284,11 @@ describe('PUT /api/queue/{id}/call (INT-APT-08)', () => {
 
   it('a doctor cannot call from another doctor\'s queue (403)', async () => {
     const a = await checkedIn();
-    const other = await bearer({ role: 'Doctor', sub: randomUUID() });
+    const other = await bearer({ role: 'DOCTOR', sub: randomUUID() });
     expect((await call(a.queueEntryId, other)).status).toBe(403);
   });
 
-  it.each(['Nurse', 'Admin'])('%s cannot call next (403)', async (role) => {
+  it.each(['NURSE', 'ADMIN'])('%s cannot call next (403)', async (role) => {
     const a = await checkedIn();
     expect((await call(a.queueEntryId, await bearer({ role }))).status).toBe(403);
   });

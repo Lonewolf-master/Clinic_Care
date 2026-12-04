@@ -31,7 +31,7 @@ beforeEach(async () => {
   patient = ctx.patientClient.add({ patientName: 'Ngwa Miracleanne Fomunyam', patientPhone: '+237670000000' });
   doctor = ctx.identityClient.add({ doctorName: 'Dr. Tabi' });
   nurseId = randomUUID();
-  nurseAuth = await bearer({ role: 'Nurse', sub: nurseId });
+  nurseAuth = await bearer({ role: 'NURSE', sub: nurseId });
 });
 
 const settle = () => ctx.outbox.drain();
@@ -74,7 +74,7 @@ describe('PUT /api/appointments/{id}/reschedule (CMP-APT-003)', () => {
     const { rows: [a] } = await pool.query(
       `SELECT * FROM audit_logs WHERE entity_id = $1 AND action = 'RESCHEDULED'`, [id],
     );
-    expect(a).toMatchObject({ actor_id: nurseId, actor_role: 'Nurse' });
+    expect(a).toMatchObject({ actor_id: nurseId, actor_role: 'NURSE' });
 
     await settle();
     const [event] = ctx.eventBus.ofTopic('appointment.rescheduled');
@@ -147,7 +147,7 @@ describe('PUT /api/appointments/{id}/reschedule (CMP-APT-003)', () => {
   it('returns 404 for unknown ids and 403 for roles without MODIFY_APPOINTMENT', async () => {
     expect((await reschedule(randomUUID(), { appointmentDate: TUESDAY, timeSlot: '09:00' })).status).toBe(404);
     const id = await bookedId();
-    for (const role of ['Doctor', 'Cashier', 'Lab Tech']) {
+    for (const role of ['DOCTOR', 'CASHIER', 'LABORATORY']) {
       const res = await reschedule(id, { appointmentDate: TUESDAY, timeSlot: '09:00' }, await bearer({ role }));
       expect(res.status).toBe(403);
     }
@@ -172,10 +172,10 @@ describe('GET /api/appointments/{id}/history (CMP-APT-003, OD-M2-17)', () => {
 
   it('lets the assigned doctor read it but not another doctor; Cashier gets 403', async () => {
     const id = await bookedId();
-    expect((await history(id, await bearer({ role: 'Doctor', sub: doctor.doctorId }))).status).toBe(200);
-    const other = await history(id, await bearer({ role: 'Doctor', sub: randomUUID() }));
+    expect((await history(id, await bearer({ role: 'DOCTOR', sub: doctor.doctorId }))).status).toBe(200);
+    const other = await history(id, await bearer({ role: 'DOCTOR', sub: randomUUID() }));
     expect(other.status).toBe(403);
-    expect((await history(id, await bearer({ role: 'Cashier' }))).status).toBe(403);
+    expect((await history(id, await bearer({ role: 'CASHIER' }))).status).toBe(403);
   });
 
   it('returns 404 for an unknown appointment', async () => {
@@ -241,7 +241,7 @@ describe('PUT /api/queue/{id}/cancel (CMP-APT-010) and queue numbers (CMP-APT-00
     const { rows: [a] } = await pool.query(
       `SELECT * FROM audit_logs WHERE entity_id = $1 AND action = 'QUEUE_CANCELLED'`, [e.queueEntryId],
     );
-    expect(a).toMatchObject({ actor_id: nurseId, actor_role: 'Nurse' });
+    expect(a).toMatchObject({ actor_id: nurseId, actor_role: 'NURSE' });
   });
 
   it('only WAITING entries can be cancelled', async () => {
@@ -254,7 +254,7 @@ describe('PUT /api/queue/{id}/cancel (CMP-APT-010) and queue numbers (CMP-APT-00
 
   it('is Nurse-only (Admin override open under OD-M2-18) and 404s unknown entries', async () => {
     const e = await checkedIn('08:00');
-    for (const role of ['Doctor', 'Admin', 'Cashier']) {
+    for (const role of ['DOCTOR', 'ADMIN', 'CASHIER']) {
       expect((await cancelEntry(e.queueEntryId, await bearer({ role }))).status).toBe(403);
     }
     expect((await cancelEntry(randomUUID())).status).toBe(404);
@@ -268,7 +268,7 @@ describe('audit context (SRS-INT-24)', () => {
     const { rows: [a] } = await pool.query(
       `SELECT * FROM audit_logs WHERE entity_id = $1 AND action = 'BOOKED'`, [res.body.data.appointmentId],
     );
-    expect(a).toMatchObject({ actor_id: expect.any(String), actor_role: 'Nurse', correlation_id: 'corr-123' });
+    expect(a).toMatchObject({ actor_id: expect.any(String), actor_role: 'NURSE', correlation_id: 'corr-123' });
   });
 });
 

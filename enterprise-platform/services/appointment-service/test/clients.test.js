@@ -60,20 +60,35 @@ describe('PatientClient.getPatient', () => {
 
 describe('IdentityClient.getDoctor', () => {
   it('returns the doctor name for a Doctor user', async () => {
-    const client = new IdentityClient({ baseUrl: 'http://id', fetchImpl: fakeFetch(200, { status: 'success', data: { userId: ID, fullName: 'Dr. Ngwa', role: 'Doctor' } }) });
+    const client = new IdentityClient({ baseUrl: 'http://id', fetchImpl: fakeFetch(200, { status: 'success', data: { userId: ID, fullName: 'Dr. Ngwa', role: 'DOCTOR' } }) });
     await expect(client.getDoctor(ID)).resolves.toEqual({ doctorId: ID, doctorName: 'Dr. Ngwa' });
   });
 
   it.each([
     ['missing user', 404, {}],
-    ['non-doctor user', 200, { userId: ID, fullName: 'Nurse Joy', role: 'Nurse' }],
+    ['non-doctor user', 200, { userId: ID, fullName: 'Nurse Joy', role: 'NURSE' }],
   ])('maps %s to 404 DOCTOR_NOT_FOUND', async (_label, status, body) => {
     const client = new IdentityClient({ baseUrl: 'http://id', fetchImpl: fakeFetch(status, body) });
     await expect(client.getDoctor(ID)).rejects.toMatchObject({ httpStatus: 404, code: 'DOCTOR_NOT_FOUND' });
   });
 
+  it('calls identity-svc GET /api/v1/users/{id} with the internal token, not the caller token', async () => {
+    const fetchImpl = fakeFetch(200, { status: 'success', data: { userId: ID, fullName: 'Dr. Ngwa', role: 'DOCTOR', isActive: true } });
+    const client = new IdentityClient({ baseUrl: 'http://id', internalToken: 'svc-secret', fetchImpl });
+    await client.getDoctor(ID, { token: 'nurse-token' });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(String(url)).toBe(`http://id/api/v1/users/${ID}`);
+    expect(init.headers).toMatchObject({ 'x-internal-token': 'svc-secret', 'x-service-name': 'appointment-svc' });
+    expect(init.headers.authorization).toBeUndefined();
+  });
+
+  it('treats a deactivated doctor as not found', async () => {
+    const client = new IdentityClient({ baseUrl: 'http://id', fetchImpl: fakeFetch(200, { userId: ID, fullName: 'Dr. Gone', role: 'DOCTOR', isActive: false }) });
+    await expect(client.getDoctor(ID)).rejects.toMatchObject({ code: 'DOCTOR_NOT_FOUND' });
+  });
+
   it('accepts a roles array', async () => {
-    const client = new IdentityClient({ baseUrl: 'http://id', fetchImpl: fakeFetch(200, { id: ID, name: 'Dr. A', roles: ['Admin', 'Doctor'] }) });
+    const client = new IdentityClient({ baseUrl: 'http://id', fetchImpl: fakeFetch(200, { id: ID, name: 'Dr. A', roles: ['ADMIN', 'DOCTOR'] }) });
     await expect(client.getDoctor(ID)).resolves.toMatchObject({ doctorName: 'Dr. A' });
   });
 });

@@ -1,11 +1,15 @@
-/** Role names as issued by the Identity Service (see docs/m2/step0-inventory.md). */
+/**
+ * Role names exactly as the Identity Service (M9, identity-svc) issues them in the JWT `role`
+ * claim and in GET /api/v1/users/{id}: DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER, ADMIN.
+ * (Earlier drafts used Doctor / Nurse / Lab Tech / Pharmacy Tech / Cashier / Admin.)
+ */
 export const ROLES = Object.freeze({
-  DOCTOR: 'Doctor',
-  NURSE: 'Nurse',
-  LAB_TECH: 'Lab Tech',
-  PHARMACY_TECH: 'Pharmacy Tech',
-  CASHIER: 'Cashier',
-  ADMIN: 'Admin',
+  DOCTOR: 'DOCTOR',
+  NURSE: 'NURSE',
+  LABORATORY: 'LABORATORY',
+  PHARMACY: 'PHARMACY',
+  CASHIER: 'CASHIER',
+  ADMIN: 'ADMIN',
 });
 
 export const ALL_ROLES = Object.freeze(Object.values(ROLES));
@@ -14,7 +18,7 @@ const { DOCTOR, NURSE, CASHIER, ADMIN } = ROLES;
 
 /**
  * Role Access Matrix — CC-M2-SPEC-v1.0 §1.4, cell for cell.
- * Anything not listed for a role is denied (Lab Tech and Pharmacy Tech have no M2 access).
+ * Anything not listed for a role is denied (LABORATORY and PHARMACY have no M2 access).
  */
 export const PERMISSIONS = Object.freeze({
   BOOK_APPOINTMENT: [NURSE, ADMIN],

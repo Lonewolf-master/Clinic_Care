@@ -29,7 +29,7 @@ const SPEC_MATRIX = {
   VIEW_CALENDAR: [1, 1, 0, 0, 1, 1],
   READ_SCHEDULE_CONFIG: [1, 1, 1, 1, 1, 1],
 };
-const COLUMNS = ['Doctor', 'Nurse', 'Lab Tech', 'Pharmacy Tech', 'Cashier', 'Admin'];
+const COLUMNS = ['DOCTOR', 'NURSE', 'LABORATORY', 'PHARMACY', 'CASHIER', 'ADMIN'];
 
 const config = loadConfig({});
 const pool = { query: async () => ({ rows: [] }) };
@@ -75,19 +75,19 @@ describe('authentication', () => {
   });
 
   it('rejects a token signed with the wrong secret', async () => {
-    const token = await makeToken({ role: 'Admin', secret: 'wrong-secret' });
+    const token = await makeToken({ role: 'ADMIN', secret: 'wrong-secret' });
     const res = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(401);
   });
 
   it('rejects an expired token', async () => {
-    const token = await makeToken({ role: 'Admin', expiresIn: '-1m' });
+    const token = await makeToken({ role: 'ADMIN', expiresIn: '-1m' });
     const res = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(401);
   });
 
   it('rejects an unknown role or non-UUID subject', async () => {
-    for (const opts of [{ role: 'Janitor' }, { role: 'Admin', sub: 'not-a-uuid' }]) {
+    for (const opts of [{ role: 'Janitor' }, { role: 'ADMIN', sub: 'not-a-uuid' }]) {
       const res = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', await bearer(opts));
       expect(res.status).toBe(401);
     }
@@ -108,13 +108,13 @@ describe('response envelope', () => {
   }
 
   it('wraps success responses', async () => {
-    const res = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', await bearer({ role: 'Nurse' }));
+    const res = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', await bearer({ role: 'NURSE' }));
     expect(res.body).toMatchObject({ status: 'success', data: { ok: true } });
     expectMeta(res.body, res.headers['x-request-id']);
   });
 
   it('wraps spec errors with their exact code and HTTP status', async () => {
-    const res = await request(app).get('/api/probe-error').set('Authorization', await bearer({ role: 'Nurse' }));
+    const res = await request(app).get('/api/probe-error').set('Authorization', await bearer({ role: 'NURSE' }));
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({
       status: 'error',
@@ -125,7 +125,7 @@ describe('response envelope', () => {
   });
 
   it('wraps 401, 404 and unexpected 500 errors', async () => {
-    const auth = await bearer({ role: 'Nurse' });
+    const auth = await bearer({ role: 'NURSE' });
     const unauth = await request(app).get('/api/probe/VIEW_QUEUE');
     const missing = await request(app).get('/nope');
     const crash = await request(app).get('/api/probe-crash').set('Authorization', auth);

@@ -1,3 +1,5 @@
+import { parseKey } from './auth/secret-box.js';
+
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
 
 function oneOf(name, value, allowed, fallback) {
@@ -40,6 +42,8 @@ export function loadConfig(env = process.env) {
 
   const mfaMethod = oneOf('MFA_METHOD', env.MFA_METHOD, ['NONE', 'TOTP', 'SMS_OTP'], 'NONE');
   if (mfaMethod === 'SMS_OTP') throw new Error('MFA_METHOD=SMS_OTP is not available: SMS OTP awaits OD-02 / OD-05');
+  const mfaKey = parseKey(env.MFA_ENCRYPTION_KEY || '');
+  if (mfaMethod === 'TOTP' && !mfaKey) throw new Error('MFA_METHOD=TOTP needs MFA_ENCRYPTION_KEY (32 bytes) to encrypt secrets');
 
   return {
     port: intAtLeast('PORT', env.PORT, 3002, 1),
@@ -72,7 +76,11 @@ export function loadConfig(env = process.env) {
       return n;
     })(),
     mfaMethod,
-    mfaEncryptionKey: env.MFA_ENCRYPTION_KEY || '',
+    mfaEncryptionKey: mfaKey,
+    // Shown in the authenticator app next to the account name.
+    mfaIssuerLabel: env.MFA_ISSUER_LABEL || 'ClinicCare',
+    // Lifetime of the challenge token between the password step and the code step.
+    mfaChallengeTtlSec: intAtLeast('MFA_CHALLENGE_TTL_SEC', env.MFA_CHALLENGE_TTL_SEC, 300, 60),
     // Shared secret for /api/v1/internal/* (X-Internal-Token). Empty = internal endpoints refuse every call.
     internalToken: (() => {
       const v = env.INTERNAL_SERVICE_TOKEN || '';

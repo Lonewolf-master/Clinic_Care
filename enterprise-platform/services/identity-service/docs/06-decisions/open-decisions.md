@@ -45,5 +45,8 @@ Extracted from `CC-SRS-v1.0` Section 17 (`OD-01`–`OD-10`), Section 4.9, and Se
 | Audit query access | Should reading the audit log (not only exporting) itself be audited? | Only exports are audited (`AUDIT_EXPORT`). |
 | Identity events | `identity.user.created.v1`, `user.updated.v1`, `account.locked.v1` (events.md §2) need a transport (OD-08). | Not published yet; the audit log records the same facts. |
 | Admin self-protection | Can an Admin deactivate, demote or reset their own account? Must one active Admin always remain? | No (403) and yes (422), to prevent locking everyone out. |
+| Admin MFA method (OD-02) | TOTP app or SMS OTP? | TOTP built and switched off (`MFA_METHOD=NONE`). When on: password-change first, then MFA; wrong codes count towards the same 5-attempt lockout; re-enrolment only after an Admin reset; no recovery codes. |
+| MFA for non-Admin roles | FR-IDN-04 names Admins only. | Only accounts with `mfaEnabled` (set automatically for ADMIN) are asked. |
+| Token revocation in other services | Services verify tokens locally (JWKS), so a deactivation or role change reaches them only when the access token expires (≤ 15 min). Is that acceptable? | Yes for now; `POST /api/v1/internal/auth/validate` exists if immediate effect is required. identity-svc itself applies changes at once. |
 | Signing key rotation | Runbook asks for JWKS `kid` rotation; how many old keys stay published, and for how long? | One key (`JWT_PRIVATE_KEY`); rotation not yet supported. |
 | Database least privilege | Separate `identity_user` with INSERT/SELECT only on `audit_logs` on Neon? | Single database user; triggers enforce immutability. |

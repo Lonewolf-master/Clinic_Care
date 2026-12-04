@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ClinicCare Identity, Access Management & Audit Service (identity-svc, Module M9)
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Login, sessions, users, roles and the append-only audit log for ClinicCare (CC-SRS-v1.0 §4.9).
 
@@ -63,7 +63,10 @@ paths:
         - **Audit:** `LOGIN_SUCCESS`, `LOGIN_FAILURE` (reason in details, never the password), `ACCOUNT_LOCKED`,
           `LOGIN_BLOCKED_LOCKED`. No events yet.
         - **Not idempotent:** every success creates a new session.
-        - **Admin MFA (FR-IDN-04):** not active (`MFA_METHOD=NONE`, blocked on OD-02); `mfaRequired` is never returned yet.
+        - **Admin MFA (FR-IDN-04, OD-02):** off by default (`MFA_METHOD=NONE`). With `MFA_METHOD=TOTP`, an Admin with
+          `mfaEnabled` gets `{ mfaRequired: true, mfaEnrolled, challengeToken, expiresIn: 300 }` instead of tokens, and
+          finishes at `/auth/mfa/setup` (first time) and `/auth/mfa/verify`. Audit: `LOGIN_MFA_CHALLENGE`. The challenge
+          token has no role and is refused everywhere else.
       security: []
       requestBody:
         required: true
@@ -111,6 +114,87 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /api/v1/auth/mfa/setup:
+    post:
+      tags: [Auth]
+      operationId: setupMfa
+      summary: Set up an authenticator app (first Admin login with MFA) [PROPOSED path]
+      x-requirements: [FR-IDN-04, OD-02]
+      x-decision-status: unresolved
+      description: |
+        **Only when `MFA_METHOD=TOTP`** (off by default; the method awaits OD-02). Public: the credential is the
+        `challengeToken` from `POST /auth/login` (valid 5 min). **Changes state.** For an Admin not yet enrolled,
+        generates a TOTP secret (RFC 6238, 30 s, 6 digits), stores it encrypted (AES-256-GCM, `MFA_ENCRYPTION_KEY`)
+        and returns it **once** with an `otpauth://` URI to show as a QR code. Enrolment completes with the first correct
+        code at `/auth/mfa/verify`. An enrolled account gets `403`: only an Admin can reset it (`/users/{id}/reset-mfa`).
+        Calling again before verifying replaces the pending secret. Audit: `MFA_SETUP_STARTED`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeToken]
+              properties:
+                challengeToken: { type: string }
+      responses:
+        '200':
+          description: New secret (shown once).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          secret: { type: string, example: JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP }
+                          otpauthUri: { type: string, example: 'otpauth://totp/ClinicCare%3Aclinic_admin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=ClinicCare&algorithm=SHA1&digits=6&period=30' }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/auth/mfa/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyMfa
+      summary: Finish an Admin login with the 6-digit code [PROPOSED path]
+      x-requirements: [FR-IDN-04, OD-02, SRS-BRL-09]
+      x-decision-status: unresolved
+      description: |
+        **Only when `MFA_METHOD=TOTP`.** Public: needs the `challengeToken` from `/auth/login` and the current code from the
+        authenticator app (±30 s accepted). **Changes state.** On success returns the same session as a normal login
+        (audit `LOGIN_SUCCESS` with `mfa: TOTP`, plus `MFA_ENROLLED` the first time).
+        A wrong or already-used code returns `401` "Invalid verification code", is audited `MFA_FAILURE`, and **counts towards
+        the 5-attempt lockout** like a wrong password (a correct password does not reset that counter while MFA is pending).
+        `403` when the account is locked or MFA was never set up. Each code works once.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeToken, code]
+              properties:
+                challengeToken: { type: string }
+                code: { type: string, pattern: '^\d{6}$', example: '492039' }
+      responses:
+        '200':
+          description: Logged in.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/LoginResult' }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   /api/v1/auth/refresh:
     post:
@@ -467,6 +551,33 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/v1/users/{id}/reset-mfa:
+    parameters:
+      - { $ref: '#/components/parameters/UserId' }
+    post:
+      tags: [Users]
+      operationId: resetUserMfa
+      summary: Clear a user's authenticator so they set it up again [PROPOSED path]
+      x-requirements: [FR-IDN-04, OD-02]
+      x-decision-status: unresolved
+      description: |
+        **ADMIN only. Changes state.** For a lost or compromised authenticator: removes the stored secret, so the user is
+        asked to set up a new one at next login, and revokes every session. Not allowed on the caller's own account (`403`).
+        Idempotent. Audit: `MFA_RESET_BY_ADMIN`.
+      responses:
+        '200':
+          description: 'Updated user (mfaEnrolled: false).'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/v1/audit-logs:
     get:
       tags: [Audit]
@@ -784,7 +895,8 @@ components:
         isLocked: { type: boolean }
         lockedAt: { type: string, format: date-time, nullable: true }
         failedLoginCount: { type: integer, minimum: 0, maximum: 5 }
-        mfaEnabled: { type: boolean }
+        mfaEnabled: { type: boolean, description: MFA is asked at login (ADMIN accounts) when MFA_METHOD=TOTP. }
+        mfaEnrolled: { type: boolean, description: An authenticator has been set up and confirmed. }
         mustChangePassword: { type: boolean }
         lastLoginAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }

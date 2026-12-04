@@ -29,11 +29,11 @@ const validConfig = () => ({
   blockedDates: ['2027-04-18', '2027-01-01'],
 });
 
-const put = async (body, role = 'Admin', sub = randomUUID()) =>
+const put = async (body, role = 'ADMIN', sub = randomUUID()) =>
   request(app).put('/api/schedule-config').set('Authorization', await bearer({ role, sub })).send(body);
 
 describe('GET /api/schedule-config (INT-APT-09)', () => {
-  it.each(['Doctor', 'Nurse', 'Lab Tech', 'Pharmacy Tech', 'Cashier', 'Admin'])('is readable by %s', async (role) => {
+  it.each(['DOCTOR', 'NURSE', 'LABORATORY', 'PHARMACY', 'CASHIER', 'ADMIN'])('is readable by %s', async (role) => {
     const res = await request(app).get('/api/schedule-config').set('Authorization', await bearer({ role }));
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({
@@ -51,7 +51,7 @@ describe('GET /api/schedule-config (INT-APT-09)', () => {
 describe('PUT /api/schedule-config (INT-APT-10)', () => {
   it('lets an Admin replace the config and records who changed it', async () => {
     const adminId = randomUUID();
-    const res = await put(validConfig(), 'Admin', adminId);
+    const res = await put(validConfig(), 'ADMIN', adminId);
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({
       ...validConfig(),
@@ -59,12 +59,12 @@ describe('PUT /api/schedule-config (INT-APT-10)', () => {
       updatedBy: adminId,
     });
 
-    const read = await request(app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'Nurse' }));
+    const read = await request(app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'NURSE' }));
     expect(read.body.data.slotDurationMin).toBe(20);
     expect(read.body.data.updatedBy).toBe(adminId);
   });
 
-  it.each(['Doctor', 'Nurse', 'Cashier', 'Lab Tech', 'Pharmacy Tech'])('returns 403 FORBIDDEN for %s', async (role) => {
+  it.each(['DOCTOR', 'NURSE', 'CASHIER', 'LABORATORY', 'PHARMACY'])('returns 403 FORBIDDEN for %s', async (role) => {
     const res = await put(validConfig(), role);
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('FORBIDDEN');
@@ -92,7 +92,7 @@ describe('PUT /api/schedule-config (INT-APT-10)', () => {
 
   it('does not change the stored config when validation fails', async () => {
     await put({ ...validConfig(), slotDurationMin: 0 });
-    const read = await request(app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'Admin' }));
+    const read = await request(app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'ADMIN' }));
     expect(read.body.data.slotDurationMin).toBe(15);
   });
 

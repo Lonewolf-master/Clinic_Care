@@ -11,6 +11,7 @@ export function toUser(row) {
     lockedAt: row.locked_at?.toISOString() ?? null,
     failedLoginCount: row.failed_login_count,
     mfaEnabled: row.mfa_enabled,
+    mfaEnrolled: row.mfa_enrolled_at != null,
     mustChangePassword: row.must_change_password,
     lastLoginAt: row.last_login_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),

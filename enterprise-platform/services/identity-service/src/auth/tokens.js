@@ -5,6 +5,8 @@ export const ROLES = Object.freeze(['DOCTOR', 'NURSE', 'LABORATORY', 'PHARMACY',
 
 /** Scope of the restricted token issued while mustChangePassword is set (SRS-SEC-09). */
 export const PASSWORD_CHANGE_SCOPE = 'password_change';
+/** Between the password step and the MFA code step (FR-IDN-04). Only accepted by /auth/mfa/*. */
+export const MFA_CHALLENGE_SCOPE = 'mfa_challenge';
 
 /**
  * Signing keys (NFR-SEC-01). RS256 (default): JWT_PRIVATE_KEY (PKCS#8 PEM); the public half is
@@ -42,9 +44,10 @@ export async function createKeyStore(jwtConfig, { nodeEnv, logger }) {
  * Access token claims (integrations.md §2): sub, username, role, iat, exp, plus iss and jti.
  * A password-change token carries `scope` and NO role, so every other service rejects it.
  */
-export async function signAccessToken(keys, { issuer, ttlSec }, user, { restricted = false } = {}) {
+export async function signAccessToken(keys, { issuer, ttlSec }, user, { restricted = false, scope = null } = {}) {
   const claims = { username: user.username };
-  if (restricted) claims.scope = PASSWORD_CHANGE_SCOPE;
+  if (scope) claims.scope = scope;
+  else if (restricted) claims.scope = PASSWORD_CHANGE_SCOPE;
   else claims.role = user.role;
   return new SignJWT(claims)
     .setProtectedHeader({ alg: keys.alg, ...(keys.kid ? { kid: keys.kid } : {}), typ: 'JWT' })

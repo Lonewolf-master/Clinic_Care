@@ -78,7 +78,19 @@ Rules worth knowing: a role change or deactivation revokes every session and app
 - `GET /api/v1/auth/jwks` is a plain RFC 7517 key set, not wrapped in the envelope, so JWT libraries can read it directly.
 - Errors also carry `X-Correlation-ID` / `X-Request-Id` response headers; messages follow `Accept-Language` (en/fr).
 
-**Not yet implemented:** `POST /api/v1/auth/mfa/verify` (batch 3, blocked on OD-02); PDF export (`format=pdf` returns 422); published events (`identity.*.v1`, transport blocked on OD-08).
+**Implemented (batch 3, switched off by default — OD-02):** `POST /api/v1/auth/mfa/setup` (`setupMfa`), `POST /api/v1/auth/mfa/verify` (`verifyMfa`), `POST /api/v1/users/{id}/reset-mfa` (`resetUserMfa`, ADMIN).
+With `MFA_METHOD=TOTP`, an Admin login is two calls:
+```bash
+# 1. password step → { mfaRequired: true, mfaEnrolled, challengeToken, expiresIn: 300 }
+curl -s -X POST http://localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"username":"clinic_admin","password":"<password>"}'
+# 2a. first time only: get the secret / otpauth URI, add it to an authenticator app
+curl -s -X POST http://localhost:8000/api/v1/auth/mfa/setup -H 'content-type: application/json' -d '{"challengeToken":"<challengeToken>"}'
+# 2b. the 6-digit code from the app → normal login response
+curl -s -X POST http://localhost:8000/api/v1/auth/mfa/verify -H 'content-type: application/json' -d '{"challengeToken":"<challengeToken>","code":"123456"}'
+```
+Wrong codes count towards the 5-attempt lockout; each code works once; an enrolled authenticator can only be replaced after an Admin calls `reset-mfa`.
+
+**Not yet implemented:** SMS OTP (OD-02/OD-05); PDF export (`format=pdf` returns 422); published events (`identity.*.v1`, transport blocked on OD-08).
 
 **Example (cURL):**
 ```bash

@@ -105,3 +105,4 @@ Implemented as above, with these differences:
 - `refresh_tokens.revoke_reason` (`ROTATED`, `LOGOUT`, `PASSWORD_CHANGED`, `REUSE_DETECTED`, `INVALIDATED`) and `replaced_by` (rotation chain, for reuse detection).
 - `audit_logs.correlation_id` is `VARCHAR(100)`, not `UUID`: incoming correlation ids are not always UUIDs and a rejected audit insert would lose the entry.
 - An extra statement-level trigger blocks `TRUNCATE audit_logs` (row triggers do not fire on TRUNCATE).
+- Migration `005`: `users.mfa_enrolled_at TIMESTAMPTZ` (authenticator confirmed) and `users.mfa_last_step BIGINT` (TOTP step of the last accepted code, prevents reuse). `mfa_secret_encrypted` holds `v1.<iv>.<tag>.<ciphertext>` (AES-256-GCM with `MFA_ENCRYPTION_KEY`).

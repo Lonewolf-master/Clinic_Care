@@ -181,6 +181,26 @@ export async function unlockUser({ pool }, id, body, audit) {
 }
 
 /**
+ * POST /api/v1/users/{id}/reset-mfa — FR-IDN-04. Clears a lost or compromised authenticator so the
+ * user enrols again at next login; revokes every session. Not for the caller's own account.
+ */
+export async function resetMfa({ pool }, id, actor, audit) {
+  if (id === actor.userId) throw forbidden('SELF_CHANGE_FORBIDDEN');
+  return withTransaction(pool, async (client) => {
+    const before = await lockUser(client, id);
+    const { rows: [after] } = await client.query(
+      'UPDATE users SET mfa_secret_encrypted = NULL, mfa_enrolled_at = NULL, mfa_last_step = NULL WHERE user_id = $1 RETURNING *', [id],
+    );
+    const revoked = await revokeAllSessions(client, id, 'MFA_RESET');
+    await recordAudit(client, {
+      ...audit, action: 'MFA_RESET_BY_ADMIN', resourceType: 'USER', resourceId: id,
+      details: { wasEnrolled: before.mfa_enrolled_at !== null, revokedSessions: revoked },
+    });
+    return toUser(after);
+  });
+}
+
+/**
  * POST /api/v1/users/{id}/reset-password — SRS-SEC-09. Sets a one-time temporary password,
  * forces a change at next login and revokes every session. The password is returned once.
  * Does not unlock the account (unlocking needs a reason, FR-IDN-05). Not for the caller's own account.

@@ -29,7 +29,7 @@ beforeEach(async () => {
   ctx.eventBus.events.length = 0;
   patient = ctx.patientClient.add({ patientName: 'Jean Mbah', patientPhone: '+237670000000' });
   doctor = ctx.identityClient.add({ doctorName: 'Dr. Tabi' });
-  nurseAuth = await bearer({ role: 'Nurse' });
+  nurseAuth = await bearer({ role: 'NURSE' });
 });
 
 const book = (patch = {}) => request(ctx.app).post('/api/appointments').set('Authorization', nurseAuth).send({
@@ -168,7 +168,7 @@ describe('encounter.finalised inbox (SRS-INT-28)', () => {
     const id = row.appointment_id;
     const ci = await request(ctx.app).put(`/api/appointments/${id}/checkin`).set('Authorization', nurseAuth).send({});
     await request(ctx.app).put(`/api/queue/${ci.body.data.queueEntryId}/call`)
-      .set('Authorization', await bearer({ role: 'Doctor', sub: doctor.doctorId })).send({});
+      .set('Authorization', await bearer({ role: 'DOCTOR', sub: doctor.doctorId })).send({});
     await ctx.outbox.drain();
     ctx.eventBus.events.length = 0;
     return id;

@@ -36,10 +36,10 @@ const booking = (patch = {}) => ({
   ...patch,
 });
 
-const book = async (body, role = 'Nurse') =>
+const book = async (body, role = 'NURSE') =>
   request(ctx.app).post('/api/appointments').set('Authorization', await bearer({ role })).send(body);
 
-const calendar = async (query, opts = { role: 'Nurse' }) =>
+const calendar = async (query, opts = { role: 'NURSE' }) =>
   request(ctx.app).get('/api/appointments').query(query).set('Authorization', await bearer(opts));
 
 const countAppointments = async () => Number((await pool.query('SELECT count(*) FROM appointments')).rows[0].count);
@@ -69,10 +69,10 @@ describe('POST /api/appointments (INT-APT-01)', () => {
   });
 
   it('Admin can book too', async () => {
-    expect((await book(booking(), 'Admin')).status).toBe(201);
+    expect((await book(booking(), 'ADMIN')).status).toBe(201);
   });
 
-  it.each(['Doctor', 'Cashier', 'Lab Tech', 'Pharmacy Tech'])('%s gets 403 FORBIDDEN', async (role) => {
+  it.each(['DOCTOR', 'CASHIER', 'LABORATORY', 'PHARMACY'])('%s gets 403 FORBIDDEN', async (role) => {
     const res = await book(booking(), role);
     expect(res.status).toBe(403);
     expect(await countAppointments()).toBe(0);
@@ -109,7 +109,7 @@ describe('POST /api/appointments (INT-APT-01)', () => {
     });
 
     it('lets exactly one of 10 concurrent requests win', async () => {
-      const auth = await bearer({ role: 'Nurse' });
+      const auth = await bearer({ role: 'NURSE' });
       const results = await Promise.all(Array.from({ length: 10 }, () =>
         request(ctx.app).post('/api/appointments').set('Authorization', auth).send(booking())));
       expect(results.filter((r) => r.status === 201)).toHaveLength(1);
@@ -128,10 +128,10 @@ describe('POST /api/appointments (INT-APT-01)', () => {
   });
 
   it('TC-APT-003 / TC-APT-015: Admin blocks a date, then a Nurse booking on it fails with BLOCKED_DATE', async () => {
-    const cfg = await request(ctx.app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'Admin' }));
+    const cfg = await request(ctx.app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'ADMIN' }));
     const { configId, updatedBy, updatedAt, ...current } = cfg.body.data;
     const put = await request(ctx.app).put('/api/schedule-config')
-      .set('Authorization', await bearer({ role: 'Admin' }))
+      .set('Authorization', await bearer({ role: 'ADMIN' }))
       .send({ ...current, blockedDates: [MONDAY] });
     expect(put.status).toBe(200);
 
@@ -247,7 +247,7 @@ describe('GET /api/appointments (INT-APT-02)', () => {
 
   it('Doctor sees only their own schedule, auto-filled from the JWT', async () => {
     await seed();
-    const res = await calendar({ date: MONDAY }, { role: 'Doctor', sub: doctor.doctorId });
+    const res = await calendar({ date: MONDAY }, { role: 'DOCTOR', sub: doctor.doctorId });
     expect(res.status).toBe(200);
     expect(res.body.data).toHaveLength(2);
     expect(res.body.data.every((a) => a.doctorId === doctor.doctorId)).toBe(true);
@@ -255,18 +255,18 @@ describe('GET /api/appointments (INT-APT-02)', () => {
 
   it('Doctor asking for another doctor\'s schedule gets 403', async () => {
     const other = await seed();
-    const res = await calendar({ doctorId: other.doctorId, date: MONDAY }, { role: 'Doctor', sub: doctor.doctorId });
+    const res = await calendar({ doctorId: other.doctorId, date: MONDAY }, { role: 'DOCTOR', sub: doctor.doctorId });
     expect(res.status).toBe(403);
   });
 
   it('Cashier can view the calendar but not the clinical reason', async () => {
     await seed();
-    const res = await calendar({ doctorId: doctor.doctorId, date: MONDAY }, { role: 'Cashier' });
+    const res = await calendar({ doctorId: doctor.doctorId, date: MONDAY }, { role: 'CASHIER' });
     expect(res.status).toBe(200);
     expect(res.body.data.every((a) => a.reason === null)).toBe(true);
   });
 
-  it.each(['Lab Tech', 'Pharmacy Tech'])('%s gets 403', async (role) => {
+  it.each(['LABORATORY', 'PHARMACY'])('%s gets 403', async (role) => {
     expect((await calendar({ doctorId: doctor.doctorId, date: MONDAY }, { role })).status).toBe(403);
   });
 

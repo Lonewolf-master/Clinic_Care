@@ -26,3 +26,12 @@
 - **Notification Service (`M10`):** Receives `appointment.booked`, `appointment.rescheduled`, `appointment.cancelled`, `appointment.reminder_due`, and optional `queue.called`. Owns SMS gateway integration (`OD-05`).
 - **Reporting Service (`M8`):** Receives `appointment.completed` (wait time, consult duration) and consumes/queries aggregated no-show metrics (`FR-RPT-01`).
 - **Offline Sync Service (`M10 SYN`):** Syncs SQLite outbox batches from Android tablets (`SRS-INT-31`, `SRS-INT-40`, `SRS-PERF-02`).
+
+---
+
+## Identity Service (M9, identity-svc) — implemented contract
+
+- **Tokens:** RS256 JWTs from `POST /api/v1/auth/login` on identity-svc. Claims used here: `sub` (user UUID = doctorId for doctors), `role`, `username` (shown as name), `iss = identity-svc`. Verified locally with `JWKS_URL` → `/api/v1/auth/jwks`; no call per request.
+- **Role names** are identity-svc's: `DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN`. A password-change token has no `role` and is refused (401).
+- **Doctor lookup:** `GET /api/v1/users/{id}` (operationId `getUser`) with `X-Internal-Token: <IDENTITY_INTERNAL_TOKEN>` and `X-Service-Name: appointment-svc`. 404, a non-DOCTOR role or `isActive: false` → `404 DOCTOR_NOT_FOUND`; unreachable / 5xx → `503`.
+- **Known limit:** a role change or deactivation in identity-svc takes effect here when the access token expires (≤ 15 min), because tokens are verified locally. identity-svc offers `POST /api/v1/internal/auth/validate` if immediate revocation becomes a requirement.
