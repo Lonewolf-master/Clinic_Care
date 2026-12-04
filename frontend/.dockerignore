@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-ssr
+coverage
+.env
+.env.*
+!.env.example
+logs
+*.log
+.git
+.gitignore
+eslint.config.js
+src/test
+src/**/*.test.*
