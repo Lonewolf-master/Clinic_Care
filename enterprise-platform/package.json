@@ -9,6 +9,15 @@
   ],
   "scripts": {
     "create:service": "bash scripts/create-service.sh",
-    "dev:gateway": "npm --workspace=gateway/api-gateway run dev"
+    "dev:gateway": "npm --workspace=gateway/api-gateway run dev",
+    "lint": "eslint .",
+    "test": "npm run test --workspaces --if-present",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-include=\"gateway/*/src/**/*.js\" --test-coverage-include=\"shared/*/index.js\" gateway/*/tests/**/*.test.js",
+    "test:contract": "node --test tests/contract/**/*.test.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.21.0",
+    "eslint": "^9.21.0",
+    "globals": "^15.15.0"
   }
 }

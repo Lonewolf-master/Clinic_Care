@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.env
+**/.env
+!**/.env.example
+coverage
+**/coverage
+logs
+*.log
+.git
+.gitignore
+eslint.config.js
+tests
+**/tests

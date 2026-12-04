@@ -1,0 +1,18 @@
+# Environment variables and credentials
+.env
+.env.*
+.env.local
+
+# Trello credentials
+.env.trello
+
+# Sensitive files
+*.key
+*.secret
+*.pem
+
+# Local config (not needed in repo)
+.claude/settings.json
+
+# Node modules
+node_modules/
