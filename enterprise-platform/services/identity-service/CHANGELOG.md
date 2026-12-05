@@ -8,6 +8,7 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ### Changed
 - Added the Identity Service to the main-only EC2 image deployment with health-gated Gateway routing, a Postgres-derived DB URL, and GitHub-secret-backed RS256 and bootstrap Admin configuration.
+- Production deployment now passes Brevo email settings from the GitHub `production` environment; the API key is supplied as a secret and sender/frontend values as variables.
 
 ### Added
 - Direct Brevo transactional-email delivery for one-time account activation invitations, with a ClinicCare welcome page and activation button. Brevo is keyed by `BREVO_API_KEY`; the sender name/email come from `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME`.
