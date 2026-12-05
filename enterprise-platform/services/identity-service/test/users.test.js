@@ -1,6 +1,8 @@
 import { decodeJwt } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { PERMISSIONS, effectivePermissions, listRoleProfiles, resolveProfiles } from '../src/permissions/catalog.js';
 import { PASSWORD, auditRows, createTestApp, createUser } from './helpers/app.js';
 import { resetDb, testPool } from './helpers/db.js';
 
@@ -76,6 +78,24 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
     expect(res.status).toBe(201);
     expect(res.body.data.user).toMatchObject({ mfaEnabled: true, mustChangePassword: false, isActive: false });
     expect(res.body.data.temporaryPassword).toBeUndefined();
+  });
+
+  it('the Admin token carries identity and system set-up actions, but no patient-level clinical access', async () => {
+    const { permissions } = decodeJwt(adminToken);
+    expect(permissions).toEqual(expect.arrayContaining([
+      'IDENTITY_CREATE_USER', 'IDENTITY_VIEW_AUDIT', 'CONFIGURE_SCHEDULE', 'READ_SCHEDULE_CONFIG', 'VIEW_FORMULARY', 'MANAGE_FORMULARY',
+      'VIEW_CATALOGUE', 'MANAGE_CATALOGUE', 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
+      'REPORT_DASHBOARD', 'REPORT_FINANCIAL_REVENUE', 'REPORT_WAIT_TIMES',
+    ]));
+    for (const clinical of ['VIEW_INVENTORY', 'VIEW_PRESCRIPTIONS', 'VIEW_LAB_REQUESTS', 'VIEW_QUEUE', 'BOOK_APPOINTMENT', 'get', 'search', 'BILLING_GET_INVOICE', 'RECORD_STOCK_MOVEMENT']) {
+      expect(permissions).not.toContain(clinical);
+    }
+  });
+
+  it('every ADMIN-only action is grantable by some profile (except patient deactivation, OD-IDN-ADMIN-SCOPE)', () => {
+    const adminOnly = PERMISSIONS.filter(({ roles }) => roles.length === 1 && roles[0] === 'ADMIN').map(({ code }) => code);
+    const grantable = new Set(listRoleProfiles().flatMap(({ id }) => resolveProfiles([id]).permissions));
+    expect(adminOnly.filter((code) => !grantable.has(code))).toEqual(['deactivate']);
   });
 
   it('422 lists every invalid field', async () => {
@@ -187,6 +207,31 @@ describe('PUT /api/v1/users/{id}', () => {
     });
     expect((await as(adminToken).put(`/api/v1/users/${admin.user_id}`, { role: 'NURSE' })).status).toBe(403);
     expect((await as(adminToken).put(`/api/v1/users/${admin.user_id}`, { fullName: 'Still Me' })).status).toBe(200);
+  });
+
+  it('migration 010 backfill: a multi-profile Admin keeps denials, can still edit their own name, and is not signed out by others', async () => {
+    // State of an ADMIN + PHARMACY account written before migration 010 (identity codes first, then pharmacy codes),
+    // with REPORT_PHARMACY explicitly denied. Then the 010 backfill runs on it.
+    const multi = await createUser(pool, { username: 'admin_pharm', role: 'ADMIN', fullName: 'Admin Pharm' });
+    const before = resolveProfiles(['PHARMACY']).permissions.filter((c) => c !== 'REPORT_PHARMACY');
+    await pool.query(`UPDATE users SET profiles = ARRAY['ADMIN','PHARMACY'], roles = ARRAY['ADMIN','PHARMACY'],
+        denied_permissions = ARRAY['REPORT_PHARMACY'], permissions = ARRAY[
+        'IDENTITY_CREATE_USER','IDENTITY_LIST_USERS','IDENTITY_EDIT_USER','IDENTITY_UNLOCK_USER','IDENTITY_RESET_PASSWORD',
+        'IDENTITY_RESET_MFA','IDENTITY_RESEND_INVITATION','IDENTITY_VIEW_AUDIT'] || $2::text[] WHERE user_id = $1`, [multi.user_id, before]);
+    const sql = readFileSync(new URL('../migrations/010_admin_setup_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(sql.slice(sql.indexOf('UPDATE users u')));
+    const row = (await pool.query('SELECT permissions, denied_permissions FROM users WHERE user_id = $1', [multi.user_id])).rows[0];
+    expect(row.permissions).not.toContain('REPORT_PHARMACY');
+    expect(row.permissions).toEqual(expect.arrayContaining(['MANAGE_FORMULARY', 'CONFIGURE_SCHEDULE', 'VIEW_PRESCRIPTIONS']));
+    expect(row.permissions.filter((c) => c === 'VIEW_FORMULARY')).toHaveLength(1);
+    // Same set as the app computes, possibly in another order: not an access change.
+    expect([...row.permissions].sort()).toEqual([...effectivePermissions(['ADMIN', 'PHARMACY'], ['REPORT_PHARMACY'])].sort());
+
+    const multiToken = await tokenFor('admin_pharm');
+    expect((await as(multiToken).put(`/api/v1/users/${multi.user_id}`, { fullName: 'Admin Pharm Renamed' })).status).toBe(200);
+    expect((await as(adminToken).put(`/api/v1/users/${multi.user_id}`, { fullName: 'Admin Pharm Again' })).status).toBe(200);
+    expect((await as(multiToken).get('/api/v1/users')).status).toBe(200); // still signed in
+    expect(await auditRows(pool, 'ROLE_CHANGED')).toHaveLength(0);
   });
 
   it('two Admins demoting each other at the same moment: one wins, one active Admin always remains', async () => {
