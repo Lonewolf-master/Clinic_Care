@@ -33,6 +33,7 @@ export interface OpenApiOperation {
   summary?: string;
   description?: string;
   tags?: string[];
+  'x-decision-status'?: string;
   parameters?: OpenApiParameter[];
   requestBody?: {
     required?: boolean;

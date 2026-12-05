@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Link,
+  Navigate,
   NavLink,
   Route,
   Routes,
+  useLocation,
   useParams,
   useSearchParams,
 } from 'react-router-dom';
 import {
   ACCESS_TOKEN_KEY,
-  API_BASE_URL,
+  API_DOCS_URL,
   MODULES,
   buildRequestUrl,
   checkGateway,
@@ -17,6 +19,7 @@ import {
   getOperationMediaType,
   getOperationSchema,
   hasBearerAuth,
+  isProposedOperation,
   listOperations,
   makeExample,
 } from './api';
@@ -28,6 +31,11 @@ import type {
   OpenApiOperation,
   OpenApiParameter,
 } from './types';
+import {
+  PortalDashboardPage,
+  PortalHomePage,
+  PortalWorkspacePage,
+} from './PortalPages';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -35,6 +43,10 @@ type OperationFilter = 'all' | 'read' | 'write';
 
 const translations = {
   en: {
+    mainNavigation: 'Main navigation',
+    staffPortals: 'Staff portals',
+    apiTools: 'API tools',
+    developerToolsNote: 'Integration tools — staff workspaces are organized by role.',
     overview: 'Overview',
     modules: 'Modules',
     ready: 'API gateway',
@@ -102,6 +114,10 @@ const translations = {
     gatewayHelp: 'Start the API Gateway and check that /docs/all.json is reachable.',
   },
   fr: {
+    mainNavigation: 'Navigation principale',
+    staffPortals: 'Portails du personnel',
+    apiTools: 'Outils API',
+    developerToolsNote: 'Outils d’intégration — les espaces sont organisés par rôle.',
     overview: 'Aperçu',
     modules: 'Modules',
     ready: 'Passerelle API',
@@ -235,16 +251,11 @@ function getMethodStyle(method: HttpMethod) {
   return `method method-${method}`;
 }
 
-function isProposed(operation: OpenApiOperation) {
-  return /\bproposed\b/i.test(`${operation.summary ?? ''} ${operation.description ?? ''}`);
-}
-
 function isWriteOperation(method: HttpMethod) {
   return method !== 'get';
 }
 
 function AppShell({
-  modules,
   operationCount,
   gatewayState,
   language,
@@ -254,7 +265,6 @@ function AppShell({
   retrySpec,
   children,
 }: {
-  modules: ModuleDefinition[];
   operationCount: number;
   gatewayState: GatewayState;
   language: Language;
@@ -265,10 +275,12 @@ function AppShell({
   children: ReactNode;
 }) {
   const copy = useCopy(language);
+  const location = useLocation();
+  const isDeveloperPage = location.pathname.startsWith('/developer/api');
   return (
-    <div className="app-shell">
+    <div className="app-shell app-shell-portals">
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <aside className="sidebar">
+      <header className="portal-topbar">
         <Link className="brand" to="/" aria-label="ClinicCare home">
           <span className="brand-mark"><span /></span>
           <span className="brand-copy">
@@ -276,92 +288,81 @@ function AppShell({
             <small>CARE, CONNECTED</small>
           </span>
         </Link>
-
-        <div className="nav-section-label">{copy.overview}</div>
-        <nav className="side-nav" aria-label="Main navigation">
-          <NavLink to="/" end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-            <Icon name="home" size={18} />
-            <span>{copy.overview}</span>
+        <nav className="portal-header-nav" aria-label={copy.mainNavigation}>
+          <NavLink to="/" end className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
+            {copy.staffPortals}
           </NavLink>
+          <NavLink to="/developer/api" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
+            {copy.apiTools}
+          </NavLink>
+          <a className="portal-nav-link portal-doc-link" href={API_DOCS_URL} target="_blank" rel="noreferrer">
+            {copy.docs}<Icon name="external" size={14} />
+          </a>
         </nav>
-
-        <div className="nav-section-heading">
-          <span>{copy.modules}</span>
-          <span className="nav-count">{modules.length}</span>
+        <div className="portal-header-actions">
+          <span className={`gateway-indicator gateway-${gatewayState}`}>
+            <span className="attention-dot" />
+            {gatewayState === 'online' ? copy.connected : gatewayState === 'offline' ? copy.disconnected : copy.checking}
+          </span>
+          <label className="language-control">
+            <span className="sr-only">{copy.language}</span>
+            <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
+              <option value="en">EN</option>
+              <option value="fr">FR</option>
+            </select>
+          </label>
+          <button type="button" className={`access-button${token ? ' has-token' : ''}`} onClick={openTokenDialog}>
+            <Icon name="lock" size={16} />
+            <span>{copy.apiAccess}</span>
+            <span className="access-indicator" />
+          </button>
         </div>
-        <nav className="side-nav module-nav" aria-label="Clinic modules">
-          {modules.filter((module) => module.available).map((module) => (
-            <NavLink
-              key={module.id}
-              to={`/modules/${module.id}`}
-              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-            >
-              <span className={`nav-icon icon-${module.accent}`}><Icon name={module.icon} size={17} /></span>
-              <span>{module.shortName}</span>
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className={`sidebar-status status-${gatewayState}`}>
-            <span className="status-dot" />
-            <span>{copy.ready}</span>
-            <strong>
-              {gatewayState === 'online' ? copy.connected : gatewayState === 'offline' ? copy.disconnected : copy.checking}
-            </strong>
-          </div>
+      </header>
+      {isDeveloperPage && (
+        <div className="developer-context">
+          <span>{copy.apiTools}</span>
+          <span>{copy.developerToolsNote}</span>
           {gatewayState === 'offline' && (
-            <button type="button" className="text-button retry-link" onClick={retrySpec}>
-              {copy.tryAgain}
-            </button>
+            <button type="button" className="text-button retry-link" onClick={retrySpec}>{copy.tryAgain}</button>
           )}
-          <div className="sidebar-profile">
-            <div className="profile-avatar" aria-hidden="true">CC</div>
-            <div className="profile-copy">
-              <strong>ClinicCare</strong>
-              <span>{token ? copy.tokenSaved : copy.tokenMissing}</span>
-            </div>
-            <button type="button" className="icon-button profile-action" onClick={openTokenDialog} aria-label={copy.apiAccess}>
-              <Icon name="identity" size={17} />
-            </button>
-          </div>
         </div>
-      </aside>
-
-      <div className="main-column">
-        <header className="topbar">
-          <div className="topbar-breadcrumb">
-            <span>ClinicCare</span>
-            <span className="breadcrumb-divider">/</span>
-            <span className="breadcrumb-current">{copy.workspace}</span>
-          </div>
-          <div className="topbar-actions">
-            <a className="docs-link" href="/api-docs/" target="_blank" rel="noreferrer">
-              <Icon name="external" size={15} />
-              <span>{copy.docs}</span>
-            </a>
-            <label className="language-control">
-              <span className="sr-only">{copy.language}</span>
-              <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
-                <option value="en">EN</option>
-                <option value="fr">FR</option>
-              </select>
-            </label>
-            <button type="button" className={`access-button${token ? ' has-token' : ''}`} onClick={openTokenDialog}>
-              <Icon name="lock" size={16} />
-              <span>{copy.apiAccess}</span>
-              <span className="access-indicator" />
-            </button>
-          </div>
-        </header>
-        <main id="main-content" className="main-content">{children}</main>
-        <footer className="app-footer">
-          <span>{copy.footer}</span>
-          <span>API v1 · {operationCount} {copy.operations}</span>
-        </footer>
-      </div>
+      )}
+      <main id="main-content" className="main-content main-content-portals">{children}</main>
+      <footer className="app-footer app-footer-portals">
+        <span>{copy.footer}</span>
+        <span>API v1 · {operationCount} {copy.operations}</span>
+      </footer>
     </div>
   );
+}
+
+function ContractUnavailable({
+  language,
+  loadError,
+  retrySpec,
+}: {
+  language: Language;
+  loadError: string | null;
+  retrySpec: () => void;
+}) {
+  const copy = useCopy(language);
+  return (
+    <div className="contract-state page-enter" role="alert">
+      <span className="contract-state-icon error"><Icon name="alert" size={22} /></span>
+      <p className="eyebrow">{copy.gatewayStatus}</p>
+      <h1>{copy.gatewayUnavailable}</h1>
+      <p>{loadError ?? copy.gatewayHelp}</p>
+      <button type="button" className="button button-primary" onClick={retrySpec}>
+        {copy.tryAgain}<Icon name="arrow" size={16} />
+      </button>
+      <a className="contract-doc-link" href={API_DOCS_URL} target="_blank" rel="noreferrer">{copy.docs}</a>
+    </div>
+  );
+}
+
+function LegacyModuleRedirect() {
+  const { moduleId } = useParams();
+  return <Navigate to={`/developer/api/modules/${encodeURIComponent(moduleId ?? '')}`} replace />;
 }
 
 function HubPage({
@@ -400,7 +401,7 @@ function HubPage({
           <span className="welcome-kicker"><span className="welcome-spark" />{copy.liveContract}</span>
           <h2>{document.info.title}</h2>
           <p>{document.info.description || 'Explore ClinicCare services through the unified API Gateway.'}</p>
-          <a className="welcome-link" href="/api-docs/" target="_blank" rel="noreferrer">
+          <a className="welcome-link" href={API_DOCS_URL} target="_blank" rel="noreferrer">
             {copy.docs}<Icon name="arrow" size={16} />
           </a>
         </div>
@@ -494,7 +495,7 @@ function ModuleCard({
 }) {
   return (
     <Link
-      to={`/modules/${module.id}`}
+      to={`/developer/api/modules/${module.id}`}
       className={`module-card module-${module.accent}`}
       style={{ animationDelay: `${index * 45}ms` }}
     >
@@ -709,7 +710,7 @@ function ModulePage({
         </div>
         <div className="module-heading-meta">
           <span className="live-contract-pill"><span className="small-status-dot" />{moduleOperations.length} {copy.operations}</span>
-          <a className="outline-button" href="/api-docs/" target="_blank" rel="noreferrer"><Icon name="external" size={15} />{copy.docs}</a>
+          <a className="outline-button" href={API_DOCS_URL} target="_blank" rel="noreferrer"><Icon name="external" size={15} />{copy.docs}</a>
         </div>
       </div>
 
@@ -786,7 +787,7 @@ function ModulePage({
               </div>
               <code className="request-path">{selectedOperation.path}</code>
               {selectedOperation.operation.description && <p className="request-description">{cleanDescription(selectedOperation.operation.description)}</p>}
-              {isProposed(selectedOperation.operation) && (
+              {isProposedOperation(selectedOperation.operation) && (
                 <div className="notice notice-warning"><Icon name="alert" size={17} /><span>{copy.proposedNotice}</span></div>
               )}
               {hasBearerAuth(selectedOperation.operation) && !token && (
@@ -897,7 +898,7 @@ function OperationRow({
         <strong>{entry.operation.summary || entry.path}</strong>
         <code>{entry.path}</code>
       </span>
-      {isProposed(entry.operation) && <span className="proposed-tag">Proposed</span>}
+      {isProposedOperation(entry.operation) && <span className="proposed-tag">Proposed</span>}
       <Icon name="arrow" size={15} />
     </button>
   );
@@ -1035,7 +1036,6 @@ export default function App() {
   return (
     <>
       <AppShell
-        modules={availableModules}
         operationCount={operations.length}
         gatewayState={gatewayState}
         language={language}
@@ -1044,48 +1044,44 @@ export default function App() {
         openTokenDialog={() => setTokenDialogOpen(true)}
         retrySpec={retrySpec}
       >
-        {!document && (
-          <div className="contract-state page-enter" role={loadError ? 'alert' : 'status'} aria-live="polite">
-            {loadError ? (
-              <>
-                <span className="contract-state-icon error"><Icon name="alert" size={22} /></span>
-                <p className="eyebrow">{copy.gatewayStatus}</p>
-                <h1>{copy.gatewayUnavailable}</h1>
-                <p>{loadError}. {copy.gatewayHelp}</p>
-                <button type="button" className="button button-primary" onClick={retrySpec}>{copy.tryAgain}<Icon name="arrow" size={16} /></button>
-                <a className="contract-doc-link" href={`${API_BASE_URL}/api-docs/`} target="_blank" rel="noreferrer">{copy.docs}</a>
-              </>
-            ) : (
-              <>
-                <span className="loader-ring" />
-                <p className="eyebrow">{copy.liveContract}</p>
-                <h1>{copy.checking}</h1>
-                <p>Loading the unified API contract…</p>
-              </>
-            )}
-          </div>
+        {loadError && !document && (
+          <div className="sr-only" role="status" aria-live="polite">{copy.gatewayUnavailable}: {loadError}</div>
         )}
-        {document && (
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <HubPage
-                  modules={availableModules}
-                  operations={operations}
-                  document={document}
-                  gatewayState={gatewayState}
-                  language={language}
-                />
-              }
-            />
-            <Route
-              path="/modules/:moduleId"
-              element={<ModulePage modules={availableModules} operations={operations} document={document} language={language} token={token} />}
-            />
-            <Route path="*" element={<ErrorPage language={language} />} />
-          </Routes>
-        )}
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <PortalHomePage
+                language={language}
+                operations={operations}
+                gatewayState={gatewayState}
+                contractAvailable={Boolean(document)}
+              />
+            }
+          />
+          <Route
+            path="/portals/:portalId"
+            element={<PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} />}
+          />
+          <Route
+            path="/portals/:portalId/work/:areaId"
+            element={<PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} />}
+          />
+          <Route
+            path="/developer/api"
+            element={document
+              ? <HubPage modules={availableModules} operations={operations} document={document} gatewayState={gatewayState} language={language} />
+              : <ContractUnavailable language={language} loadError={loadError} retrySpec={retrySpec} />}
+          />
+          <Route
+            path="/developer/api/modules/:moduleId"
+            element={document
+              ? <ModulePage modules={availableModules} operations={operations} document={document} language={language} token={token} />
+              : <ContractUnavailable language={language} loadError={loadError} retrySpec={retrySpec} />}
+          />
+          <Route path="/modules/:moduleId" element={<LegacyModuleRedirect />} />
+          <Route path="*" element={<ErrorPage language={language} />} />
+        </Routes>
       </AppShell>
 
       {tokenDialogOpen && (

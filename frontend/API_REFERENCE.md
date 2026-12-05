@@ -101,6 +101,30 @@ Swagger.
 | GET | `/api/v1/schedule-config` | Proposed: read the clinic schedule |
 | PUT | `/api/v1/schedule-config` | Proposed: replace the clinic schedule |
 
+### M4 — Laboratory
+
+The Laboratory Service is registered in the current Gateway configuration
+and included in the unified OpenAPI document. Its implementation-status
+document marks the core catalogue, worklist, result-entry, validation, and
+printable-report workflows as done. However, the Laboratory OpenAPI operations
+are marked `x-decision-status: proposed`; the portal therefore keeps these
+actions disabled until the contract is approved. Confirm deployment health
+and each operation's role requirements before use.
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/test-catalogue` | Browse the test catalogue |
+| POST | `/api/v1/test-catalogue` | Add a catalogue test |
+| GET | `/api/v1/test-catalogue/{id}` | Retrieve a catalogue test |
+| PUT | `/api/v1/test-catalogue/{id}` | Update a catalogue test |
+| PUT | `/api/v1/test-catalogue/{id}/deactivate` | Deactivate a catalogue test |
+| GET | `/api/v1/lab-requests` | View the role-filtered laboratory worklist |
+| GET | `/api/v1/lab-requests/{id}` | Retrieve a laboratory request |
+| PUT | `/api/v1/lab-requests/{id}/status` | Record specimen/request status |
+| PUT | `/api/v1/lab-requests/{id}/result` | Enter a result |
+| PUT | `/api/v1/lab-requests/{id}/validate` | Validate and release a result |
+| GET | `/api/v1/lab-requests/{id}/report` | Retrieve the printable result report |
+
 ### M5 — Pharmacy & Inventory
 
 | Method | Path | Operation |
@@ -185,6 +209,8 @@ the individual service contracts:
 
 - The Maternity service is not registered in the Gateway's `services.json`, so
   its API is not exposed in the unified Swagger document.
+- Clinical / EMR and Synchronization services are not exposed in the unified
+  contract.
 - The Patient service contract contains patient-authentication and
   patient-portal operations, but those operations are absent from the unified
   document despite corresponding prefixes being registered in the Gateway.
