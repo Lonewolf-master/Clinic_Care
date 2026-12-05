@@ -99,6 +99,12 @@ export async function getUser({ pool }, id) {
   return toUser(row);
 }
 
+/**
+ * Grant lists are sets: stored order depends on how they were written (profile order, migration backfill), so an
+ * order-only difference is not an access change and must not block a self-edit or revoke sessions.
+ */
+const sameCodes = (a, b) => a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
+
 /** GET /api/v1/permissions — exposes only the existing actions available to selected profiles. */
 export function listPermissions(_deps, profiles = []) {
   const selected = Array.isArray(profiles) ? profiles : String(profiles || '').split(',').filter(Boolean);
@@ -318,8 +324,7 @@ export async function updateUser({ pool }, id, body, actor, audit) {
     }
     const roleChanged = role !== before.role || roles.join(',') !== before.roles.join(',');
     const profilesChanged = profiles.join(',') !== before.profiles.join(',');
-    const permissionsChanged = permissions.join(',') !== before.permissions.join(',')
-      || deniedPermissions.join(',') !== before.denied_permissions.join(',');
+    const permissionsChanged = !sameCodes(permissions, before.permissions) || !sameCodes(deniedPermissions, before.denied_permissions);
     const deactivated = before.is_active && !isActive;
     const hadAdmin = before.roles.includes('ADMIN');
     const keepsAdmin = roles.includes('ADMIN');

@@ -83,11 +83,12 @@ const RECEPTION_PERMISSIONS = new Set([
  * screens need. Several codes are ADMIN-only in the services (MANAGE_FORMULARY, MANAGE_CATALOGUE, CONFIGURE_SCHEDULE,
  * tariffs, financial / wait-time reports), so no other profile can grant them. Patient-level data (appointments,
  * patient records, prescriptions, lab requests, invoices) is deliberately left out: it needs an explicit, audited
- * clinical or operational profile.
+ * clinical or operational profile. VIEW_INVENTORY is left out too: in pharmacy-svc it also opens per-drug stock
+ * movement history, which references dispense records of prescriptions.
  */
 const ADMIN_SETUP_PERMISSIONS = [
   'READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE',
-  'VIEW_FORMULARY', 'MANAGE_FORMULARY', 'VIEW_INVENTORY',
+  'VIEW_FORMULARY', 'MANAGE_FORMULARY',
   'VIEW_CATALOGUE', 'MANAGE_CATALOGUE',
   'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
   'REPORT_DASHBOARD', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY', 'REPORT_FINANCIAL_REVENUE',

@@ -8,12 +8,17 @@
 -- Must match ADMIN_SETUP_PERMISSIONS in src/permissions/catalog.js.
 --
 -- 1. The default-profile trigger (latest version: 008) gives new ADMIN rows the extended bundle.
--- 2. Existing ADMIN accounts gain the set-up codes; their other grants and their denied_permissions are kept,
---    so an action an operator explicitly denied stays denied. Access tokens pick the change up at next login.
+-- 2. Existing ADMIN accounts gain the set-up codes they do not hold yet. A code listed in the account's
+--    denied_permissions is NOT added, so the stored grants keep excluding explicit denials. Other grants are
+--    kept. Access tokens pick the change up at next login or refresh.
 --
 -- Repeat-safe: CREATE OR REPLACE; the backfill only appends codes that are missing.
--- Rollback / forward recovery: re-run 008's function body and remove these codes from ADMIN rows with
--- array_remove; no other data is touched.
+-- Rollback / forward recovery: do NOT subtract these codes from ADMIN rows: an account's other profile (e.g.
+-- PHARMACY, DOCTOR) may legitimately grant some of them, and this migration records no per-row additions.
+-- Instead deploy the previous identity-svc code, restore 008's function body, then recompute each ADMIN
+-- account's permissions from its profiles minus its denied_permissions with that code (an Admin edit of the
+-- account through PUT /api/v1/users/{id}, or a one-off script calling effectivePermissions). Issued access
+-- tokens stay valid at services that verify them locally until they expire (ACCESS_TOKEN_TTL_SEC).
 
 CREATE OR REPLACE FUNCTION set_user_default_access_profile()
 RETURNS TRIGGER
@@ -38,7 +43,7 @@ BEGIN
                 'IDENTITY_UNLOCK_USER', 'IDENTITY_RESET_PASSWORD', 'IDENTITY_RESET_MFA',
                 'IDENTITY_RESEND_INVITATION', 'IDENTITY_VIEW_AUDIT',
                 'READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE',
-                'VIEW_FORMULARY', 'MANAGE_FORMULARY', 'VIEW_INVENTORY',
+                'VIEW_FORMULARY', 'MANAGE_FORMULARY',
                 'VIEW_CATALOGUE', 'MANAGE_CATALOGUE',
                 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
                 'REPORT_DASHBOARD', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY', 'REPORT_FINANCIAL_REVENUE',
@@ -80,6 +85,7 @@ $$;
 
 UPDATE users u
    SET permissions = u.permissions || ARRAY(
-         SELECT code FROM unnest(ARRAY['READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE', 'VIEW_FORMULARY', 'MANAGE_FORMULARY', 'VIEW_INVENTORY', 'VIEW_CATALOGUE', 'MANAGE_CATALOGUE', 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF', 'REPORT_DASHBOARD', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY', 'REPORT_FINANCIAL_REVENUE', 'REPORT_LAB_TAT', 'REPORT_PHARMACY', 'REPORT_WAIT_TIMES', 'REPORT_EXPORT']::text[]) AS code
-          WHERE NOT code = ANY(u.permissions))
+         SELECT code FROM unnest(ARRAY['READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE', 'VIEW_FORMULARY', 'MANAGE_FORMULARY', 'VIEW_CATALOGUE', 'MANAGE_CATALOGUE', 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF', 'REPORT_DASHBOARD', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY', 'REPORT_FINANCIAL_REVENUE', 'REPORT_LAB_TAT', 'REPORT_PHARMACY', 'REPORT_WAIT_TIMES', 'REPORT_EXPORT']::text[]) AS code
+          WHERE NOT code = ANY(u.permissions)
+            AND NOT code = ANY(u.denied_permissions))
  WHERE 'ADMIN' = ANY(u.profiles);
