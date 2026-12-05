@@ -1,3 +1,4 @@
+import { URL } from 'node:url';
 import { parseKey } from './auth/secret-box.js';
 
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
@@ -45,6 +46,42 @@ export function loadConfig(env = process.env) {
   const mfaKey = parseKey(env.MFA_ENCRYPTION_KEY || '');
   if (mfaMethod === 'TOTP' && !mfaKey) throw new Error('MFA_METHOD=TOTP needs MFA_ENCRYPTION_KEY (32 bytes) to encrypt secrets');
 
+  const invitationBaseUrl = env.INVITATION_BASE_URL || (nodeEnv === 'production' ? '' : 'http://localhost:5173');
+  if (invitationBaseUrl) {
+    let url;
+    try {
+      url = new URL(invitationBaseUrl);
+    } catch {
+      throw new Error('INVITATION_BASE_URL must be a valid URL');
+    }
+    if (!['https:', 'http:'].includes(url.protocol)
+      || (nodeEnv === 'production' && url.protocol !== 'https:')
+      || (url.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(url.hostname))
+      || url.username || url.password || url.search || url.hash) {
+      throw new Error('INVITATION_BASE_URL must be HTTPS (or local HTTP outside production) without credentials, query, or fragment');
+    }
+  }
+  const invitationDeliveryUrl = env.INVITATION_DELIVERY_URL || '';
+  if (invitationDeliveryUrl) {
+    let url;
+    try {
+      url = new URL(invitationDeliveryUrl);
+    } catch {
+      throw new Error('INVITATION_DELIVERY_URL must be a valid URL');
+    }
+    if (url.protocol !== 'https:' && !(nodeEnv !== 'production' && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
+      throw new Error('INVITATION_DELIVERY_URL must use HTTPS (or local HTTP outside production)');
+    }
+  }
+  const invitationDeliveryToken = env.INVITATION_DELIVERY_TOKEN || '';
+  if (invitationDeliveryUrl && Buffer.byteLength(invitationDeliveryToken) < 32) {
+    throw new Error('INVITATION_DELIVERY_TOKEN must be at least 32 bytes when INVITATION_DELIVERY_URL is configured');
+  }
+  const brevoApiKey = env.BREVO_API_KEY?.trim() || '';
+  const brevoSenderEmail = env.BREVO_SENDER_EMAIL?.trim() || '';
+  const brevoSenderName = env.BREVO_SENDER_NAME?.trim() || 'ClinicCare';
+  const brevoSmsSender = env.BREVO_SMS_SENDER?.trim() || '';
+
   return {
     port: intAtLeast('PORT', env.PORT, 3002, 1),
     nodeEnv,
@@ -81,6 +118,14 @@ export function loadConfig(env = process.env) {
     mfaIssuerLabel: env.MFA_ISSUER_LABEL || 'ClinicCare',
     // Lifetime of the challenge token between the password step and the code step.
     mfaChallengeTtlSec: intAtLeast('MFA_CHALLENGE_TTL_SEC', env.MFA_CHALLENGE_TTL_SEC, 300, 60),
+    invitationBaseUrl,
+    invitationDeliveryUrl,
+    invitationDeliveryToken,
+    invitationDeliveryTimeoutMs: intAtLeast('INVITATION_DELIVERY_TIMEOUT_MS', env.INVITATION_DELIVERY_TIMEOUT_MS, 5000, 1000),
+    brevoApiKey,
+    brevoSenderEmail,
+    brevoSenderName,
+    brevoSmsSender,
     // Shared secret for /api/v1/internal/* (X-Internal-Token). Empty = internal endpoints refuse every call.
     internalToken: (() => {
       const v = env.INTERNAL_SERVICE_TOKEN || '';

@@ -6,8 +6,21 @@ export const TEST_JWT_SECRET = 'test-secret-not-for-production';
 export const verifyToken = createTokenVerifier({ jwtSecret: TEST_JWT_SECRET });
 
 /** Signs an HS256 token with the proposed claim contract. */
-export async function makeToken({ role, sub = randomUUID(), name = 'Test User', expiresIn = '1h', secret = TEST_JWT_SECRET } = {}) {
-  return new SignJWT({ role, name })
+export async function makeToken({
+  role,
+  sub = randomUUID(),
+  name = 'Test User',
+  expiresIn = '1h',
+  secret = TEST_JWT_SECRET,
+  deniedPermissions,
+  permissions,
+} = {}) {
+  return new SignJWT({
+    role,
+    name,
+    ...(deniedPermissions ? { deniedPermissions } : {}),
+    ...(permissions ? { permissions } : {}),
+  })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(sub)
     .setIssuedAt()

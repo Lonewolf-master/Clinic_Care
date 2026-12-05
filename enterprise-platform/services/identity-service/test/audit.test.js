@@ -149,7 +149,11 @@ describe('POST /api/v1/internal/auth/validate (SRS §6.2)', () => {
     const nurse = await createUser(pool, { username: 'nurse_amina' });
     const token = (await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).body.data.accessToken;
     const ok = await internal('/auth/validate', { token });
-    expect(ok.body.data).toEqual({ active: true, userId: nurse.user_id, username: 'nurse_amina', role: 'NURSE', expiresAt: expect.any(String) });
+    expect(ok.body.data).toMatchObject({
+      active: true, userId: nurse.user_id, username: 'nurse_amina', role: 'NURSE',
+      roles: ['NURSE'], profiles: ['NURSE'], permissions: expect.any(Array), deniedPermissions: [],
+      expiresAt: expect.any(String),
+    });
 
     expect((await internal('/auth/validate', { token: 'garbage' })).body.data).toEqual({ active: false });
     await pool.query('UPDATE users SET is_active = FALSE WHERE user_id = $1', [nurse.user_id]);

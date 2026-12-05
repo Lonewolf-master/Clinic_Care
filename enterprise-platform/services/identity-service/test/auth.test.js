@@ -32,7 +32,11 @@ describe('POST /api/v1/auth/login (INT-IDN-01, FR-IDN-01)', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
       accessToken: expect.any(String), refreshToken: expect.any(String), expiresIn: 900, tokenType: 'Bearer',
-      user: { userId: user.user_id, username: 'nurse_amina', fullName: 'Amina Example', role: 'NURSE', mustChangePassword: false },
+      user: {
+        userId: user.user_id, username: 'nurse_amina', fullName: 'Amina Example', role: 'NURSE',
+        activeRole: 'NURSE', roles: ['NURSE'], profiles: ['NURSE'],
+        permissions: expect.any(Array), deniedPermissions: [], mustChangePassword: false,
+      },
     });
 
     const jwks = (await request(ctx.app).get('/api/v1/auth/jwks')).body;
@@ -130,7 +134,7 @@ describe('refresh, rotation and logout (INT-IDN-02/03)', () => {
     const first = (await login()).body.data;
     const res = await post('refresh', { refreshToken: first.refreshToken });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ accessToken: expect.any(String), refreshToken: expect.any(String), expiresIn: 900, tokenType: 'Bearer' });
+    expect(res.body.data).toEqual({ accessToken: expect.any(String), refreshToken: expect.any(String), activeRole: 'NURSE', expiresIn: 900, tokenType: 'Bearer' });
     expect(res.body.data.refreshToken).not.toBe(first.refreshToken);
 
     const { rows } = await pool.query('SELECT expires_at, revoke_reason, replaced_by, token_id FROM refresh_tokens ORDER BY created_at');

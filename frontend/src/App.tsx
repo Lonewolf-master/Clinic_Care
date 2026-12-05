@@ -36,6 +36,15 @@ import {
   PortalHomePage,
   PortalWorkspacePage,
 } from './PortalPages';
+import {
+  AdminWorkspace,
+  IdentityEntry,
+  REFRESH_TOKEN_STORAGE_KEY,
+  clearIdentitySession,
+  identityRequest,
+  saveIdentityTokens,
+  type IdentityUser,
+} from './IdentityPortal';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -261,8 +270,9 @@ function AppShell({
   language,
   setLanguage,
   token,
-  openTokenDialog,
   retrySpec,
+  identityUser,
+  onLogout,
   children,
 }: {
   operationCount: number;
@@ -270,8 +280,9 @@ function AppShell({
   language: Language;
   setLanguage: (language: Language) => void;
   token: string;
-  openTokenDialog: () => void;
   retrySpec: () => void;
+  identityUser: IdentityUser;
+  onLogout: () => void;
   children: ReactNode;
 }) {
   const copy = useCopy(language);
@@ -289,9 +300,12 @@ function AppShell({
           </span>
         </Link>
         <nav className="portal-header-nav" aria-label={copy.mainNavigation}>
-          <NavLink to="/" end className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
+          <NavLink to={identityUser.profiles.includes('ADMIN') ? '/workspaces' : '/'} end className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
             {copy.staffPortals}
           </NavLink>
+          {identityUser.profiles.includes('ADMIN') && (
+            <NavLink to="/admin" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>Administration</NavLink>
+          )}
           <NavLink to="/developer/api" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
             {copy.apiTools}
           </NavLink>
@@ -311,11 +325,8 @@ function AppShell({
               <option value="fr">FR</option>
             </select>
           </label>
-          <button type="button" className={`access-button${token ? ' has-token' : ''}`} onClick={openTokenDialog}>
-            <Icon name="lock" size={16} />
-            <span>{copy.apiAccess}</span>
-            <span className="access-indicator" />
-          </button>
+          <span className="signed-in-user">{identityUser.fullName}</span>
+          <button type="button" className="sign-out-button" onClick={onLogout}>Sign out</button>
         </div>
       </header>
       {isDeveloperPage && (
@@ -973,14 +984,26 @@ function cleanDescription(description: string) {
   return description.replace(/\*\*/g, '').replace(/`/g, '');
 }
 
-export default function App() {
+const PORTAL_BY_PROFILE: Record<string, string> = {
+  DOCTOR: 'doctor',
+  NURSE: 'nurse',
+  RECEPTION: 'reception',
+  LABORATORY: 'laboratory',
+  PHARMACY: 'pharmacy',
+  CASHIER: 'cashier',
+};
+
+function AuthorizedPortalRoute({ allowedPortalIds, children }: { allowedPortalIds: string[]; children: ReactNode }) {
+  const { portalId } = useParams();
+  return portalId && allowedPortalIds.includes(portalId) ? children : <Navigate to="/" replace />;
+}
+
+function AuthenticatedApp({ identityUser, onLogout }: { identityUser: IdentityUser; onLogout: () => void }) {
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
   const [loadError, setLoadError] = useState('');
   const [gatewayState, setGatewayState] = useState<GatewayState>('checking');
   const [language, setLanguage] = useState<Language>('en');
   const [token, setToken] = useState(() => sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '');
-  const [tokenDraft, setTokenDraft] = useState('');
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   const [reloadCounter, setReloadCounter] = useState(0);
 
   useEffect(() => {
@@ -1004,29 +1027,14 @@ export default function App() {
   }, [reloadCounter]);
 
   useEffect(() => {
-    if (!tokenDialogOpen) return;
-    setTokenDraft(token);
-  }, [tokenDialogOpen, token]);
+    const updateToken = () => setToken(sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '');
+    window.addEventListener('cliniccare-session-updated', updateToken);
+    return () => window.removeEventListener('cliniccare-session-updated', updateToken);
+  }, []);
 
   const operations = useMemo(() => document ? listOperations(document) : [], [document]);
   const availableModules = MODULES;
   const copy = useCopy(language);
-
-  function saveToken(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const nextToken = tokenDraft.trim();
-    if (nextToken) sessionStorage.setItem(ACCESS_TOKEN_KEY, nextToken);
-    else sessionStorage.removeItem(ACCESS_TOKEN_KEY);
-    setToken(nextToken);
-    setTokenDialogOpen(false);
-  }
-
-  function clearToken() {
-    sessionStorage.removeItem(ACCESS_TOKEN_KEY);
-    setToken('');
-    setTokenDraft('');
-    setTokenDialogOpen(false);
-  }
 
   function retrySpec() {
     setDocument(null);
@@ -1041,8 +1049,9 @@ export default function App() {
         language={language}
         setLanguage={setLanguage}
         token={token}
-        openTokenDialog={() => setTokenDialogOpen(true)}
         retrySpec={retrySpec}
+        identityUser={identityUser}
+        onLogout={onLogout}
       >
         {loadError && !document && (
           <div className="sr-only" role="status" aria-live="polite">{copy.gatewayUnavailable}: {loadError}</div>
@@ -1051,21 +1060,35 @@ export default function App() {
           <Route
             path="/"
             element={
-              <PortalHomePage
-                language={language}
-                operations={operations}
-                gatewayState={gatewayState}
-                contractAvailable={Boolean(document)}
-              />
+              identityUser.profiles.includes('ADMIN')
+                ? <AdminWorkspace user={identityUser} onLogout={onLogout} />
+                : <PortalHomePage
+                    language={language}
+                    operations={operations}
+                    gatewayState={gatewayState}
+                    contractAvailable={Boolean(document)}
+                    allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}
+                  />
             }
           />
           <Route
+            path="/workspaces"
+            element={<PortalHomePage
+              language={language}
+              operations={operations}
+              gatewayState={gatewayState}
+              contractAvailable={Boolean(document)}
+              allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}
+            />}
+          />
+          <Route path="/admin" element={<AdminWorkspace user={identityUser} onLogout={onLogout} />} />
+          <Route
             path="/portals/:portalId"
-            element={<PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} />}
+            element={<AuthorizedPortalRoute allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}><PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
           />
           <Route
             path="/portals/:portalId/work/:areaId"
-            element={<PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} />}
+            element={<AuthorizedPortalRoute allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}><PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
           />
           <Route
             path="/developer/api"
@@ -1083,38 +1106,92 @@ export default function App() {
           <Route path="*" element={<ErrorPage language={language} />} />
         </Routes>
       </AppShell>
-
-      {tokenDialogOpen && (
-        <div className="dialog-backdrop">
-          <section className="token-dialog" role="dialog" aria-modal="true" aria-labelledby="token-dialog-title">
-            <div className="dialog-heading">
-              <span className="dialog-icon"><Icon name="lock" size={20} /></span>
-              <button type="button" className="icon-button" aria-label={copy.close} onClick={() => setTokenDialogOpen(false)}><Icon name="close" size={18} /></button>
-            </div>
-            <p className="eyebrow">{copy.apiAccess}</p>
-            <h2 id="token-dialog-title">{copy.apiToken}</h2>
-            <p className="dialog-description">{copy.tokenDescription}</p>
-            <form onSubmit={saveToken}>
-              <label className="field-label">
-                <span>{copy.tokenLabel}</span>
-                <input
-                  type="password"
-                  name="access-token"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={copy.tokenPlaceholder}
-                  value={tokenDraft}
-                  onChange={(event) => setTokenDraft(event.target.value)}
-                />
-              </label>
-              <div className="dialog-actions">
-                {token && <button className="button button-danger-quiet" type="button" onClick={clearToken}>{copy.clearToken}</button>}
-                <button className="button button-primary" type="submit">{copy.saveToken}</button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
     </>
   );
+}
+
+export default function App() {
+  const [identityUser, setIdentityUser] = useState<IdentityUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const location = useLocation();
+
+  useEffect(() => {
+    let active = true;
+    async function readCurrentUser() {
+      const readMe = async () => identityRequest<{ user: IdentityUser }>(
+        '/api/v1/auth/me',
+        sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '',
+      );
+      try {
+        const result = await readMe();
+        if (active) setIdentityUser(result.user);
+      } catch {
+        const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+        if (!refreshToken) {
+          clearIdentitySession();
+          if (active) setIdentityUser(null);
+          return;
+        }
+        try {
+          const renewed = await identityRequest<{ accessToken: string; refreshToken: string }>(
+            '/api/v1/auth/refresh',
+            undefined,
+            { refreshToken },
+          );
+          saveIdentityTokens(renewed);
+          const result = await readMe();
+          if (active) setIdentityUser(result.user);
+        } catch {
+          clearIdentitySession();
+          if (active) setIdentityUser(null);
+        }
+      } finally {
+        if (active) setCheckingSession(false);
+      }
+    }
+    if (!sessionStorage.getItem(ACCESS_TOKEN_KEY)) {
+      setCheckingSession(false);
+      return () => { active = false; };
+    }
+    void readCurrentUser();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!identityUser) return undefined;
+    const refreshSession = async () => {
+      const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+      if (!refreshToken) return;
+      try {
+        const renewed = await identityRequest<{ accessToken: string; refreshToken: string }>(
+          '/api/v1/auth/refresh',
+          undefined,
+          { refreshToken },
+        );
+        saveIdentityTokens(renewed);
+      } catch {
+        clearIdentitySession();
+        setIdentityUser(null);
+      }
+    };
+    const timer = window.setInterval(() => { void refreshSession(); }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [identityUser?.userId]);
+
+  function logout() {
+    const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
+    if (refreshToken && accessToken) {
+      void identityRequest('/api/v1/auth/logout', accessToken, { refreshToken }).catch(() => {
+        window.alert('Your browser session was cleared, but the server could not revoke it. Please contact your administrator if this is a shared device.');
+      });
+    }
+    clearIdentitySession();
+    setIdentityUser(null);
+  }
+
+  if (location.pathname === '/activate') return <IdentityEntry onAuthenticated={setIdentityUser} />;
+  if (checkingSession) return <main className="identity-loading" role="status">Loading your secure workspace…</main>;
+  if (!identityUser) return <IdentityEntry onAuthenticated={setIdentityUser} />;
+  return <AuthenticatedApp identityUser={identityUser} onLogout={logout} />;
 }

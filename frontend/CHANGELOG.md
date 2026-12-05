@@ -2,6 +2,9 @@
 
 ## 2026-12-05
 
+### Changed
+- Staff account creation now requires a phone number and shows WhatsApp as disabled/pending setup. Email and SMS remain the available invitation channels.
+
 ### Added
 
 - Replaced the microservice-first landing page with an illustrated, bilingual

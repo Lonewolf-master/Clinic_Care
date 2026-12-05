@@ -22,6 +22,8 @@ Base path: `/api/v1/patients`. All routes require a staff-realm Bearer token unl
 
 The staff API requires JSON request bodies for JSON writes; photo upload is `image/jpeg`. Search defaults to page 1 and page size 20, capped by `SEARCH_MAX_PAGE_SIZE` (default 100). UUID search is additionally restricted to ADMIN/NURSE/DOCTOR.
 
+For staff routes, if the verified JWT contains `permissions`, the action must be listed; matching codes in `deniedPermissions` are denied. Both veto before role authorization. Old tokens without `permissions` retain role behavior; role mappings and object-level access remain unchanged.
+
 ## Patient portal API
 
 Base path: `/api/v1`. Auth routes are public; protected routes require a patient-realm access Bearer token.

@@ -71,6 +71,19 @@ describe('prescription.created.v1 intake (SRS-INT-28)', () => {
 });
 
 describe('queue and detail (FR-PHA-01)', () => {
+  it('vetoes only the denied action for an otherwise permitted pharmacist', async () => {
+    const restricted = as(app, await tokenFor('PHARMACY', { claims: { deniedPermissions: ['VIEW_PRESCRIPTIONS'] } }));
+    expect((await restricted.get('/api/v1/prescriptions')).status).toBe(403);
+    expect((await restricted.get('/api/v1/drugs')).status).toBe(200);
+  });
+
+  it('does not grant pharmacist routes absent from a signed allow-list', async () => {
+    const reception = as(app, await tokenFor('PHARMACY', {
+      claims: { permissions: ['register', 'search', 'BOOK_APPOINTMENT', 'CHECK_IN', 'VIEW_QUEUE'] },
+    }));
+    expect((await reception.get('/api/v1/drugs')).status).toBe(403);
+  });
+
   it('lists by status oldest first; detail includes dispenses and is audited', async () => {
     const d = await addDrug();
     await stock(d.drugId, 100);

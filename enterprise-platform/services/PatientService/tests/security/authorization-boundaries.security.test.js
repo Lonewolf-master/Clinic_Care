@@ -9,8 +9,17 @@ describe('authorization and data-boundary security', () => {
     const { app, deps } = await buildTestApp();
     expect((await request(app).get('/api/v1/patients')).status).toBe(401);
     const nurse = `Bearer ${staffToken(deps.tokens, 'NURSE')}`;
-    const created = await request(app).post('/api/v1/patients').set('Authorization', nurse).send(makeValidRegistration());
+    const reception = `Bearer ${deps.tokens.signStaff({
+      sub: '00000000-0000-4000-8000-000000000002',
+      role: 'NURSE',
+      permissions: ['register', 'search', 'BOOK_APPOINTMENT', 'CHECK_IN', 'VIEW_QUEUE'],
+    })}`;
+    const created = await request(app).post('/api/v1/patients').set('Authorization', reception).send(makeValidRegistration());
+    expect(created.status).toBe(201);
+    expect((await request(app).get('/api/v1/patients').set('Authorization', reception).query({ q: 'Test' })).status).toBe(200);
     const patientId = created.body.data.patientId;
+    expect((await request(app).put(`/api/v1/patients/${patientId}`).set('Authorization', reception)
+      .send({ preferredLanguage: 'fr' })).status).toBe(403);
     expect((await request(app).patch(`/api/v1/patients/${patientId}/deactivate`).set('Authorization', nurse)
       .send({ status: 'INACTIVE', deactivationReason: 'Synthetic security test' })).status).toBe(403);
 

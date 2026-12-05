@@ -21,17 +21,30 @@ export function authenticate({ keys, config, pool }, { allowPasswordChange = fal
         throw tokenInvalid();
       }
       const { rows: [user] } = await pool.query(
-        'SELECT user_id, username, role, is_active, locked_at, must_change_password FROM users WHERE user_id = $1',
+        'SELECT user_id, username, role, roles, permissions, denied_permissions, is_active, locked_at, must_change_password FROM users WHERE user_id = $1',
         [claims.sub],
       );
       if (!user || !user.is_active || user.locked_at) throw tokenInvalid();
+      if (claims.scope === undefined && !user.roles.includes(claims.role)) throw tokenInvalid();
+      if (claims.scope === undefined && Array.isArray(claims.permissions)
+        && (claims.permissions.length !== user.permissions.length
+          || claims.permissions.some((permission) => !user.permissions.includes(permission)))) throw tokenInvalid();
 
       // Only full tokens (no scope) and password-change tokens are accepted here; an MFA challenge token is not.
       if (claims.scope !== undefined && claims.scope !== PASSWORD_CHANGE_SCOPE) throw tokenInvalid();
       const restricted = claims.scope === PASSWORD_CHANGE_SCOPE;
       if ((restricted || user.must_change_password) && !allowPasswordChange) throw forbidden('PASSWORD_CHANGE_REQUIRED');
 
-      req.user = { userId: user.user_id, username: user.username, role: user.role, restricted };
+      req.user = {
+        userId: user.user_id,
+        username: user.username,
+        role: claims.role,
+        activeRole: claims.role,
+        roles: user.roles,
+        permissions: user.permissions,
+        deniedPermissions: user.denied_permissions,
+        restricted,
+      };
       next();
     } catch (err) {
       next(err);
@@ -42,3 +55,6 @@ export function authenticate({ keys, config, pool }, { allowPasswordChange = fal
 /** 403 unless the authenticated user has one of the given roles (NFR-SEC-02). */
 export const authorize = (...roles) => (req, _res, next) =>
   next(roles.includes(req.user?.role) ? undefined : forbidden());
+
+export const authorizePermission = (permission) => (req, _res, next) =>
+  next(req.user?.permissions?.includes(permission) ? undefined : forbidden());

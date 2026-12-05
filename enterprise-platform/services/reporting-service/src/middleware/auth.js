@@ -22,7 +22,20 @@ export function createAuthMiddleware(config) {
       if (!Array.isArray(roles) || roles.length === 0 || roles.some((role) => typeof role !== 'string')) {
         throw new AppError(401, 'ERR_UNAUTHENTICATED', 'Token role claim is invalid');
       }
-      req.user = { id: payload.sub, roles: [...new Set(roles)] };
+      const deniedPermissions = payload.deniedPermissions ?? [];
+      if (!Array.isArray(deniedPermissions) || deniedPermissions.some((action) => typeof action !== 'string')) {
+        throw new AppError(401, 'ERR_UNAUTHENTICATED', 'Token deniedPermissions claim is invalid');
+      }
+      if (payload.permissions !== undefined
+        && (!Array.isArray(payload.permissions) || payload.permissions.some((action) => typeof action !== 'string'))) {
+        throw new AppError(401, 'ERR_UNAUTHENTICATED', 'Token permissions claim is invalid');
+      }
+      req.user = {
+        id: payload.sub,
+        roles: [...new Set(roles)],
+        ...(payload.permissions === undefined ? {} : { permissions: payload.permissions }),
+        deniedPermissions,
+      };
       return next();
     } catch (error) {
       if (error instanceof AppError) return next(error);
@@ -42,9 +55,11 @@ export function createAuthMiddleware(config) {
   };
 }
 
-export function requireRoles(...allowedRoles) {
+export function requireRoles(action, ...allowedRoles) {
   return function authorize(req, res, next) {
-    if (!req.user?.roles?.some((role) => allowedRoles.includes(role))) {
+    if ((Array.isArray(req.user?.permissions) && !req.user.permissions.includes(action))
+      || req.user?.deniedPermissions?.includes(action)
+      || !req.user?.roles?.some((role) => allowedRoles.includes(role))) {
       return next(new AppError(403, 'ERR_FORBIDDEN', 'You are not authorized to access this report'));
     }
     return next();

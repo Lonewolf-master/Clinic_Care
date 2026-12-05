@@ -104,6 +104,62 @@ function countActions(portal: StaffPortal, operations: ApiOperationEntry[], cont
   }, { ready: 0, proposed: 0, unavailable: 0 });
 }
 
+function requiredPermission(action: PortalAction) {
+  const endpoint = action.endpoint;
+  if (!endpoint) return null;
+  const { moduleId, method, path } = endpoint;
+  if (moduleId === 'identity') return 'IDENTITY_LIST_USERS';
+  if (moduleId === 'patients') {
+    if (path.includes('/history')) return 'history';
+    if (method === 'post') return 'register';
+    if (method === 'put' || method === 'patch') return 'update';
+    return 'search';
+  }
+  if (moduleId === 'appointments') {
+    if (path.includes('/checkin')) return 'CHECK_IN';
+    if (path.includes('/cancel')) return 'CANCEL_APPOINTMENT';
+    if (path.includes('/reschedule')) return 'MODIFY_APPOINTMENT';
+    if (path.includes('/walk-in')) return 'ADD_WALK_IN';
+    if (path.includes('/queue')) return 'VIEW_QUEUE';
+    if (method === 'post') return 'BOOK_APPOINTMENT';
+    if (method === 'put' || method === 'patch') return 'MODIFY_APPOINTMENT';
+    return 'VIEW_CALENDAR';
+  }
+  if (moduleId === 'laboratory') {
+    if (path.includes('/validate')) return 'VALIDATE_RESULT';
+    if (path.includes('/result')) return 'ENTER_RESULT';
+    if (path.includes('/report')) return 'PRINT_REPORT';
+    if (path.includes('catalogue')) return 'VIEW_CATALOGUE';
+    return 'VIEW_LAB_REQUESTS';
+  }
+  if (moduleId === 'pharmacy') {
+    if (path.includes('/prescriptions')) return 'VIEW_PRESCRIPTIONS';
+    if (path.includes('/inventory')) return 'VIEW_INVENTORY';
+    if (path.includes('/stock')) return 'RECORD_STOCK_MOVEMENT';
+    if (method === 'post') return 'DISPENSE';
+    return 'VIEW_FORMULARY';
+  }
+  if (moduleId === 'billing') {
+    if (path.includes('/tariff')) return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
+    if (path.includes('/payment')) return 'BILLING_RECORD_PAYMENT';
+    return 'BILLING_LIST_INVOICES';
+  }
+  if (moduleId === 'reporting') {
+    if (path.includes('/financial')) return 'REPORT_FINANCIAL_REVENUE';
+    if (path.includes('/lab-tat')) return 'REPORT_LAB_TAT';
+    if (path.includes('/pharmacy')) return 'REPORT_PHARMACY';
+    if (path.includes('/wait-times')) return 'REPORT_WAIT_TIMES';
+    return 'REPORT_DASHBOARD';
+  }
+  return null;
+}
+
+function isActionAllowed(action: PortalAction, permissions: string[]) {
+  if (!action.endpoint) return true;
+  const required = requiredPermission(action);
+  return required !== null && permissions.includes(required);
+}
+
 function PortalIllustration({ portal, hero = false, language }: { portal: StaffPortal; hero?: boolean; language: Language }) {
   const accent = {
     teal: '#177d79',
@@ -186,16 +242,19 @@ export function PortalHomePage({
   operations,
   gatewayState,
   contractAvailable,
+  allowedPortalIds,
 }: {
   language: Language;
   operations: ApiOperationEntry[];
   gatewayState: GatewayState;
   contractAvailable: boolean;
+  allowedPortalIds: string[];
 }) {
   const copy = text[language];
   const connectionText = gatewayState === 'online'
     ? copy.connected
     : gatewayState === 'offline' ? copy.disconnected : copy.checking;
+  const portals = STAFF_PORTALS.filter((portal) => allowedPortalIds.includes(portal.id));
 
   return (
     <div className="portal-home page-enter">
@@ -240,10 +299,10 @@ export function PortalHomePage({
       <div className="portal-section-heading">
         <div>
           <p className="eyebrow">{copy.day}</p>
-          <h2>{copy.portals}</h2>
+          <h2>Your workspaces</h2>
           <p>{copy.portalHint}</p>
         </div>
-        <span className="portal-count">{STAFF_PORTALS.filter((portal) => !portal.selectionDisabled).length} {copy.portals.toLowerCase()}</span>
+        <span className="portal-count">{portals.length} {copy.portals.toLowerCase()}</span>
       </div>
 
       {!contractAvailable && (
@@ -254,7 +313,7 @@ export function PortalHomePage({
       )}
 
       <section className="portal-grid" aria-label={copy.portals}>
-        {STAFF_PORTALS.map((portal) => {
+        {portals.map((portal) => {
           const stats = countActions(portal, operations, contractAvailable);
           const card = (
             <>
@@ -301,10 +360,12 @@ export function PortalDashboardPage({
   language,
   operations,
   contractAvailable,
+  permissions,
 }: {
   language: Language;
   operations: ApiOperationEntry[];
   contractAvailable: boolean;
+  permissions: string[];
 }) {
   const { portalId } = useParams();
   const portal = getPortal(portalId);
@@ -345,9 +406,10 @@ export function PortalDashboardPage({
       </div>
 
       <section className="portal-area-grid" aria-label={copy.areas}>
-        {portal.areas.map((area) => {
-          const readyCount = area.actions.filter((item) => actionState(item, operations, contractAvailable) === 'ready').length;
-          const attentionCount = area.actions.length - readyCount;
+        {portal.areas.filter((area) => area.actions.some((item) => isActionAllowed(item, permissions))).map((area) => {
+          const actions = area.actions.filter((item) => isActionAllowed(item, permissions));
+          const readyCount = actions.filter((item) => actionState(item, operations, contractAvailable) === 'ready').length;
+          const attentionCount = actions.length - readyCount;
           return (
             <Link
               key={area.id}
@@ -376,10 +438,12 @@ export function PortalWorkspacePage({
   language,
   operations,
   contractAvailable,
+  permissions,
 }: {
   language: Language;
   operations: ApiOperationEntry[];
   contractAvailable: boolean;
+  permissions: string[];
 }) {
   const { portalId, areaId } = useParams();
   const portal = getPortal(portalId);
@@ -410,7 +474,7 @@ export function PortalWorkspacePage({
       )}
 
       <section className="portal-action-grid" aria-label={copy.actions}>
-        {area.actions.map((item) => {
+        {area.actions.filter((item) => isActionAllowed(item, permissions)).map((item) => {
           const status = actionState(item, operations, contractAvailable);
           const operation = item.endpoint && operations.find((entry) =>
             entry.method === item.endpoint?.method && entry.path === item.endpoint.path);

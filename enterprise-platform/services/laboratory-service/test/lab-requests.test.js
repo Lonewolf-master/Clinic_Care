@@ -32,6 +32,19 @@ const setStatus = (id, body, who = lab) => who.put(`/api/v1/lab-requests/${id}/s
 const raw = async (id) => (await pool.query('SELECT * FROM lab_request WHERE lab_request_id = $1', [id])).rows[0];
 
 describe('test catalogue (FR-LAB-06, TC-LAB-006)', () => {
+  it('vetoes only the denied action for an otherwise permitted laboratory user', async () => {
+    const restricted = as(app, await tokenFor('LABORATORY', { claims: { deniedPermissions: ['VIEW_LAB_REQUESTS'] } }));
+    expect((await restricted.get('/api/v1/lab-requests')).status).toBe(403);
+    expect((await restricted.get('/api/v1/test-catalogue')).status).toBe(200);
+  });
+
+  it('does not grant laboratory routes absent from a signed allow-list', async () => {
+    const reception = as(app, await tokenFor('LABORATORY', {
+      claims: { permissions: ['register', 'search', 'BOOK_APPOINTMENT', 'CHECK_IN', 'VIEW_QUEUE'] },
+    }));
+    expect((await reception.get('/api/v1/test-catalogue')).status).toBe(403);
+  });
+
   it('Admin creates a test; code is stored upper-case; audited', async () => {
     const res = await admin.post('/api/v1/test-catalogue', haemoglobin({ testCode: 'hb-1' }));
     expect(res.status).toBe(201);

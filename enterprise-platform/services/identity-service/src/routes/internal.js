@@ -32,11 +32,27 @@ export function internalRoutes(deps) {
       return sendSuccess(req, res, { active: false });
     }
     const { rows: [u] } = await deps.pool.query(
-      'SELECT user_id, username, role, is_active, locked_at, must_change_password FROM users WHERE user_id = $1', [claims.sub],
+      'SELECT user_id, username, role, roles, profiles, permissions, denied_permissions, is_active, locked_at, must_change_password FROM users WHERE user_id = $1', [claims.sub],
     );
-    const active = Boolean(u && u.is_active && !u.locked_at && !u.must_change_password && claims.scope === undefined);
+    const permissionsMatch = !Array.isArray(claims.permissions)
+      || (claims.permissions.length === u?.permissions.length
+        && claims.permissions.every((permission) => u.permissions.includes(permission)));
+    const active = Boolean(
+      u && u.is_active && !u.locked_at && !u.must_change_password
+      && claims.scope === undefined && u.roles.includes(claims.role) && permissionsMatch,
+    );
     return sendSuccess(req, res, active
-      ? { active, userId: u.user_id, username: u.username, role: u.role, expiresAt: new Date(claims.exp * 1000).toISOString() }
+      ? {
+          active,
+          userId: u.user_id,
+          username: u.username,
+          role: claims.role,
+          roles: u.roles,
+          profiles: u.profiles,
+          permissions: u.permissions,
+          deniedPermissions: u.denied_permissions,
+          expiresAt: new Date(claims.exp * 1000).toISOString(),
+        }
       : { active: false });
   }));
   return router;

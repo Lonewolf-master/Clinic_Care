@@ -327,12 +327,34 @@ export const STAFF_PORTALS: StaffPortal[] = [
     },
     icon: 'calendar',
     accent: 'rose',
-    selectionDisabled: true,
+    selectionDisabled: false,
     accessNote: {
-      en: 'Reception is not a defined role in the current role matrix. Patient registration and appointment tasks are available in the Nurse portal until a dedicated role is approved.',
-      fr: 'L’accueil n’est pas un rôle défini dans la matrice actuelle. L’enregistrement et les rendez-vous sont accessibles dans le portail Infirmier jusqu’à l’approbation d’un rôle dédié.',
+      en: 'Reception access is restricted to the registration and appointment actions explicitly granted by the Admin.',
+      fr: 'L’accès à l’accueil est limité aux actions d’enregistrement et de rendez-vous explicitement accordées par l’administration.',
     },
-    areas: [],
+    areas: [
+      {
+        id: 'registration',
+        title: { en: 'Patient registration', fr: 'Enregistrement des patients' },
+        description: { en: 'Search the registry and register new patients.', fr: 'Recherchez dans le registre et inscrivez de nouveaux patients.' },
+        actions: [
+          action('patient-search', { en: 'Search patient records', fr: 'Rechercher des dossiers patients' }, { en: 'Find a patient by the filters supported by the registry.', fr: 'Recherchez un patient avec les filtres du registre.' }, 'patients', 'get', '/api/v1/PatientServices'),
+          action('patient-create', { en: 'Register a patient', fr: 'Enregistrer un patient' }, { en: 'Create a record using the patient-service contract.', fr: 'Créez un dossier selon le contrat du service patient.' }, 'patients', 'post', '/api/v1/PatientServices'),
+        ],
+      },
+      {
+        id: 'appointments',
+        title: { en: 'Appointments & check-in', fr: 'Rendez-vous et accueil' },
+        description: { en: 'Book visits, check in scheduled patients and manage walk-ins.', fr: 'Planifiez les visites, enregistrez les arrivées et gérez les patients sans rendez-vous.' },
+        actions: [
+          action('appointments', { en: 'Appointment calendar', fr: 'Calendrier des rendez-vous' }, { en: 'View scheduled clinic appointments.', fr: 'Consultez les rendez-vous planifiés.' }, 'appointments', 'get', '/api/v1/appointments'),
+          action('book-appointment', { en: 'Book an appointment', fr: 'Planifier un rendez-vous' }, { en: 'Create an appointment using the available contract.', fr: 'Créez un rendez-vous selon le contrat disponible.' }, 'appointments', 'post', '/api/v1/appointments'),
+          action('check-in', { en: 'Check in a patient', fr: 'Enregistrer l’arrivée' }, { en: 'Check a scheduled patient in to the queue.', fr: 'Enregistrez l’arrivée d’un patient planifié dans la file.' }, 'appointments', 'put', '/api/v1/appointments/{id}/checkin'),
+          action('walk-in', { en: 'Register a walk-in', fr: 'Enregistrer une arrivée sans rendez-vous' }, { en: 'Add an existing patient to today’s queue without an appointment.', fr: 'Ajoutez un patient existant à la file du jour sans rendez-vous.' }, 'appointments', 'post', '/api/v1/queue/walk-in'),
+          action('queue', { en: 'View the queue', fr: 'Consulter la file' }, { en: 'Review the current clinic queue.', fr: 'Consultez la file actuelle de la clinique.' }, 'appointments', 'get', '/api/v1/queue'),
+        ],
+      },
+    ],
   },
 ];
 

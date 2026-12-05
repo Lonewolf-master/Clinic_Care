@@ -10,6 +10,7 @@ import { renderExport } from '../src/services/export.service.js';
 import { consumeEvent } from '../src/events/subscribers/reporting.subscriber.js';
 import { validateDateRange } from '../src/utils/dates.js';
 import { requireExportRole, validateExportBody, validateReportQuery } from '../src/middleware/validate.js';
+import { requireRoles } from '../src/middleware/auth.js';
 
 const config = {
   clinicTimeZone: 'Africa/Douala',
@@ -138,6 +139,33 @@ test('queue wait-time report is Admin-only', async () => {
   const result = await service.waitTimes({ id: 'admin', roles: ['Admin'], correlationId: 'corr-3' }, filters);
   assert.equal(result.data.departmentBreakdown, 'UNAVAILABLE');
   assert.equal(queries, 1);
+});
+
+test('action veto runs before role checks and leaves other reporting actions available', () => {
+  const restrictedAdmin = { roles: ['Admin'], deniedPermissions: ['REPORT_FINANCIAL_REVENUE'] };
+  let denied;
+  requireRoles('REPORT_FINANCIAL_REVENUE', 'Admin')( { user: restrictedAdmin }, {}, (error) => { denied = error; });
+  assert.equal(denied?.status, 403);
+
+  let unaffected;
+  requireRoles('REPORT_DASHBOARD', 'Admin')( { user: restrictedAdmin }, {}, (error) => { unaffected = error; });
+  assert.equal(unaffected, undefined);
+
+  let roleDenied;
+  requireRoles('REPORT_FINANCIAL_REVENUE', 'Admin')( { user: { roles: ['Doctor'], deniedPermissions: [] } }, {}, (error) => { roleDenied = error; });
+  assert.equal(roleDenied?.status, 403);
+});
+
+test('a present allow-list blocks role-permitted reports it omits', () => {
+  let allowedError;
+  requireRoles('REPORT_DASHBOARD', 'Admin')({
+    user: {
+      roles: ['Admin'],
+      permissions: ['register', 'search', 'BOOK_APPOINTMENT', 'CHECK_IN', 'VIEW_QUEUE'],
+      deniedPermissions: [],
+    },
+  }, {}, (error) => { allowedError = error; });
+  assert.equal(allowedError?.status, 403);
 });
 
 test('event projection is idempotent and conflicting event-id reuse is rejected', async () => {

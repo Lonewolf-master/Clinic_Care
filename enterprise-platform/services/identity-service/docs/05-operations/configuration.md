@@ -37,5 +37,9 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `MFA_ISSUER_LABEL` / `MFA_CHALLENGE_TTL_SEC` | `ClinicCare` / 300 | Name shown in the authenticator app / lifetime of the password-step challenge token |
 | `BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_FULL_NAME` | empty | first Admin only |
 | `INTERNAL_SERVICE_TOKEN` | empty | ≥ 32 bytes; required for `/api/v1/internal/*` and service reads of `GET /users/{id}` (header `X-Internal-Token`). Empty = refused |
+| `INVITATION_BASE_URL` | `http://localhost:5173` outside production; required in production | Public frontend origin used to build activation links. Production must use HTTPS. |
+| `INVITATION_DELIVERY_URL` | empty | Optional HTTPS callback that accepts `{ channel, recipient, subject, message }` and returns a successful HTTP status after accepting delivery. |
+| `INVITATION_DELIVERY_TOKEN` | empty | ≥ 32 bytes when a delivery URL is configured; sent as a Bearer credential to the trusted callback. |
+| `INVITATION_DELIVERY_TIMEOUT_MS` | `5000` | Bounded timeout for the invitation callback; failures are reported with a manual-link fallback. |
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | hops allowed to set `X-Forwarded-For` (audit `sourceIp`) |
 | `LOG_LEVEL`, `API_DOCS_ENABLED` | `info`, on outside production | |

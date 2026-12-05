@@ -26,3 +26,11 @@ Extracted from `CC-SRS-v1.0` §10 (`NFR-SEC-01..03`, `SRS-SEC-01..15`) and §7.2
 - **HTTPS (`SRS-SEC-05`):** Enforce TLS 1.2+ on all client-server traffic; reject plaintext HTTP.
 - **Admin Data Exports (`SRS-SEC-14`):** CSV/PDF exports restricted to `ADMIN` and logged in `audit_logs`.
 - **Cameroon Law No. 2010/012 (`SRS-SEC-15`):** Legal compliance review required before production launch (`OD-10`).
+
+## 4. Profile grants and account activation
+
+- Every new staff account starts inactive and can authenticate only after a one-use invitation is activated. Invitation tokens are random, persisted as hashes, expire 24 hours after issue, and are not extended by opening or refreshing the link. Resending revokes older pending links.
+- Email/SMS delivery is performed only through the configured trusted callback. Callback failures return an explicit failure/manual-delivery status and link; the Admin must not treat a failed callback as a delivered message. Protect manually copied links as credentials.
+- Effective permissions are the union of selected fixed role profiles minus Admin-selected denials. Denials may narrow but never expand a profile. The Reception profile maps to the existing Nurse backend role while granting only its restricted action set.
+- The identity token includes the assigned profiles, active role, effective `permissions`, and `deniedPermissions`. Gateway-registered services enforce these signed claims alongside their existing role checks; object-level and patient-self-service rules remain in force. Access tokens with a stale grant bundle are refused.
+- Admin's default profile grants identity/user/audit operations only; assigning an additional clinical profile is an explicit grant and must be audited.
