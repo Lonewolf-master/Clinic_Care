@@ -48,6 +48,8 @@ The Pharmacy Service communicates with other microservices via an async event bu
 }
 ```
 
+`patientName` is optional and may be absent or `null` (OD-PHA-007): clinical-svc stores only the patient id and cannot resolve names while OD-CLN-006 is open. The queue then shows the patient by id.
+
 **Consumer Logic:**
 
 ```

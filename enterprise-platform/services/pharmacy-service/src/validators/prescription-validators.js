@@ -90,7 +90,8 @@ export function validatePrescriptionEvent(body) {
     else if (!isUuid(d[name])) e.add(`data.${name}`, 'INVALID_UUID');
     else data[name] = d[name].toLowerCase();
   }
-  data.patientName = text(d, 'patientName', { add: (f, k) => e.add(`data.${f}`, k) }, { max: 200 });
+  // Optional (OD-PHA-007): clinical-svc cannot resolve names while OD-CLN-006 is open.
+  data.patientName = text(d, 'patientName', { add: (f, k) => e.add(`data.${f}`, k) }, { max: 200, required: false, nullable: true }) ?? null;
   const at = d.prescribedAt === undefined ? undefined : parseDate(d.prescribedAt);
   if (!at) e.add('data.prescribedAt', d.prescribedAt === undefined ? 'REQUIRED' : 'INVALID_DATE');
   data.prescribedAt = at;

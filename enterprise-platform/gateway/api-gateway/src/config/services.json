@@ -113,5 +113,19 @@
       "/api/v1/test-catalogue",
       "/api/v1/lab-requests"
     ]
+  },
+  {
+    "name": "Clinical Service",
+    "module": "M3 — Clinical / EMR",
+    "slug": "clinical-service",
+    "target": "http://localhost:3003",
+    "targetEnv": "CLINICAL_SERVICE_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/clinical-service/openapi/openapi.yaml",
+    "swaggerServerUrl": "/",
+    "routePrefixes": [
+      "/api/v1/encounters",
+      "/api/v1/icd10"
+    ]
   }
 ]

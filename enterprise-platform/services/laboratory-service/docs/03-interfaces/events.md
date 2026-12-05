@@ -123,4 +123,4 @@ All events carry the version in the `eventType` field (`.v1`, `.v2`, etc.). The 
 | Direction | Event | Producer | Consumer | Trigger |
 |-----------|-------|----------|----------|---------|
 | Inbound | `lab.request.created.v1` | Clinical Service | Laboratory Service | Doctor orders test (FR-CLN-06) |
-| Outbound | `lab.result.validated.v1` | Laboratory Service | Notification Service | Result validated → AVAILABLE |
+| Outbound | `lab.result.validated.v1` | Laboratory Service | Notification Service; Clinical Service (`CLINICAL_SVC_URL`, FR-CLN-08) | Result validated → AVAILABLE |
