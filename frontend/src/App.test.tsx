@@ -13,6 +13,23 @@ const contract = {
         summary: 'Search for patients',
       },
     },
+    '/api/v1/appointments': {
+      get: {
+        tags: ['M2 — Appointment & Queue'],
+        summary: 'List appointments',
+      },
+      post: {
+        tags: ['M2 — Appointment & Queue'],
+        summary: 'Book an appointment',
+      },
+    },
+    '/api/v1/appointments/{id}/cancel': {
+      put: {
+        tags: ['M2 — Appointment & Queue'],
+        summary: 'Cancel an appointment',
+        'x-decision-status': 'proposed',
+      },
+    },
   },
 };
 
@@ -38,8 +55,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('ClinicCare module hub', () => {
-  it('loads the hub and opens a module workspace', async () => {
+describe('ClinicCare staff portals', () => {
+  it('opens role-based portal workflows and reports live actions', async () => {
     render(
       <MemoryRouter>
         <App />
@@ -47,13 +64,40 @@ describe('ClinicCare module hub', () => {
     );
 
     expect(
-      await screen.findByRole('heading', { name: 'A clearer view of care.' }),
+      await screen.findByRole('heading', { name: 'Care works better, together.' }),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole('link', { name: /patients/i })[0]);
+    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Patients' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
     });
-    expect(screen.getByText('Search for patients')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: /appointments & queue/i }));
+    expect(await screen.findByRole('heading', { name: 'Appointments & queue' })).toBeTruthy();
+    expect(screen.getByText('Book an appointment')).toBeTruthy();
+    expect(screen.getAllByText('Available').length).toBeGreaterThan(0);
+    expect(screen.getByText('Cancel an appointment')).toBeTruthy();
+    expect(screen.getAllByText('Needs confirmation').length).toBeGreaterThan(0);
+    expect(screen.getByText(/contract marks this operation as proposed/i)).toBeTruthy();
+  });
+
+  it('keeps portal guidance available when the Gateway contract cannot load', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/docs/all.json')) {
+        return new Response('unavailable', { status: 503 });
+      }
+      return new Response(JSON.stringify({ status: 'OK' }), { status: 200 });
+    });
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
+    expect(screen.getByText(/Gateway contract could not be loaded/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /laboratory/i })).toBeTruthy();
   });
 });

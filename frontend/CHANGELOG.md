@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-05
+
+### Added
+
+- Replaced the microservice-first landing page with an illustrated, bilingual
+  staff portal chooser and role-oriented work areas for the six baseline
+  roles.
+- Added contract-backed workflow status: live operations can be opened in
+  Developer API tools, proposed operations are disabled, and unregistered
+  capabilities are listed as coming soon.
+- Added original portal illustrations and semantic green success, yellow
+  warning, and red attention states.
+
+### Changed
+
+- Registered Laboratory in the frontend API tools because its service is
+  present in the Gateway contract; kept its operations disabled in portals
+  because the service OpenAPI marks them proposed pending approval.
+- Kept Management and Reception portals visible but disabled pending approval
+  of their role and permission profiles.
+- Moved the API explorer under Developer API tools and redirected legacy
+  `/modules/:moduleId` links.
+
+### Deferred
+
+- Real sign-in, session management, and permission-derived navigation require
+  the approved Identity flow; choosing a portal does not grant authorization.
+- Clinical / EMR, Maternity / ANC, and Synchronization workflows remain
+  unavailable because their operations are not registered in the unified
+  Gateway contract.
+- Proposed Identity and Appointment operations remain disabled until their
+  implementation and authorization are confirmed.
+- Detailed clinical forms, cross-service workflows, notifications, and
+  offline synchronization require their owning service contracts and
+  permission rules.
+
 ## 2026-12-04
 
 ### Added

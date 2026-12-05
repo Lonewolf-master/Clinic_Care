@@ -6,6 +6,7 @@ import {
   getOperationMediaType,
   getOperationSchema,
   hasBearerAuth,
+  isProposedOperation,
   listOperations,
   makeExample,
 } from './api';
@@ -99,6 +100,13 @@ describe('Gateway API helpers', () => {
     expect(hasBearerAuth(operation)).toBe(true);
     expect(hasBearerAuth({ security: [] })).toBe(false);
     expect(hasBearerAuth({})).toBe(true);
+  });
+
+  it('treats proposed and unresolved decision-status extensions as non-approved', () => {
+    expect(isProposedOperation({ 'x-decision-status': 'proposed' })).toBe(true);
+    expect(isProposedOperation({ 'x-decision-status': 'unresolved' })).toBe(true);
+    expect(isProposedOperation({ 'x-decision-status': 'approved (INT-APT-01)' })).toBe(false);
+    expect(isProposedOperation({ summary: 'Proposed cancellation' })).toBe(true);
   });
 
   it('builds encoded paths, query strings, and headers', () => {

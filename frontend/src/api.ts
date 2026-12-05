@@ -11,10 +11,22 @@ export const API_BASE_URL = (
   import.meta.env.VITE_API_GATEWAY_URL ||
   (import.meta.env.DEV ? '' : window.location.origin)
 ).replace(/\/+$/, '');
+export const API_DOCS_URL = `${API_BASE_URL}/api-docs/`;
 
 export const ACCESS_TOKEN_KEY = 'cliniccare.session.access-token.v1';
 
 export const MODULES: ModuleDefinition[] = [
+  {
+    id: 'gateway',
+    name: 'API Gateway',
+    shortName: 'Gateway',
+    description: 'Gateway health and unified API contract operations.',
+    icon: 'identity',
+    accent: 'teal',
+    available: true,
+    tag: 'Gateway',
+    routePrefix: '/health',
+  },
   {
     id: 'patients',
     name: 'M1 — Patient Management',
@@ -108,7 +120,9 @@ export const MODULES: ModuleDefinition[] = [
     description: 'Test catalogue, worklists, results and validation.',
     icon: 'laboratory',
     accent: 'orange',
-    available: false,
+    available: true,
+    tag: 'M4 — Laboratory',
+    routePrefix: '/api/v1/lab-requests',
   },
   {
     id: 'maternity',
@@ -205,6 +219,12 @@ export function makeExample(
   if (schema.format === 'uuid') return '00000000-0000-4000-8000-000000000000';
   if (schema.type === 'string') return '';
   return {};
+}
+
+export function isProposedOperation(operation: OpenApiOperation): boolean {
+  const decisionStatus = operation['x-decision-status'];
+  if (decisionStatus && !/^\s*approved\b/i.test(decisionStatus)) return true;
+  return /\bproposed\b/i.test(`${operation.summary ?? ''} ${operation.description ?? ''}`);
 }
 
 export function getOperationMediaType(operation: OpenApiOperation): string | undefined {
