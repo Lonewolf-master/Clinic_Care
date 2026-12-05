@@ -111,10 +111,9 @@ describe('OpenAPI contract (AGENTS.md §7)', () => {
   });
 });
 
-describe('configuration guards (configuration.md, SRS-SEC-08, SRS-BRL-09, OD-02)', () => {
+describe('configuration guards (configuration.md, SRS-SEC-08, OD-02)', () => {
   it.each([
     [{ BCRYPT_COST: '10' }, /BCRYPT_COST/],
-    [{ MAX_FAILED_LOGINS: '6' }, /cannot exceed 5/],
     [{ JWT_ALG: 'HS256', JWT_SECRET: 'short' }, /256 bits/],
     [{ MFA_METHOD: 'SMS_OTP' }, /OD-02/],
     [{ JWT_ALG: 'none' }, /JWT_ALG/],
@@ -125,7 +124,7 @@ describe('configuration guards (configuration.md, SRS-SEC-08, SRS-BRL-09, OD-02)
 
   it('defaults follow the [PROPOSED] SRS values', () => {
     expect(loadConfig({})).toMatchObject({
-      accessTokenTtlSec: 900, refreshTokenTtlSec: 28_800, idleTimeoutSec: 1800, bcryptCost: 12, maxFailedLogins: 5, mfaMethod: 'NONE',
+      accessTokenTtlSec: 900, refreshTokenTtlSec: 28_800, idleTimeoutSec: 1800, bcryptCost: 12, mfaMethod: 'NONE',
     });
   });
 

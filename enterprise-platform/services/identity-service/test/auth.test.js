@@ -90,41 +90,18 @@ describe('POST /api/v1/auth/login (INT-IDN-01, FR-IDN-01)', () => {
   });
 });
 
-describe('account lockout (FR-IDN-05, SRS-BRL-09, TC-IDN-005)', () => {
-  it('locks on the 5th consecutive failure and then refuses even the right password', async () => {
+describe('failed login handling (FR-IDN-05, SRS-BRL-09)', () => {
+  it('does not lock an account after repeated bad passwords', async () => {
     const user = await createUser(pool);
-    for (let i = 0; i < 4; i += 1) expect((await login('nurse_amina', 'Wrong-Pass-1!')).status).toBe(401);
-    expect((await userRow(user.user_id)).locked_at).toBeNull();
-    expect((await login('nurse_amina', 'Wrong-Pass-1!')).status).toBe(401);
-
-    const locked = await userRow(user.user_id);
-    expect(locked).toMatchObject({ failed_login_count: 5, locked_at: expect.any(Date) });
-    const [lockAudit] = await auditRows(pool, 'ACCOUNT_LOCKED');
-    expect(lockAudit).toMatchObject({ resource_id: user.user_id, outcome: 'DENIED' });
-
-    const right = await login();
-    expect(right.status).toBe(403);
-    expect(right.body.error).toMatchObject({ code: 'ERR_FORBIDDEN', message: expect.stringMatching(/locked/) });
-    expect(await auditRows(pool, 'LOGIN_BLOCKED_LOCKED')).toHaveLength(1);
-
-    // A wrong password on a locked account still gets the generic answer: lock state is not revealed.
-    expect((await login('nurse_amina', 'Wrong-Pass-1!')).status).toBe(401);
-  });
-
-  it('a successful login resets the counter (consecutive failures only)', async () => {
-    const user = await createUser(pool);
-    for (let i = 0; i < 4; i += 1) await login('nurse_amina', 'Wrong-Pass-1!');
+    for (let i = 0; i < 6; i += 1) expect((await login('nurse_amina', 'Wrong-Pass-1!')).status).toBe(401);
+    expect(await userRow(user.user_id)).toMatchObject({ failed_login_count: 0, locked_at: null });
     expect((await login()).status).toBe(200);
-    expect((await userRow(user.user_id)).failed_login_count).toBe(0);
-    for (let i = 0; i < 4; i += 1) await login('nurse_amina', 'Wrong-Pass-1!');
-    expect((await userRow(user.user_id)).locked_at).toBeNull();
+    expect(await auditRows(pool, 'ACCOUNT_LOCKED')).toHaveLength(0);
   });
 
-  it('counts concurrent failures atomically and writes ACCOUNT_LOCKED once', async () => {
-    const user = await createUser(pool);
-    await Promise.all(Array.from({ length: 8 }, () => login('nurse_amina', 'Wrong-Pass-1!')));
-    expect(await userRow(user.user_id)).toMatchObject({ failed_login_count: 5, locked_at: expect.any(Date) });
-    expect(await auditRows(pool, 'ACCOUNT_LOCKED')).toHaveLength(1);
+  it('allows login when a legacy locked_at value is present', async () => {
+    await createUser(pool, { lockedAt: new Date(), failedLoginCount: 5 });
+    expect((await login()).status).toBe(200);
   });
 });
 

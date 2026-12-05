@@ -39,7 +39,7 @@
 | **Create User (`FR-IDN-06`)** | `POST /api/v1/users` | `ADMIN` | Creates user with bcrypt-hashed password, role, `mfaEnabled` |
 | **List / Get Users (`FR-IDN-06`, `§6.2`)** | `GET /api/v1/users` & `GET /api/v1/users/{id}` | `ADMIN` *(or internal services for `{id}` role check)* | Lists/retrieves user profiles (**never** returns `passwordHash` or `mfaSecret`) |
 | **Modify / Deactivate User (`FR-IDN-06`)** | `PUT /api/v1/users/{id}` | `ADMIN` | Updates role, `fullName`, `email`, `isActive`; revokes tokens on role change/deactivation |
-| **Unlock Account (`FR-IDN-05`)** | `POST /api/v1/users/{id}/unlock` | `ADMIN` | Requires `{ "reason": "string" }`; resets `failedLoginCount=0`, `lockedAt=NULL`, logs audit |
+| **Legacy Unlock (`FR-IDN-05`)** | `POST /api/v1/users/{id}/unlock` | `ADMIN` | Retained for compatibility; resets legacy lock fields and records the reason. Login failures no longer lock accounts. |
 | **Admin Password Reset (`SRS-SEC-09`)** | `POST /api/v1/users/{id}/reset-password` | `ADMIN` | Generates one-time temp password, sets `mustChangePassword=true`, revokes tokens |
 | **Query Audit Logs (`FR-IDN-03`)** | `GET /api/v1/audit-logs` | `ADMIN` | Paginated filter by `from`, `to`, `userId`, `role`, `action`, `resourceType`, `outcome` |
 | **Export Audit Logs (`SRS-SEC-14`)** | `GET /api/v1/audit-logs/export?format=csv\|pdf` | `ADMIN` | Admin-only export; automatically records `DATA_EXPORT` audit entry |
@@ -77,11 +77,11 @@ Rules worth knowing: role/profile/action changes and deactivation revoke refresh
 
 Profiles are `ADMIN`, `DOCTOR`, `NURSE`, `RECEPTION`, `LABORATORY`, `PHARMACY`, and `CASHIER`. The `RECEPTION` profile maps to the backend `NURSE` role but has a narrower allow-list. A user can receive multiple profiles; their effective grants are the union of those profiles minus `deniedPermissions`. Admins can only deny actions already present in the selected profiles. `GET /api/v1/users/permissions?profiles=...` returns the available profiles and action catalog; `PUT /api/v1/users/{id}` updates profiles and denials. `POST /api/v1/users/{id}/invitation` revokes earlier pending invitations and issues a new 24-hour link. `GET /api/v1/auth/me` returns the signed-in user and grants; `POST /api/v1/auth/switch-role` changes the active assigned backend role without extending the session.
 
-`INVITATION_BASE_URL` sets the public frontend origin. `INVITATION_DELIVERY_URL` and `INVITATION_DELIVERY_TOKEN` configure the delivery callback; provider failure is explicitly returned as `manual`/`failed` with the activation link available for manual delivery. All routes are listed in the canonical OpenAPI document and covered by `test/platform.test.js`.
+`INVITATION_BASE_URL` sets the public frontend origin. `INVITATION_DELIVERY_URL` and `INVITATION_DELIVERY_TOKEN` configure the delivery callback; provider failure is explicitly returned as `manual`/`failed` with the activation link available for manual delivery. Login and MFA verification are throttled at the Gateway to 10 requests per client IP per 15 minutes and return 429 with `Retry-After`. All routes are listed in the canonical OpenAPI document and covered by `test/platform.test.js`.
 
 **Where the implementation differs from §1 (to confirm with the PO):**
 - A must-change-password login returns `refreshToken: null` and an access token with `scope: "password_change"` and **no `role` claim**: it only works for change-password and logout, and every other service rejects it. Change-password then returns a full session.
-- Locked account with the correct password: `403 ERR_FORBIDDEN` ("account is locked"). With a wrong password a locked account gets the generic `401`, so the lock is not revealed to someone guessing.
+- Login or MFA requests beyond the Gateway's per-IP threshold receive `429 ERR_RATE_LIMITED` with a `Retry-After` header.
 - Refresh rotates the refresh token (the response has a new one). Reusing a rotated token revokes all of that user's sessions.
 - `GET /api/v1/auth/jwks` is a plain RFC 7517 key set, not wrapped in the envelope, so JWT libraries can read it directly.
 - Errors also carry `X-Correlation-ID` / `X-Request-Id` response headers; messages follow `Accept-Language` (en/fr).

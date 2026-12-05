@@ -13,6 +13,7 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    networks: [clinic-internal]
 
   identity-service:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-identity-service:${IMAGE_TAG:-latest}
@@ -44,6 +45,7 @@ services:
       retries: 5
       start_period: 30s
     restart: unless-stopped
+    networks: [clinic-internal]
 
   api-gateway:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-api-gateway:${IMAGE_TAG:-latest}
@@ -51,6 +53,7 @@ services:
       NODE_ENV: ${APP_ENV:-production}
       PORT: 8000
       IDENTITY_SERVICE_URL: http://identity-service:3002
+      TRUST_PROXY: 172.30.240.2/32
     depends_on:
       identity-service:
         condition: service_healthy
@@ -63,6 +66,7 @@ services:
       retries: 5
       start_period: 10s
     restart: unless-stopped
+    networks: [clinic-internal]
 
   frontend:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-frontend:${IMAGE_TAG:-latest}
@@ -71,6 +75,9 @@ services:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-80}:8080"
+    networks:
+      clinic-internal:
+        ipv4_address: 172.30.240.2
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
       interval: 15s
@@ -81,3 +88,9 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  clinic-internal:
+    ipam:
+      config:
+        - subnet: 172.30.240.0/24

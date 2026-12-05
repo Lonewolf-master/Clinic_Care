@@ -5,6 +5,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 ## [Unreleased]
 ### Changed
 - EC2 production deployment now builds and runs Identity Service, routes Gateway identity endpoints to it, derives its DB URL from existing Postgres settings, and injects RS256/bootstrap credentials and Brevo email configuration from GitHub Actions; only pushes to `main` deploy.
+- Replaced permanent per-account failed-login locks with a Gateway throttle of 10 login/MFA requests per client IP per 15 minutes; deployment migration clears legacy lock state.
 
 ### Added
 - Identity invitation delivery supports direct Brevo transactional email; production deployment sources the API key from a GitHub Actions secret and sender identity/activation base URL from production variables.

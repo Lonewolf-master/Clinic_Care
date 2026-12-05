@@ -17,8 +17,8 @@ Extracted directly from `CC-SRS-v1.0` §8.2 (`User Entity`) and §8.10 (`Audit L
 | `isActive` | `Boolean` | — | Yes | `true` | Soft-deactivation flag | No | No |
 | `mfaEnabled` | `Boolean` | — | Yes | `false` (`true` for `ADMIN`) | Enforced `true` for `ADMIN` (`FR-IDN-04`) | No | No |
 | `mfaSecret` | `String` | 100 | No | `NULL` | **AES-256 encrypted** TOTP secret; never exposed in API | No | **Yes** |
-| `failedLoginCount` | `Integer` | — | Yes | `0` | Range `0–5` | No | No |
-| `lockedAt` | `DateTime` | — | No | `NULL` | Set on 5th consecutive failed attempt | No | No |
+| `failedLoginCount` | `Integer` | — | Yes | `0` | Legacy field; reset to `0`, no longer incremented | No | No |
+| `lockedAt` | `DateTime` | — | No | `NULL` | Legacy field; cleared by migration and no longer set | No | No |
 | `mustChangePassword` | `Boolean` | — | Yes | `false` | `true` after Admin temp-password reset (`SRS-SEC-09`) | No | No |
 | `lastLoginAt` | `DateTime` | — | No | `NULL` | ISO 8601 UTC | No | No |
 | `createdAt` | `DateTime` | — | Yes | `Now` | ISO 8601 UTC | No | No |
@@ -34,7 +34,7 @@ Extracted directly from `CC-SRS-v1.0` §8.2 (`User Entity`) and §8.10 (`Audit L
 | `timestamp` | `DateTime` | — | Yes | `Now (UTC)` | ISO 8601; server clock | No | No |
 | `userId` | `UUID` | 36 | Yes | — | `User.userId` or system sentinel UUID for automated actions | No | No |
 | `role` | `Enum` | — | Yes | — | User role at time of action (or `SYSTEM`) | No | No |
-| `action` | `String` | 100 | Yes | — | Enumerated action type (e.g., `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `ACCOUNT_LOCKED`, `ACCOUNT_UNLOCKED`, `USER_CREATED`, `ROLE_CHANGED`, `PASSWORD_RESET`, `DATA_EXPORT`) | No | No |
+| `action` | `String` | 100 | Yes | — | Enumerated action type (e.g., `LOGIN_SUCCESS`, `LOGIN_FAILURE`, legacy `ACCOUNT_UNLOCKED`, `USER_CREATED`, `ROLE_CHANGED`, `PASSWORD_RESET`, `DATA_EXPORT`) | No | No |
 | `resourceType` | `String` | 50 | Yes | — | e.g., `USER`, `SESSION`, `PATIENT`, `APPOINTMENT`, `ENCOUNTER`, `INVOICE`, `AUDIT_LOG` | No | No |
 | `resourceId` | `UUID` | 36 | No | `NULL` | Affected record ID | No | No |
 | `sourceIp` | `String` | 45 | Yes | — | IPv4 or IPv6 | No | No |

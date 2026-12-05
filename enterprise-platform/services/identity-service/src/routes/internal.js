@@ -16,8 +16,8 @@ export function internalRoutes(deps) {
   }));
 
   /**
-   * Token introspection (SRS §6.2): signature, expiry, AND the user's current state. A valid
-   * signature on a deactivated, locked or password-change user still answers active: false.
+  * Token introspection (SRS §6.2): signature, expiry, AND the user's current state. A valid
+  * signature on a deactivated or password-change user still answers active: false.
    */
   router.post('/auth/validate', asyncHandler(async (req, res) => {
     if (typeof req.body?.token !== 'string' || !req.body.token) {
@@ -32,13 +32,13 @@ export function internalRoutes(deps) {
       return sendSuccess(req, res, { active: false });
     }
     const { rows: [u] } = await deps.pool.query(
-      'SELECT user_id, username, role, roles, profiles, permissions, denied_permissions, is_active, locked_at, must_change_password FROM users WHERE user_id = $1', [claims.sub],
+      'SELECT user_id, username, role, roles, profiles, permissions, denied_permissions, is_active, must_change_password FROM users WHERE user_id = $1', [claims.sub],
     );
     const permissionsMatch = !Array.isArray(claims.permissions)
       || (claims.permissions.length === u?.permissions.length
         && claims.permissions.every((permission) => u.permissions.includes(permission)));
     const active = Boolean(
-      u && u.is_active && !u.locked_at && !u.must_change_password
+      u && u.is_active && !u.must_change_password
       && claims.scope === undefined && u.roles.includes(claims.role) && permissionsMatch,
     );
     return sendSuccess(req, res, active

@@ -3,7 +3,7 @@ import { authRequired, forbidden, tokenInvalid } from '../http/errors.js';
 
 /**
  * Requires `Authorization: Bearer <access token>` (FR-IDN-02, SRS-SEC-03). The token must verify
- * AND the user must still be active and unlocked; `req.user.role` is the role stored now, not the
+ * AND the user must still be active; `req.user.role` is the role stored now, not the
  * one in the token, so a role change takes effect here at once.
  *
  * While a password change is pending (restricted token, or mustChangePassword set by an Admin
@@ -21,10 +21,10 @@ export function authenticate({ keys, config, pool }, { allowPasswordChange = fal
         throw tokenInvalid();
       }
       const { rows: [user] } = await pool.query(
-        'SELECT user_id, username, role, roles, permissions, denied_permissions, is_active, locked_at, must_change_password FROM users WHERE user_id = $1',
+        'SELECT user_id, username, role, roles, permissions, denied_permissions, is_active, must_change_password FROM users WHERE user_id = $1',
         [claims.sub],
       );
-      if (!user || !user.is_active || user.locked_at) throw tokenInvalid();
+      if (!user || !user.is_active) throw tokenInvalid();
       if (claims.scope === undefined && !user.roles.includes(claims.role)) throw tokenInvalid();
       if (claims.scope === undefined && Array.isArray(claims.permissions)
         && (claims.permissions.length !== user.permissions.length

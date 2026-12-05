@@ -19,5 +19,4 @@ Follows `SRS-INT-25`–`29` (unique versioned `eventType`, minimal PHI, at-least
 |---|---|---|---|
 | **`identity.user.created.v1`** | Admin creates user | Reporting / Patient Svc (if linked) | `userId`, `role`, `isActive`, `createdAt` *(no password/secret)* |
 | **`identity.user.updated.v1`** | Role change / deactivation | API Gateway / Services (cache invalidation) | `userId`, `role`, `isActive`, `updatedAt` |
-| **`identity.account.locked.v1`** | 5th failed login (`SRS-BRL-09`) | Notification / Admin Alerting | `userId`, `username`, `lockedAt`, `sourceIp` |
 | **`identity.mfa.otp_requested.v1`** | Admin login *(only if SMS OTP selected in `OD-02`)* | Notification Service (`M10`) | `userId`, `phone` (if configured), `otpCode` |

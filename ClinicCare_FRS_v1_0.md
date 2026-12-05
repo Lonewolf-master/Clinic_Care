@@ -1705,7 +1705,7 @@ The Identity module is the central security layer for ClinicCare. It manages use
 | BR-SEC-03 | Audit log entries are immutable; no service or user may delete or modify them. | Confirmed |
 | BR-SEC-04 | Password complexity requirements (minimum length, character classes) must be agreed before implementation. | Open Decision |
 | BR-SEC-05 | Authentication token lifetime must be agreed balancing security and usability for clinical workflows on Android tablets. | Open Decision |
-| BR-SEC-06 | Account lockout threshold and lockout duration must be confirmed by the Product Owner. | Open Decision |
+| BR-SEC-06 | Individual accounts are not locked after failed logins; the API Gateway limits login and MFA verification to 10 requests per client IP per 15-minute window. | Confirmed by Product Owner (2026-12-05) |
 
 ### 5.9.8 Data Requirements
 
@@ -1717,7 +1717,7 @@ The Identity module is the central security layer for ClinicCare. It manages use
 | password_hash | Hashed password | String | Yes | NEVER stored in plain text; algorithm TBD |
 | roles | Assigned application roles | String[] / Enum[] | Yes | One or more from: Admin, Doctor, Nurse, Laboratory, Pharmacy, Cashier |
 | is_active | Whether account is enabled | Boolean | Yes | Default: true |
-| failed_login_count | Consecutive failed login attempts | Integer | Yes | Reset on successful login; triggers lockout at threshold |
+| failed_login_count | Legacy failed-login counter | Integer | Yes | No longer incremented; existing values cleared by Identity migration 010 |
 | audit_id | Unique audit event identifier | UUID | Yes | System-generated |
 | audit_user_id | User performing the action | UUID | Yes | Must exist in Identity Service |
 | audit_action | Type of action performed | Enum/String | Yes | login, logout, record_access, record_create, payment_recorded, user_created, role_changed, etc. |
@@ -1748,8 +1748,8 @@ The Identity module is the central security layer for ClinicCare. It manages use
 
 | **Scenario** | **Response** |
 | --- | --- |
-| Invalid credentials on login | Display 'Invalid username or password'; increment failure counter. |
-| Account locked | Display 'Account locked; contact your administrator'; do not confirm whether username exists. |
+| Invalid credentials on login | Display 'Invalid username or password'; audit the failure without changing the account lock state. |
+| Excessive login attempts | After 10 login/MFA requests from one client IP within 15 minutes, return HTTP 429 with `Retry-After`; do not lock the account. |
 | Expired token on API call | Return 401 with message 'Session expired; please log in again'. |
 | Duplicate username on user creation | Return 409; display 'Username already in use'. |
 
@@ -1757,7 +1757,7 @@ The Identity module is the central security layer for ClinicCare. It manages use
 
 - Given valid credentials, the user is authenticated and an access token is returned.
 
-- Given N consecutive failed login attempts, the account is locked.
+- Given more than 10 login/MFA requests from one client IP within 15 minutes, further requests from that IP receive HTTP 429 until the window expires; the account remains usable.
 
 - Given a user with Pharmacy role attempts to access billing data, the system returns 403 Forbidden.
 
@@ -1775,11 +1775,11 @@ The Identity module is the central security layer for ClinicCare. It manages use
 
 ### 5.9.14 Testing Requirements
 
-- Unit: password hashing; token issuance and expiry; account lockout logic.
+- Unit: password hashing; token issuance and expiry; Gateway login/MFA throttling.
 
 - API: login; invalid credentials; expired token; user creation; role assignment; audit log query.
 
-- Security: brute-force login attempt triggers lockout; deactivated user cannot access system.
+- Security: excessive login/MFA attempts from one client IP are throttled; accounts remain usable; deactivated users cannot access system.
 
 - Integration: API Gateway correctly enforces roles from Identity Service.
 

@@ -106,12 +106,6 @@ export function loadConfig(env = process.env) {
     idleTimeoutSec: intAtLeast('IDLE_TIMEOUT_SEC', env.IDLE_TIMEOUT_SEC, 1800, 60),
     // SRS-SEC-08: cost ≥ 12 is a requirement, so lower values are refused.
     bcryptCost: intAtLeast('BCRYPT_COST', env.BCRYPT_COST, 12, 12),
-    // SRS-BRL-09: the threshold is 5; the schema caps failed_login_count at 5.
-    maxFailedLogins: (() => {
-      const n = intAtLeast('MAX_FAILED_LOGINS', env.MAX_FAILED_LOGINS, 5, 1);
-      if (n > 5) throw new Error('MAX_FAILED_LOGINS cannot exceed 5 (SRS-BRL-09)');
-      return n;
-    })(),
     mfaMethod,
     mfaEncryptionKey: mfaKey,
     // Shown in the authenticator app next to the account name.

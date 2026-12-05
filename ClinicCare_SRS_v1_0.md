@@ -820,11 +820,7 @@ All functional requirements in this section are preserved from CC-FRS-v1.0 with 
 
 - MFA method: TOTP (RFC 6238) or SMS OTP. Method TBD (OD-02 covers TOTP vs SMS).
 
-**[FR-IDN-05] SHALL** The system SHALL lock a user account after 5 consecutive failed login attempts.
-
-- Account unlock: Admin only, with mandatory reason in audit log.
-
-- Lock duration: indefinite until manual unlock [PROPOSED — confirm with Product Owner].
+**[FR-IDN-05] SHALL** The system SHALL NOT lock an individual user account because of failed login attempts. The API Gateway SHALL limit login and MFA verification to 10 requests per client IP per 15-minute window and return HTTP 429 when the limit is exceeded (Product Owner decision, 2026-12-05).
 
 **[FR-IDN-06] SHALL** The system SHALL allow Admin to create, modify, deactivate, and assign roles to user accounts.
 
@@ -1528,7 +1524,7 @@ Non-functional requirements in this section are either preserved from CC-FRS-v1.
 | SRS-BRL-06 | Invoice immutable after payment | Once an invoice is fully PAID, its line items SHALL NOT be modified. Corrections require a credit note (a new inverse invoice). | Invoice edit attempt | Status = PAID | Edit rejected; credit note required | Billing Svc | FR-BIL-01 |
 | SRS-BRL-07 | Idempotent payment initiation | If a payment initiation request is resubmitted with the same idempotency key within the transaction expiry window, the system SHALL return the existing transaction state without creating a new transaction. | Payment initiation | Idempotency key already exists | Existing transaction returned | Billing Svc | FR-BIL-06 |
 | SRS-BRL-08 | Password complexity | User passwords SHALL contain ≥ 8 characters, at least 1 uppercase letter, 1 digit, and 1 special character. Passwords not meeting this SHALL be rejected at creation and change. | User creation / password change | Password input received | Reject with specific error if rule fails | Identity Svc | FR-IDN-01 |
-| SRS-BRL-09 | Account lockout | After 5 consecutive failed login attempts, the user account SHALL be locked. Only Admin can unlock it; the unlock SHALL be recorded in the audit log. | Failed login attempt | failedLoginCount reaches 5 | Account locked; user informed; Admin notified | Identity Svc | FR-IDN-05 |
+| SRS-BRL-09 | Login throttling | Individual accounts SHALL NOT be locked after failed attempts. The API Gateway SHALL limit login and MFA verification to 10 requests per client IP per 15-minute window and return HTTP 429 with Retry-After when exceeded (Product Owner decision, 2026-12-05). | Login or MFA verification request | Client IP reaches 10 requests within 15 minutes | Further requests from that IP receive HTTP 429 until the window expires; account remains usable | API Gateway | FR-IDN-05 |
 | SRS-BRL-10 | ANC schedule adherence | An ANC visit SHALL NOT be recorded before the gestational age milestone for that visit number according to the configured ANC schedule. | ANC visit entry | Visit number inconsistent with gestational age | Warning shown; override requires explicit confirmation with audit log entry | Maternity Svc | FR-MAT-05 |
 
 # Section 15: Verification and Validation Requirements
@@ -1550,7 +1546,7 @@ Verification methods used in this document: Inspection (I) = review of documenta
 | FR-BIL-03 | MTN MoMo payment initiated and confirmed | T | TC-BIL-003 | MTN sandbox credentials configured |
 | FR-BIL-06 | Duplicate payment idempotent | T | TC-BIL-006 | Same idempotency key submitted twice |
 | FR-IDN-01 | JWT issued on valid login | T | TC-IDN-001 | Valid user credentials |
-| FR-IDN-05 | Account locked after 5 failures | T | TC-IDN-005 | Active user account |
+| FR-IDN-05 | No account lock; Gateway throttles after 10 requests/IP/15 min | T | TC-IDN-005 | Requests from one client IP |
 | FR-SYN-01 | Core workflows available offline | T | TC-SYN-001 | Tablet in airplane mode / LAN disconnected |
 | FR-SYN-03 | Sync lag ≤5 min on reconnect | T | TC-SYN-003 | 100 offline operations, then reconnect |
 | FR-SYN-04 | Conflict detected and surfaced | T | TC-SYN-004 | Same record modified on device and server |
