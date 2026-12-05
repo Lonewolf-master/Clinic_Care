@@ -43,6 +43,18 @@ describe('TOTP (RFC 6238) and secret encryption', () => {
     expect(() => parseKey('short')).toThrow(/32 bytes/);
   });
 
+  it('rejects encrypted secrets with invalid IV or authentication-tag lengths', () => {
+    const key = parseKey(KEY);
+    const [version, iv, , data] = seal(key, 'secret').split('.');
+    for (const tagLength of [15, 17]) {
+      const tag = Buffer.alloc(tagLength).toString('base64url');
+      expect(() => open(key, [version, iv, tag, data].join('.'))).toThrow(/invalid secret format/);
+    }
+    const shortIv = Buffer.alloc(11).toString('base64url');
+    const tag = Buffer.alloc(16).toString('base64url');
+    expect(() => open(key, [version, shortIv, tag, data].join('.'))).toThrow(/invalid secret format/);
+  });
+
   it('MFA_METHOD=TOTP needs MFA_ENCRYPTION_KEY', () => {
     expect(() => loadConfig({ MFA_METHOD: 'TOTP' })).toThrow(/MFA_ENCRYPTION_KEY/);
     expect(loadConfig(TOTP_ENV).mfaMethod).toBe('TOTP');
