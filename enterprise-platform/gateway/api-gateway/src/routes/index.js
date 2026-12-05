@@ -1,7 +1,6 @@
 const express = require('express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const swaggerUi = require('swagger-ui-express');
-const { createProxyMiddleware } = require('http-proxy-middleware');
 const gatewayOpenApi = require('../config/gateway.openapi.json');
 const { getSwaggerConfig, loadRegisteredServices } = require('../config/swagger.config');
 const { resolveTarget, fetchOpenApiSpec, buildUnifiedGatewaySpec } = require('../config/openapi.aggregator');
