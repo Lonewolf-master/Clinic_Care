@@ -1,0 +1,956 @@
+openapi: 3.0.3
+info:
+  title: ClinicCare Notification Service (notification-svc, Module M8)
+  version: 0.1.0
+  description: |
+    Sends SMS and email notifications for appointment reminders, lab results, billing alerts,
+    and other clinic communications. All notifications are queued and processed asynchronously
+    with retry logic and delivery tracking.
+
+    **Status.** Operations are `[PROPOSED]` until the Product Owner approves this contract
+    (see `docs/06-decisions/open-decisions.md`). Endpoints implement FR-NOT-01 through FR-NOT-08
+    and SRS-INT-17/18/19 for external provider integration.
+
+    **Envelope.** Success `{ status: "success", data, meta: { requestId, timestamp } }`;
+    error `{ status: "error", error: { code, message, fields?, details?, requestId, timestamp } }`.
+    `fields` only on 422 ERR_VALIDATION; `details` provides PHI-free context (providerId, channel, retryCount).
+    Messages follow `Accept-Language` (`fr` → French, otherwise English).
+
+    **Auth.** Every `/api/v1/notifications` operation needs an Identity Service access token:
+    log in at identity-svc `POST /api/v1/auth/login`, copy `data.accessToken`, click **Authorize**.
+    Roles: `ADMIN`, `NURSE`, `DOCTOR`, `PHARMACY`, `CASHIER`. Other roles get 403.
+    Patient tokens are rejected (notifications are staff-initiated).
+
+    **Channels.** Supported channels: `SMS` (via Twilio/Infobip), `EMAIL` (via SendGrid/SMTP),
+    `PUSH` (Firebase/Expo), `IN_APP` (stored for portal display). External provider calls
+    are made asynchronously; the API returns `ACCEPTED` immediately after queuing.
+
+    **Idempotency.** Optional `Idempotency-Key` header (1–128 printable ASCII) for `POST /notifications`.
+    Exact replay returns the previously queued notification without creating a duplicate queue entry.
+
+    **Events.** Publishes `notification.queued.v1`, `notification.delivered.v1`,
+    `notification.failed.v1` to the event bus (OD-08). Does not consume events directly.
+
+    **Privacy.** Do not put diagnoses, test results, prescriptions, or other PHI in notification
+    message content unless a formal approved requirement and privacy decision explicitly permit it
+    (see `docs/04-security-quality/security-privacy.md`). Use template references and minimal logistical info.
+  contact:
+    name: ClinicCare M8 team
+servers:
+  - url: http://localhost:3008
+    description: notification-svc directly (local Docker / npm run dev)
+  - url: http://localhost:8000
+    description: Through the API Gateway (/api/v1/notifications only)
+tags:
+  - name: Notifications
+    description: Queue, list, retry, and track delivery of clinic notifications (FR-NOT-01..08)
+  - name: Health
+    description: Liveness and readiness probes. Unauthenticated; not routed by the gateway.
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getNotificationHealth
+      summary: Notification service health check
+      description: |
+        Liveness probe. Returns 200 if the process is running. Does not check database or
+        external provider connectivity. Unauthenticated.
+      security: []
+      responses:
+        '200':
+          description: Notification service is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthSuccess'
+              example:
+                status: success
+                data:
+                  status: OK
+                  service: notification-service
+                  uptime: 3600.5
+                  version: 0.1.0
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '503':
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getNotificationReadiness
+      summary: Notification service readiness check
+      description: |
+        Readiness probe. Checks database connectivity and external provider configuration.
+        Returns 200 only if all dependencies are healthy. Unauthenticated.
+      security: []
+      responses:
+        '200':
+          description: Service ready to accept traffic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthSuccess'
+              example:
+                status: success
+                data:
+                  status: READY
+                  service: notification-service
+                  database: connected
+                  providers:
+                    sms: configured
+                    email: configured
+                    push: configured
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '503':
+          description: Service not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List queued and sent notifications with filtering and pagination
+      x-requirements: [FR-NOT-05, FR-NOT-07, SRS-INT-18]
+      x-decision-status: proposed
+      description: |
+        Read-only. Returns paginated list of notifications with optional filters.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** caller must be authenticated staff.
+        **Filters:** channel, status, recipientId, date range.
+        **Pagination:** page defaults to 1; pageSize defaults to 20, max 100.
+        **Side effects:** none.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: channel
+          in: query
+          required: false
+          description: Filter by delivery channel
+          schema:
+            type: string
+            enum: [SMS, EMAIL, PUSH, IN_APP]
+        - name: status
+          in: query
+          required: false
+          description: Filter by delivery status
+          schema:
+            type: string
+            enum: [QUEUED, SENT, DELIVERED, FAILED, CANCELLED]
+        - name: recipientId
+          in: query
+          required: false
+          description: Filter by recipient identifier (patient UUID or user UUID)
+          schema:
+            type: string
+            format: uuid
+        - name: fromDate
+          in: query
+          required: false
+          description: Filter notifications created on or after this date (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: toDate
+          in: query
+          required: false
+          description: Filter notifications created on or before this date (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Page of notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListSuccess'
+              example:
+                status: success
+                data:
+                  items:
+                    - notificationId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17
+                      channel: SMS
+                      recipientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+                      message: Your appointment is scheduled for tomorrow at 09:00.
+                      status: DELIVERED
+                      providerId: twilio
+                      providerMessageId: SMxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+                      retryCount: 0
+                      createdAt: '2026-03-02T08:00:00.000Z'
+                      sentAt: '2026-03-02T08:00:05.000Z'
+                      deliveredAt: '2026-03-02T08:00:07.000Z'
+                  pagination:
+                    page: 1
+                    pageSize: 20
+                    total: 150
+                    totalPages: 8
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    post:
+      tags: [Notifications]
+      operationId: createNotification
+      summary: Queue a notification for asynchronous delivery
+      x-requirements: [FR-NOT-01, FR-NOT-02, FR-NOT-03, FR-NOT-04, FR-NOT-06, SRS-INT-17]
+      x-decision-status: proposed
+      description: |
+        Creates a notification record and queues it for delivery via the specified channel.
+        Returns immediately with ACCEPTED status; delivery happens asynchronously.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** caller must be authenticated staff; recipient must exist in Patient Service
+        (for patient notifications) or Identity Service (for staff notifications).
+        **Side effects:** queues `notification.queued.v1` event; external provider API call made
+        by background worker.
+        **Idempotency:** optional `Idempotency-Key` header; exact replay returns prior queued notification.
+        **Retry logic:** failed deliveries retried up to 3 times with exponential backoff (1m, 5m, 15m).
+        **Privacy:** message content must not contain PHI. Use templateId with minimal logistical data.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNotificationInput'
+            example:
+              channel: SMS
+              recipientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+              recipientType: PATIENT
+              message: Your appointment is confirmed for 2026-03-15 at 09:00 with Dr. Smith.
+              templateId: APPOINTMENT_CONFIRMATION
+              templateParams:
+                appointmentDate: '2026-03-15'
+                appointmentTime: '09:00'
+                doctorName: Dr. Smith
+              priority: NORMAL
+              scheduledAt: null
+      responses:
+        '202':
+          description: Notification queued for delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationQueuedSuccess'
+              example:
+                status: success
+                data:
+                  notificationId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17
+                  channel: SMS
+                  recipientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+                  recipientType: PATIENT
+                  status: QUEUED
+                  createdAt: '2026-03-03T08:30:00.000Z'
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '200':
+          $ref: '#/components/responses/IdempotentReplay'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/RecipientNotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v1/notifications/{notificationId}:
+    get:
+      tags: [Notifications]
+      operationId: getNotification
+      summary: Get notification details by ID
+      x-requirements: [FR-NOT-05, FR-NOT-07]
+      x-decision-status: proposed
+      description: |
+        Read-only. Returns full notification record including delivery timeline and provider response.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** caller must be authenticated staff; notification must exist.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Notification details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSuccess'
+              example:
+                status: success
+                data:
+                  notificationId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17
+                  channel: SMS
+                  recipientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+                  recipientType: PATIENT
+                  message: Your appointment is confirmed for 2026-03-15 at 09:00 with Dr. Smith.
+                  templateId: APPOINTMENT_CONFIRMATION
+                  templateParams:
+                    appointmentDate: '2026-03-15'
+                    appointmentTime: '09:00'
+                    doctorName: Dr. Smith
+                  status: DELIVERED
+                  providerId: twilio
+                  providerMessageId: SMxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+                  providerResponse: { status: 'delivered', price: '0.0075' }
+                  retryCount: 0
+                  createdAt: '2026-03-02T08:00:00.000Z'
+                  sentAt: '2026-03-02T08:00:05.000Z'
+                  deliveredAt: '2026-03-02T08:00:07.000Z'
+                  failedAt: null
+                  errorMessage: null
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    delete:
+      tags: [Notifications]
+      operationId: cancelNotification
+      summary: Cancel a queued notification (if not yet sent)
+      x-requirements: [FR-NOT-04]
+      x-decision-status: proposed
+      description: |
+        Cancels a notification that is still in QUEUED state. Cannot cancel already sent/delivered notifications.
+        **Who:** ADMIN, NURSE, DOCTOR (own notifications), PHARMACY.
+        **Preconditions:** notification exists and status is QUEUED.
+        **Side effects:** sets status to CANCELLED; publishes `notification.cancelled.v1` event.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Notification cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSuccess'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Notification already sent or delivered; cannot cancel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v1/notifications/{notificationId}/retry:
+    post:
+      tags: [Notifications]
+      operationId: retryNotification
+      summary: Manually retry a failed notification
+      x-requirements: [FR-NOT-06]
+      x-decision-status: proposed
+      description: |
+        Triggers immediate retry for a notification in FAILED state, resetting retry count.
+        **Who:** ADMIN, NURSE, DOCTOR.
+        **Preconditions:** notification exists and status is FAILED; retry limit not exceeded.
+        **Side effects:** resets retryCount to 0; re-queues for delivery; publishes `notification.queued.v1`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/NotificationId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Notification re-queued for retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSuccess'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Notification not in FAILED state or max retries exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v1/notifications/templates:
+    get:
+      tags: [Notifications]
+      operationId: listTemplates
+      summary: List available notification templates
+      x-requirements: [FR-NOT-08]
+      x-decision-status: proposed
+      description: |
+        Read-only. Returns all registered notification templates with their variables and channel support.
+        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        **Preconditions:** caller must be authenticated staff.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: channel
+          in: query
+          required: false
+          description: Filter templates by supported channel
+          schema:
+            type: string
+            enum: [SMS, EMAIL, PUSH, IN_APP]
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Page of notification templates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateListSuccess'
+              example:
+                status: success
+                data:
+                  items:
+                    - templateId: APPOINTMENT_CONFIRMATION
+                      name: Appointment Confirmation
+                      description: Sent when an appointment is booked
+                      channels: [SMS, EMAIL, IN_APP]
+                      variables: [appointmentDate, appointmentTime, doctorName, patientName]
+                      exampleMessage: "Your appointment is confirmed for {{appointmentDate}} at {{appointmentTime}} with {{doctorName}}."
+                    - templateId: APPOINTMENT_REMINDER
+                      name: Appointment Reminder
+                      description: Sent 24 hours before appointment
+                      channels: [SMS, PUSH]
+                      variables: [appointmentDate, appointmentTime, doctorName, location]
+                      exampleMessage: "Reminder: Your appointment is tomorrow at {{appointmentTime}} with {{doctorName}} at {{location}}."
+                  pagination:
+                    page: 1
+                    pageSize: 20
+                    total: 12
+                    totalPages: 1
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /api/v1/notifications/stats:
+    get:
+      tags: [Notifications]
+      operationId: getNotificationStats
+      summary: Get notification delivery statistics
+      x-requirements: [FR-NOT-07, SRS-INT-19]
+      x-decision-status: proposed
+      description: |
+        Read-only. Returns aggregated delivery statistics by channel, status, and time period.
+        **Who:** ADMIN only.
+        **Preconditions:** caller must be authenticated ADMIN.
+        **Time range:** defaults to last 24 hours; supports fromDate/toDate query params.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: fromDate
+          in: query
+          required: false
+          description: Start of statistics window (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: toDate
+          in: query
+          required: false
+          description: End of statistics window (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Notification delivery statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationStatsSuccess'
+              example:
+                status: success
+                data:
+                  period:
+                    from: '2026-03-02T00:00:00.000Z'
+                    to: '2026-03-03T00:00:00.000Z'
+                  byChannel:
+                    SMS:
+                      queued: 120
+                      sent: 118
+                      delivered: 115
+                      failed: 3
+                    EMAIL:
+                      queued: 45
+                      sent: 45
+                      delivered: 44
+                      failed: 1
+                    PUSH:
+                      queued: 30
+                      sent: 30
+                      delivered: 29
+                      failed: 1
+                  byStatus:
+                    QUEUED: 5
+                    SENT: 12
+                    DELIVERED: 188
+                    FAILED: 5
+                    CANCELLED: 2
+                  deliveryRate: 0.95
+                  avgLatencyMs: 1250
+                meta:
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:30:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Identity Service access token (JWT RS256). Obtain from POST /api/v1/auth/login.
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: Page number (1-indexed)
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Items per page (max 100)
+    CorrelationId:
+      name: Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+      description: Request correlation ID for tracing; generated if not provided
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: '^[\x20-\x7E]{1,128}$'
+      description: Optional idempotency key for retry-safe create operations (1-128 printable ASCII)
+    NotificationId:
+      name: notificationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Unique notification identifier
+  schemas:
+    Meta:
+      type: object
+      required: [requestId, timestamp]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+          description: Correlation ID for this request
+        timestamp:
+          type: string
+          format: date-time
+          description: Response timestamp in UTC ISO 8601
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    Success:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+        meta:
+          $ref: '#/components/schemas/Meta'
+    Error:
+      type: object
+      required: [status, error]
+      properties:
+        status:
+          type: string
+          enum: [error]
+        error:
+          type: object
+          required: [code, message, requestId, timestamp]
+          properties:
+            code:
+              type: string
+              example: ERR_VALIDATION
+            message:
+              type: string
+            fields:
+              type: array
+              items:
+                type: object
+                required: [field, code, message]
+                properties:
+                  field: { type: string }
+                  code: { type: string }
+                  message: { type: string }
+            details:
+              type: object
+              additionalProperties: true
+              description: PHI-free context (providerId, channel, retryCount, etc.)
+            requestId:
+              type: string
+              format: uuid
+            timestamp:
+              type: string
+              format: date-time
+    HealthSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          type: object
+          required: [status, service]
+          properties:
+            status: { type: string, enum: [OK, READY, DEGRADED] }
+            service: { type: string }
+            uptime: { type: number }
+            version: { type: string }
+            database: { type: string }
+            providers:
+              type: object
+              properties:
+                sms: { type: string }
+                email: { type: string }
+                push: { type: string }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CreateNotificationInput:
+      type: object
+      additionalProperties: false
+      required: [channel, message]
+      properties:
+        channel:
+          type: string
+          enum: [SMS, EMAIL, PUSH, IN_APP]
+          description: Delivery channel
+          example: SMS
+        recipientId:
+          type: string
+          format: uuid
+          description: Recipient identifier (patient UUID or user UUID)
+          example: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
+        recipientType:
+          type: string
+          enum: [PATIENT, STAFF]
+          default: PATIENT
+          description: Type of recipient for routing and privacy rules
+          example: PATIENT
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1600
+          description: Notification message content (must not contain PHI)
+          example: Your appointment is confirmed for 2026-03-15 at 09:00 with Dr. Smith.
+        templateId:
+          type: string
+          pattern: '^[A-Z_]{2,64}$'
+          description: Optional template identifier for structured notifications
+          example: APPOINTMENT_CONFIRMATION
+        templateParams:
+          type: object
+          additionalProperties:
+            type: string
+          description: Template variable substitutions (if templateId provided)
+          example:
+            appointmentDate: '2026-03-15'
+            appointmentTime: '09:00'
+            doctorName: Dr. Smith
+        priority:
+          type: string
+          enum: [LOW, NORMAL, HIGH, URGENT]
+          default: NORMAL
+          description: Delivery priority affects queue ordering and retry urgency
+          example: NORMAL
+        scheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Optional future delivery time; null means send immediately
+          example: null
+    Notification:
+      type: object
+      required: [notificationId, channel, recipientId, recipientType, message, status, createdAt]
+      properties:
+        notificationId:
+          type: string
+          format: uuid
+          description: Unique notification identifier
+        channel:
+          type: string
+          enum: [SMS, EMAIL, PUSH, IN_APP]
+        recipientId:
+          type: string
+          format: uuid
+        recipientType:
+          type: string
+          enum: [PATIENT, STAFF]
+        message:
+          type: string
+        templateId:
+          type: string
+          nullable: true
+        templateParams:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+        priority:
+          type: string
+          enum: [LOW, NORMAL, HIGH, URGENT]
+        status:
+          type: string
+          enum: [QUEUED, SENT, DELIVERED, FAILED, CANCELLED]
+        providerId:
+          type: string
+          nullable: true
+          description: External provider used (twilio, sendgrid, firebase, etc.)
+        providerMessageId:
+          type: string
+          nullable: true
+        providerResponse:
+          type: object
+          nullable: true
+          additionalProperties: true
+        retryCount:
+          type: integer
+          minimum: 0
+          maximum: 3
+        scheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+        deliveredAt:
+          type: string
+          format: date-time
+          nullable: true
+        failedAt:
+          type: string
+          format: date-time
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+    NotificationSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data: { $ref: '#/components/schemas/Notification' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    NotificationQueuedSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          type: object
+          required: [notificationId, channel, recipientId, recipientType, status, createdAt]
+          properties:
+            notificationId: { type: string, format: uuid }
+            channel: { type: string, enum: [SMS, EMAIL, PUSH, IN_APP] }
+            recipientId: { type: string, format: uuid }
+            recipientType: { type: string, enum: [PATIENT, STAFF] }
+            status: { type: string, enum: [QUEUED] }
+            createdAt: { type: string, format: date-time }
+        meta: { $ref: '#/components/schemas/Meta' }
+    NotificationListSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          type: object
+          required: [items, pagination]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Notification' }
+            pagination: { $ref: '#/components/schemas/Meta' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    Template:
+      type: object
+      required: [templateId, name, description, channels, variables, exampleMessage]
+      properties:
+        templateId:
+          type: string
+          pattern: '^[A-Z_]{2,64}$'
+        name:
+          type: string
+        description:
+          type: string
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [SMS, EMAIL, PUSH, IN_APP]
+        variables:
+          type: array
+          items:
+            type: string
+        exampleMessage:
+          type: string
+    TemplateListSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          type: object
+          required: [items, pagination]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Template' }
+            pagination: { $ref: '#/components/schemas/Meta' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    NotificationStatsSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: string, enum: [success] }
+        data:
+          type: object
+          required: [period, byChannel, byStatus, deliveryRate, avgLatencyMs]
+          properties:
+            period:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string, format: date-time }
+                to: { type: string, format: date-time }
+            byChannel:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  queued: { type: integer }
+                  sent: { type: integer }
+                  delivered: { type: integer }
+                  failed: { type: integer }
+            byStatus:
+              type: object
+              additionalProperties:
+                type: integer
+            deliveryRate:
+              type: number
+              minimum: 0
+              maximum: 1
+            avgLatencyMs:
+              type: integer
+              minimum: 0
+        meta: { $ref: '#/components/schemas/Meta' }
+  responses:
+    BadRequest:
+      description: Malformed request or invalid query parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing, expired, or invalid access token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient role or resource permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Notification not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RecipientNotFound:
+      description: Recipient does not exist in Patient Service or Identity Service
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: Unexpected server error; no internals disclosed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DependencyUnavailable:
+      description: Database or external provider dependency unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    IdempotentReplay:
+      description: Existing idempotency key replay; returns previously queued notification
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotificationQueuedSuccess'

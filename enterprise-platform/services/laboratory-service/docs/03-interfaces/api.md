@@ -14,6 +14,8 @@ All endpoints require a valid JWT Bearer token in the `Authorization` header.
 
 ---
 
+For each operation, a present signed JWT `permissions` array must include its action code; a matching `deniedPermissions` code vetoes access. Both return 403 before the existing role check. Older tokens without `permissions` retain role-based access.
+
 ## INT-LAB-01 — Get Lab Worklist
 
 **Endpoint:** `GET /api/lab-requests`  

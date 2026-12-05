@@ -3,7 +3,22 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Fixed
+- `JWT_PRIVATE_KEY` written on one line with literal `\n` escapes (the documented env-file / Docker Compose form) is now turned back into a PEM. The helper in `src/config.js` matched real newlines instead of `\n`, so it left the value unchanged and the service crashed at startup with `InvalidCharacterError`. Added a regression test. No API, schema or config-name change.
+- Synchronized the service lockfile with its Brevo dependency declaration so the Docker production `npm ci --omit=dev` install succeeds.
+
+### Changed
+- Added the Identity Service to the main-only EC2 image deployment with health-gated Gateway routing, a Postgres-derived DB URL, and GitHub-secret-backed RS256 and bootstrap Admin configuration.
+
 ### Added
+- Direct Brevo transactional-email delivery for one-time account activation invitations, with a ClinicCare welcome page and activation button. Brevo is keyed by `BREVO_API_KEY`; the sender name/email come from `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME`.
+- Mandatory staff phone number for account creation. SMS invitations remain manual until `BREVO_SMS_SENDER` is configured with an approved Brevo sender; WhatsApp is visible as setup-pending and is not called.
+- Admin-managed onboarding: inactive account creation with email/SMS channel choice, hashed one-use invitations with fixed 24-hour expiry, activation/password setup, delivery status and manual-link fallback.
+- Multiple fixed role profiles, including narrow Reception access, unioned action permissions, Admin-controlled action denials, authenticated profile lookup, and assigned-role switching.
+- Per-user identity, appointment, patient, pharmacy, billing, reporting, and laboratory allow/deny claim enforcement; append-only audit events for user, profile, permission and invitation changes.
+- Frontend Admin dashboard for account provisioning, activation status, profile/action editing, invitation link fallback and audit history; login, password confirmation, bootstrap password update and TOTP onboarding.
+- Migrations `006`–`009` for invitation lifecycle, role/profile grants, compatibility defaults and activation timestamps.
+- Tests for invitation activation and one-use behavior, effective permissions, role claims, OpenAPI routing, and signed permission enforcement.
 - Service replaced the generated scaffold with the platform structure (ES modules, Express, `pg`, `jose`, `bcryptjs`), port 3002, private schema `identity_svc`.
 - Migrations `001`–`004`: enums, `users`, `refresh_tokens` (hashed, rotation chain), append-only `audit_logs` (UPDATE/DELETE/TRUNCATE blocked by triggers, SRS-SEC-10), `processed_events`.
 - `POST /api/v1/auth/login` (INT-IDN-01): generic 401 for every bad login (SRS-ERR-07), lockout on the 5th consecutive failure (SRS-BRL-09), restricted password-change token after an Admin reset (SRS-SEC-09).
@@ -30,6 +45,7 @@ All notable changes to this service. Format: Keep a Changelog.
 - Access-token checks (`authenticate`, `/internal/auth/validate`) refuse any token carrying a `scope` other than the password-change scope, so MFA challenge tokens cannot be used as sessions.
 
 ### Fixed
+- Removed the unused `legacySelectionField` assignment in user creation so the Identity Service passes the platform ESLint gate.
 - The `ACCOUNT_LOCKED` audit entry could be written several times when wrong passwords arrived at once; the lock is now decided under a row lock.
 
 ### Known gaps

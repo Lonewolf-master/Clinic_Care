@@ -344,6 +344,91 @@ paths:
                         n: { type: string }
                         e: { type: string, example: AQAB }
 
+  /api/v1/auth/activate:
+    post:
+      tags: [Auth]
+      operationId: activateInvitation
+      summary: Activate an invited account and set its password
+      description: Public, single-use activation. The invitation expires 24 hours after issue; opening or refreshing the page does not extend it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, format: password, minLength: 8 }
+      responses:
+        '200':
+          description: Account activated; user may now log in.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { type: object, properties: { activated: { type: boolean, enum: [true] } } }
+        '410': { description: Invitation expired, revoked or already consumed. }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      operationId: getCurrentUser
+      summary: Read the current user, roles and effective permissions
+      description: Authenticated user profile and assigned portal access.
+      responses:
+        '200':
+          description: Current authenticated user.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+  /api/v1/auth/switch-role:
+    post:
+      tags: [Auth]
+      operationId: switchActiveRole
+      summary: Switch to an assigned portal role
+      description: Changes the active role on the existing refresh session without extending its expiry or adding permissions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, refreshToken]
+              properties:
+                role: { $ref: '#/components/schemas/Role' }
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: Access token for the selected assigned role.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          accessToken: { type: string }
+                          activeRole: { $ref: '#/components/schemas/Role' }
+                          expiresIn: { type: integer }
+                          user: { type: object }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
   /api/v1/users:
     get:
       tags: [Users]
@@ -386,23 +471,28 @@ paths:
       x-decision-status: proposed
       description: |
         **ADMIN only. Changes state.** The username is stored in lower case and must be unique (`409 ERR_DUPLICATE`).
-        Every new account must change its password at first login. Leave `password` out to have a one-time
-        `temporaryPassword` generated; it is returned **once**, in this response only, and is never logged.
-        ADMIN accounts get `mfaEnabled: true` (FR-IDN-04, enforcement pending OD-02). Audit: `USER_CREATED`. Not idempotent.
+        Creates an inactive account and sends a 24-hour, single-use activation invitation. The user chooses their
+        password on the activation page. Delivery may be accepted by the configured provider, or the response
+        provides a manual activation link when delivery is unconfigured or fails. The plaintext link is never stored
+        or audited. Roles are derived from editable profiles; explicit denied actions may only narrow profile grants.
+        Admin profile grants identity/audit actions only, not clinical-record access.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [username, fullName, role]
+              required: [username, fullName, phone, profiles, deliveryChannel]
               properties:
                 username: { type: string, pattern: '^[a-z0-9_]{4,50}$' }
                 fullName: { type: string, maxLength: 200 }
-                role: { $ref: '#/components/schemas/Role' }
+                profiles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ProfileId' } }
+                activeRole: { $ref: '#/components/schemas/Role' }
                 email: { type: string, format: email, nullable: true }
-                password: { type: string, format: password, description: Optional; must meet SRS-BRL-08. }
-            example: { username: nurse_bih, fullName: Bih Example, role: NURSE, email: bih@example.org }
+                phone: { type: string, nullable: false, description: 'Required for every staff account because SMS or follow-up verification may use this number.' }
+                deliveryChannel: { type: string, enum: [EMAIL, SMS] }
+                deniedPermissions: { type: array, items: { type: string } }
+            example: { username: nurse_bih, fullName: Bih Example, profiles: [RECEPTION], email: bih@example.org, phone: '+237650000001', deliveryChannel: EMAIL }
       responses:
         '201':
           description: Created.
@@ -412,11 +502,69 @@ paths:
                 allOf:
                   - $ref: '#/components/schemas/Success'
                   - properties:
-                      data: { $ref: '#/components/schemas/UserWithTemporaryPassword' }
+                      data: { $ref: '#/components/schemas/UserInvitationResult' }
         '401': { $ref: '#/components/responses/AuthRequired' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Duplicate' }
         '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/users/permissions:
+    get:
+      tags: [Users]
+      operationId: listProfilePermissions
+      summary: Read portal profiles and their available action permissions
+      description: ADMIN only. Returns profile presets and the selected profiles' permission options.
+      parameters:
+        - in: query
+          name: profiles
+          description: Comma-separated profile IDs; omit to return the profile catalog only.
+          schema: { type: string, example: RECEPTION,DOCTOR }
+      responses:
+        '200':
+          description: Role profiles and assignable actions.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/users/{id}/invitation:
+    parameters:
+      - { $ref: '#/components/parameters/UserId' }
+    post:
+      tags: [Users]
+      operationId: resendUserInvitation
+      summary: Resend an invitation and revoke previous links
+      description: ADMIN only; invited, not-yet-activated users only. The new link has a fixed 24-hour expiry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deliveryChannel]
+              properties:
+                deliveryChannel: { type: string, enum: [EMAIL, SMS] }
+      responses:
+        '200':
+          description: Invitation reissued.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { $ref: '#/components/schemas/UserInvitationResult' }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '410': { description: Account has already been activated. }
 
   /api/v1/users/{id}:
     parameters:
@@ -453,9 +601,10 @@ paths:
       x-requirements: [FR-IDN-06, NFR-SEC-02]
       x-decision-status: proposed
       description: |
-        **ADMIN only. Changes state.** Send any of `role`, `fullName`, `email`, `isActive`; the others are kept.
-        A **role change or deactivation revokes every session** of that user and applies at once (each request
-        re-reads the stored role and status). Audit: `ROLE_CHANGED`, `USER_DEACTIVATED`, `USER_UPDATED`.
+        **ADMIN only. Changes state.** Send any of `profiles`, `activeRole`, `deniedPermissions`, `fullName`, `email`, `phone`, `isActive`; the others are kept.
+        Effective actions are selected profile actions minus explicit denials. Permissions outside the selected
+        profiles are rejected. A role/profile/action change or deactivation revokes every session and applies at once.
+        Audit: `ROLE_CHANGED`, `USER_PROFILES_CHANGED`, `USER_PERMISSIONS_CHANGED`, `USER_DEACTIVATED`, `USER_UPDATED`.
         An Admin cannot deactivate or demote their own account (`403`), and the last active Admin cannot be removed (`422`).
         Idempotent.
       requestBody:
@@ -467,8 +616,12 @@ paths:
               minProperties: 1
               properties:
                 role: { $ref: '#/components/schemas/Role' }
+                activeRole: { $ref: '#/components/schemas/Role' }
+                profiles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ProfileId' } }
+                deniedPermissions: { type: array, items: { type: string } }
                 fullName: { type: string, maxLength: 200 }
                 email: { type: string, format: email, nullable: true }
+                phone: { type: string, nullable: true }
                 isActive: { type: boolean }
             example: { role: DOCTOR }
       responses:
@@ -866,6 +1019,7 @@ components:
         refreshToken: { type: string, nullable: true, description: null while a password change is required. }
         expiresIn: { type: integer, example: 900, description: Access token lifetime in seconds. }
         tokenType: { type: string, enum: [Bearer] }
+        activeRole: { $ref: '#/components/schemas/Role' }
     LoginResult:
       allOf:
         - $ref: '#/components/schemas/TokenPair'
@@ -878,10 +1032,17 @@ components:
                 username: { type: string }
                 fullName: { type: string }
                 role: { type: string, enum: [DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER, ADMIN] }
+                roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+                profiles: { type: array, items: { $ref: '#/components/schemas/ProfileId' } }
+                permissions: { type: array, items: { type: string } }
+                deniedPermissions: { type: array, items: { type: string } }
                 mustChangePassword: { type: boolean }
     Role:
       type: string
       enum: [DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER, ADMIN]
+    ProfileId:
+      type: string
+      enum: [ADMIN, DOCTOR, NURSE, RECEPTION, LABORATORY, PHARMACY, CASHIER]
     User:
       type: object
       description: Never includes the password hash or MFA secret.
@@ -890,8 +1051,16 @@ components:
         username: { type: string }
         fullName: { type: string }
         email: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
         role: { $ref: '#/components/schemas/Role' }
+        activeRole: { $ref: '#/components/schemas/Role' }
+        roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        profiles: { type: array, items: { $ref: '#/components/schemas/ProfileId' } }
+        permissions: { type: array, items: { type: string } }
+        deniedPermissions: { type: array, items: { type: string } }
         isActive: { type: boolean }
+        activatedAt: { type: string, format: date-time, nullable: true }
+        activationStatus: { type: string, enum: [NOT_INVITED, PENDING, EXPIRED, REVOKED, ACTIVE, DEACTIVATED] }
         isLocked: { type: boolean }
         lockedAt: { type: string, format: date-time, nullable: true }
         failedLoginCount: { type: integer, minimum: 0, maximum: 5 }
@@ -905,7 +1074,18 @@ components:
       type: object
       properties:
         user: { $ref: '#/components/schemas/User' }
-        temporaryPassword: { type: string, nullable: true, description: Shown once. null when the Admin chose the password. }
+        temporaryPassword: { type: string, description: Returned once; never stored or audited. }
+    UserInvitationResult:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        invitation:
+          type: object
+          properties:
+            deliveryStatus: { type: string, enum: [accepted, manual, failed] }
+            failureCode: { type: string, nullable: true }
+            expiresAt: { type: string, format: date-time }
+            activationUrl: { type: string, format: uri, description: Present only for manual delivery or delivery failure. }
     Pagination:
       type: object
       properties:

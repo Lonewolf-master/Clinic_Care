@@ -16,3 +16,6 @@
 
 # Node modules
 node_modules/
+
+# Share the consolidated backend template, but never commit its local values.
+!enterprise-platform/.env.example

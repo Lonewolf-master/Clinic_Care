@@ -8,6 +8,8 @@
 
 **Base URL:** `/api/v1` (or `/api` depending on API Gateway prefix — align with monorepo gateway in Step 0; note `CC-M2-SPEC-v1.0` states Base URL `/api/v1` while endpoint headers omit `/v1`).  
 **Authentication:** All external endpoints require `Authorization: Bearer <JWT>`.  
+For each action, a present signed JWT `permissions` array must include its action code; `deniedPermissions` may veto it. Both checks run before the existing role matrix, while tokens without `permissions` retain role-based access.
+
 **Correlation:** Accept/propagate `X-Correlation-ID` (`SRS-INT-24`).
 
 ---

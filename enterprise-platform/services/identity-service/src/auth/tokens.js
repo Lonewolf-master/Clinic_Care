@@ -44,11 +44,16 @@ export async function createKeyStore(jwtConfig, { nodeEnv, logger }) {
  * Access token claims (integrations.md §2): sub, username, role, iat, exp, plus iss and jti.
  * A password-change token carries `scope` and NO role, so every other service rejects it.
  */
-export async function signAccessToken(keys, { issuer, ttlSec }, user, { restricted = false, scope = null } = {}) {
+export async function signAccessToken(keys, { issuer, ttlSec }, user, { restricted = false, scope = null, activeRole = null } = {}) {
   const claims = { username: user.username };
   if (scope) claims.scope = scope;
   else if (restricted) claims.scope = PASSWORD_CHANGE_SCOPE;
-  else claims.role = user.role;
+  else {
+    claims.role = activeRole ?? user.role;
+    claims.roles = user.roles?.length ? user.roles : [user.role];
+    claims.permissions = user.permissions ?? [];
+    claims.deniedPermissions = user.denied_permissions ?? user.deniedPermissions ?? [];
+  }
   return new SignJWT(claims)
     .setProtectedHeader({ alg: keys.alg, ...(keys.kid ? { kid: keys.kid } : {}), typ: 'JWT' })
     .setSubject(user.user_id)
@@ -67,3 +72,5 @@ export async function verifyAccessToken(keys, { issuer }, token) {
 /** Opaque refresh token: 256 random bits. Only its SHA-256 hash is stored (data-integrity.md §3). */
 export const newRefreshToken = () => randomBytes(32).toString('base64url');
 export const hashRefreshToken = (token) => createHash('sha256').update(token).digest('hex');
+export const newInvitationToken = () => randomBytes(32).toString('base64url');
+export const hashInvitationToken = (token) => createHash('sha256').update(token).digest('hex');

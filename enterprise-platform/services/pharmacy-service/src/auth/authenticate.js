@@ -17,7 +17,21 @@ export function createTokenVerifier({ jwksUrl, jwtSecret, issuer }) {
     if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) throw new Error('sub is not a UUID');
     if (payload.scope !== undefined) throw new Error('restricted token');
     if (!ALL_ROLES.includes(payload.role)) throw new Error('unknown role');
-    return { userId: payload.sub.toLowerCase(), role: payload.role, username: typeof payload.username === 'string' ? payload.username : null };
+    const deniedPermissions = payload.deniedPermissions ?? [];
+    if (!Array.isArray(deniedPermissions) || deniedPermissions.some((action) => typeof action !== 'string')) {
+      throw new Error('invalid deniedPermissions claim');
+    }
+    if (payload.permissions !== undefined
+      && (!Array.isArray(payload.permissions) || payload.permissions.some((action) => typeof action !== 'string'))) {
+      throw new Error('invalid permissions claim');
+    }
+    return {
+      userId: payload.sub.toLowerCase(),
+      role: payload.role,
+      ...(payload.permissions === undefined ? {} : { permissions: payload.permissions }),
+      deniedPermissions,
+      username: typeof payload.username === 'string' ? payload.username : null,
+    };
   };
 }
 
@@ -39,5 +53,9 @@ export function authenticate(verify) {
 export const authorize = (action) => {
   const allowed = PERMISSIONS[action];
   if (!allowed) throw new Error(`Unknown permission ${action}`);
-  return (req, _res, next) => next(allowed.includes(req.user?.role) ? undefined : forbidden());
+  return (req, _res, next) => next(
+    (Array.isArray(req.user?.permissions) && !req.user.permissions.includes(action))
+      || req.user?.deniedPermissions?.includes(action)
+      || !allowed.includes(req.user?.role) ? forbidden() : undefined,
+  );
 };

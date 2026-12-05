@@ -15,7 +15,15 @@ export function createTokenService(config) {
       const claims = jwt.verify(token, secret, { algorithms: ['HS256'], audience, ...common });
       if (!claims.sub || (staff && !STAFF_ROLES.includes(claims.role)) ||
         (!staff && (claims.role !== 'PATIENT' || claims.scp !== scope))) throw new Error('invalid claims');
-      return claims;
+      if (staff && claims.deniedPermissions !== undefined
+        && (!Array.isArray(claims.deniedPermissions) || claims.deniedPermissions.some((action) => typeof action !== 'string'))) {
+        throw new Error('invalid deniedPermissions claim');
+      }
+      if (staff && claims.permissions !== undefined
+        && (!Array.isArray(claims.permissions) || claims.permissions.some((action) => typeof action !== 'string'))) {
+        throw new Error('invalid permissions claim');
+      }
+      return staff ? { ...claims, deniedPermissions: claims.deniedPermissions ?? [] } : claims;
     } catch { throw new AppError('ERR_UNAUTHENTICATED', 'Authentication is required.'); }
   }
   return {

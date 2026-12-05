@@ -5,6 +5,7 @@ import { can } from '../config/role-policy.js';
 import { AppError } from '../domain/errors.js';
 
 export function authorize(action) {
-  return (req, res, next) => can(req.user?.role, action)
+  return (req, res, next) => !(Array.isArray(req.user?.permissions) && !req.user.permissions.includes(action))
+    && !req.user?.deniedPermissions?.includes(action) && can(req.user?.role, action)
     ? next() : next(new AppError('ERR_FORBIDDEN', 'You are not allowed to perform this action.'));
 }

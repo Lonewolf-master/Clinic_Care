@@ -1,0 +1,224 @@
+# ClinicCare Frontend API Reference
+
+This document summarizes the operations currently exposed by the API
+Gateway's unified OpenAPI document. The Gateway OpenAPI document is the
+source of truth for request schemas, parameters, security requirements,
+response schemas, and status codes; use the Swagger UI for those details.
+
+## Base URLs
+
+| Environment | API base URL |
+|---|---|
+| Local development | `http://localhost:8000` |
+| Current EC2 deployment (HTTP) | `http://16.170.211.187` |
+| Production with a domain and TLS | `https://<production-domain>` |
+
+Operations use the `/api/v1` prefix unless the path below says otherwise.
+For example:
+
+```text
+GET http://localhost:8000/api/v1/appointments
+```
+
+In the deployed frontend, requests should use the same public origin as the
+frontend so Nginx can proxy API, health, Swagger, and OpenAPI requests to the
+API Gateway. The frontend reads `VITE_API_GATEWAY_URL` as the API origin and
+uses the full paths from the OpenAPI contract (including `/api/v1` where
+applicable). Leave it unset to use the current origin; if set, provide only an
+origin such as `https://clinic.example.com`, not a path suffix.
+
+## Swagger and OpenAPI
+
+- Local Swagger UI: `http://localhost:8000/api-docs/`
+- Local unified OpenAPI JSON: `http://localhost:8000/docs/all.json`
+- Local Gateway-only OpenAPI JSON: `http://localhost:8000/docs/gateway.json`
+- EC2 Swagger UI: `http://16.170.211.187/api-docs/`
+- EC2 unified OpenAPI JSON: `http://16.170.211.187/docs/all.json`
+
+For production, replace the EC2 HTTP URLs with the HTTPS domain once TLS is
+configured. Swagger includes schemas, parameter definitions, response details,
+and the interactive "Try it out" feature.
+
+## Authentication
+
+Most operations use the `bearerAuth` security scheme. Obtain an access token
+through the authentication flow available in the deployed API, then send:
+
+```http
+Authorization: Bearer <access-token>
+```
+
+The public Identity JWKS operation is documented below. Operations that require
+service-to-service credentials or special headers are described in their
+individual Swagger operation definitions. Do not put credentials or real
+tokens in this document or frontend source.
+
+## API operations
+
+`Proposed` in an operation name is copied from the OpenAPI contract. Treat it
+as planned/contracted behavior, not confirmation that the implementation is
+available in production. All request bodies, parameter requirements, response
+codes, and response schemas are available by selecting the operation in
+Swagger.
+
+### Gateway
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/health` | API Gateway liveness check |
+
+### M1 — Patient Management
+
+| Method | Path | Operation |
+|---|---|---|
+| POST | `/api/v1/PatientServices` | Register a new patient |
+| GET | `/api/v1/PatientServices` | Search for patients with filtering and pagination |
+| GET | `/api/v1/PatientServices/{patientId}` | Retrieve patient details by ID |
+| PUT | `/api/v1/PatientServices/{patientId}` | Update patient details |
+| PATCH | `/api/v1/PatientServices/{patientId}` | Deactivate a patient record |
+| GET | `/api/v1/PatientServices/{patientId}/photo` | Download patient photo (JPEG) |
+| PUT | `/api/v1/PatientServices/{patientId}/photo` | Upload patient photo (JPEG) |
+| GET | `/api/v1/PatientServices/{patientId}/barcode` | Retrieve patient barcode data |
+| GET | `/api/v1/PatientServices/{patientId}/history` | Get patient history |
+
+### M2 — Appointment & Queue
+
+| Method | Path | Operation |
+|---|---|---|
+| POST | `/api/v1/appointments` | Book an appointment |
+| GET | `/api/v1/appointments` | Calendar — appointments for a doctor or patient over a day or range |
+| PUT | `/api/v1/appointments/{id}/cancel` | Proposed: cancel an appointment |
+| PUT | `/api/v1/appointments/{id}/reschedule` | Proposed: move an appointment to another date/slot |
+| GET | `/api/v1/appointments/{id}/history` | Proposed: change history of one appointment |
+| PUT | `/api/v1/appointments/{id}/no-show` | Proposed: record that the patient did not come |
+| PUT | `/api/v1/appointments/{id}/checkin` | Check a scheduled patient in and add them to the queue |
+| GET | `/api/v1/queue` | A doctor's live queue for a day |
+| GET | `/api/v1/queue/stream` | Proposed: live queue change notifications (Server-Sent Events) |
+| POST | `/api/v1/queue/walk-in` | Proposed: add a walk-in patient to today's queue |
+| PUT | `/api/v1/queue/{queueEntryId}/call` | Proposed: call the patient (call next) |
+| PUT | `/api/v1/queue/{queueEntryId}/start` | Proposed: start the consultation of a called patient |
+| PUT | `/api/v1/queue/{queueEntryId}/cancel` | Proposed: remove a waiting patient from the queue |
+| GET | `/api/v1/schedule-config` | Proposed: read the clinic schedule |
+| PUT | `/api/v1/schedule-config` | Proposed: replace the clinic schedule |
+
+### M4 — Laboratory
+
+The Laboratory Service is registered in the current Gateway configuration
+and included in the unified OpenAPI document. Its implementation-status
+document marks the core catalogue, worklist, result-entry, validation, and
+printable-report workflows as done. However, the Laboratory OpenAPI operations
+are marked `x-decision-status: proposed`; the portal therefore keeps these
+actions disabled until the contract is approved. Confirm deployment health
+and each operation's role requirements before use.
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/test-catalogue` | Browse the test catalogue |
+| POST | `/api/v1/test-catalogue` | Add a catalogue test |
+| GET | `/api/v1/test-catalogue/{id}` | Retrieve a catalogue test |
+| PUT | `/api/v1/test-catalogue/{id}` | Update a catalogue test |
+| PUT | `/api/v1/test-catalogue/{id}/deactivate` | Deactivate a catalogue test |
+| GET | `/api/v1/lab-requests` | View the role-filtered laboratory worklist |
+| GET | `/api/v1/lab-requests/{id}` | Retrieve a laboratory request |
+| PUT | `/api/v1/lab-requests/{id}/status` | Record specimen/request status |
+| PUT | `/api/v1/lab-requests/{id}/result` | Enter a result |
+| PUT | `/api/v1/lab-requests/{id}/validate` | Validate and release a result |
+| GET | `/api/v1/lab-requests/{id}/report` | Retrieve the printable result report |
+
+### M5 — Pharmacy & Inventory
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/drugs` | List the formulary |
+| POST | `/api/v1/drugs` | Add a drug to the formulary |
+| GET | `/api/v1/drugs/categories` | List categories in use |
+| GET | `/api/v1/drugs/{id}` | Get one drug |
+| PATCH | `/api/v1/drugs/{id}` | Update a drug, low-stock threshold, or active status |
+| GET | `/api/v1/inventory` | Current stock per drug |
+| POST | `/api/v1/inventory/receive` | Record a stock delivery |
+| POST | `/api/v1/inventory/adjust` | Record a correction or write-off |
+| GET | `/api/v1/inventory/{drugId}/movements` | Stock history of one drug |
+| GET | `/api/v1/prescriptions` | Prescription queue |
+| GET | `/api/v1/prescriptions/{id}` | Get one prescription with dispense history |
+| POST | `/api/v1/prescriptions/{id}/dispense` | Dispense a prescription |
+| POST | `/api/v1/prescriptions/{id}/cancel` | Cancel a pending prescription |
+
+### M6 — Billing & Invoicing
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/billing/tariffs` | List active service tariffs |
+| POST | `/api/v1/billing/tariffs` | Create a service tariff |
+| PATCH | `/api/v1/billing/tariffs/{serviceCode}` | Update or deactivate a service tariff |
+| GET | `/api/v1/billing/invoices` | List invoices |
+| GET | `/api/v1/billing/invoices/{id}` | Get an itemized invoice |
+| POST | `/api/v1/billing/invoices/{id}/items` | Append a tariff item to an unpaid invoice |
+| POST | `/api/v1/billing/invoices/{id}/payments` | Record a cashier payment and issue a receipt |
+
+### M7 — Reporting & Analytics
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/reports/dashboard` | Role-scoped dashboard |
+| GET | `/api/v1/reports/clinical/attendance` | Clinical attendance report |
+| GET | `/api/v1/reports/clinical/morbidity` | Clinical morbidity report |
+| GET | `/api/v1/reports/financial/revenue` | Financial revenue report |
+| GET | `/api/v1/reports/operations/lab-tat` | Laboratory turnaround-time report |
+| GET | `/api/v1/reports/operations/pharmacy` | Pharmacy dispensing report |
+| GET | `/api/v1/reports/operations/wait-times` | Queue and consultation wait-time report |
+| POST | `/api/v1/reports/export` | Export a report |
+
+### M8 — Notifications & Alerts
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/notifications` | List queued and sent notifications with filtering and pagination |
+| POST | `/api/v1/notifications` | Queue a notification for asynchronous delivery |
+| GET | `/api/v1/notifications/{notificationId}` | Get notification details by ID |
+| DELETE | `/api/v1/notifications/{notificationId}` | Cancel a queued notification if it has not been sent |
+| POST | `/api/v1/notifications/{notificationId}/retry` | Manually retry a failed notification |
+| GET | `/api/v1/notifications/templates` | List available notification templates |
+| GET | `/api/v1/notifications/stats` | Get notification delivery statistics |
+
+### M9 — Identity, Access & Audit
+
+| Method | Path | Operation |
+|---|---|---|
+| POST | `/api/v1/auth/login` | Proposed: log in with username and password |
+| POST | `/api/v1/auth/mfa/setup` | Proposed: set up an authenticator app |
+| POST | `/api/v1/auth/mfa/verify` | Proposed: finish Admin login with the 6-digit code |
+| POST | `/api/v1/auth/refresh` | Proposed: get a new access token with a refresh token |
+| POST | `/api/v1/auth/logout` | Proposed: log out and revoke a refresh token |
+| POST | `/api/v1/auth/change-password` | Proposed: change your own password |
+| GET | `/api/v1/auth/jwks` | Get public keys for verifying access tokens |
+| GET | `/api/v1/users` | Proposed: list users |
+| POST | `/api/v1/users` | Proposed: create a user |
+| GET | `/api/v1/users/{id}` | Proposed: get one user |
+| PUT | `/api/v1/users/{id}` | Proposed: change role, name, email, or active status |
+| POST | `/api/v1/users/{id}/unlock` | Proposed: unlock a locked account |
+| POST | `/api/v1/users/{id}/reset-password` | Proposed: reset a user's password |
+| POST | `/api/v1/users/{id}/reset-mfa` | Proposed: clear a user's authenticator |
+| GET | `/api/v1/audit-logs` | Proposed: search the audit log |
+| GET | `/api/v1/audit-logs/export` | Proposed: export the audit log as CSV |
+
+## Current Gateway documentation gaps
+
+This reference intentionally follows `/docs/all.json`. That unified document
+does not currently include every backend service or every route described by
+the individual service contracts:
+
+- The Maternity service is not registered in the Gateway's `services.json`, so
+  its API is not exposed in the unified Swagger document.
+- Clinical / EMR and Synchronization services are not exposed in the unified
+  contract.
+- The Patient service contract contains patient-authentication and
+  patient-portal operations, but those operations are absent from the unified
+  document despite corresponding prefixes being registered in the Gateway.
+- Several Identity and Appointment operations are explicitly marked
+  `Proposed`; verify implementation and authorization before the frontend uses
+  them in production.
+
+Do not build frontend flows against an operation that is missing from the
+unified OpenAPI document or marked proposed without confirming the backend
+route is implemented and deployed. Keep this reference synchronized with
+`/docs/all.json` when the Gateway contracts change.

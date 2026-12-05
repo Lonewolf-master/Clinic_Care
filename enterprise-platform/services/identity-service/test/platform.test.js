@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -87,7 +88,7 @@ describe('OpenAPI contract (AGENTS.md §7)', () => {
         const op = item[m];
         expect(op.operationId, path).toMatch(/^[a-z][A-Za-z]+$/);
         expect(op.tags?.length && op.summary && op.description?.length > 20, `${m} ${path}`).toBeTruthy();
-        const isPublic = path.startsWith('/health') || ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/jwks', '/api/v1/auth/mfa/setup', '/api/v1/auth/mfa/verify'].includes(path);
+        const isPublic = path.startsWith('/health') || ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/activate', '/api/v1/auth/jwks', '/api/v1/auth/mfa/setup', '/api/v1/auth/mfa/verify'].includes(path);
         if (isPublic) expect(op.security, path).toEqual([]);
         else if (path.startsWith('/api/v1/internal/')) expect(op.security, path).toEqual([{ internalToken: [] }]);
         else if (path === '/api/v1/users/{id}' && m === 'get') expect(op.security, path).toEqual([{ bearerAuth: [] }, { internalToken: [] }]);
@@ -131,6 +132,17 @@ describe('configuration guards (configuration.md, SRS-SEC-08, SRS-BRL-09, OD-02)
 
   it('requires a real signing key in production', async () => {
     await expect(createKeyStore(loadConfig({}).jwt, { nodeEnv: 'production', logger: silentLogger })).rejects.toThrow(/JWT_PRIVATE_KEY/);
+  });
+
+  it('accepts a one-line JWT_PRIVATE_KEY with literal \\n escapes (env file / compose form)', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const oneLine = privateKey.trim().split('\n').join('\\n');
+    const cfg = loadConfig({ JWT_PRIVATE_KEY: oneLine });
+    expect(cfg.jwt.privateKey).toBe(privateKey.trim());
+    const keys = await createKeyStore(cfg.jwt, { nodeEnv: 'production', logger: silentLogger });
+    expect(keys.jwks.keys).toHaveLength(1);
   });
 
   it('HS256 publishes an empty key set', async () => {

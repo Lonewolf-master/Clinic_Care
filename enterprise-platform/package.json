@@ -8,7 +8,8 @@
     "shared/*"
   ],
   "scripts": {
-    "dev": "node scripts/run-all.js dev",
+    "dev": "npm run dev:all",
+    "dev:all": "node scripts/run-all.js dev",
     "start": "node scripts/run-all.js start",
     "create:service": "bash scripts/microservice.sh",
     "dev:gateway": "npm --workspace=gateway/api-gateway run dev",

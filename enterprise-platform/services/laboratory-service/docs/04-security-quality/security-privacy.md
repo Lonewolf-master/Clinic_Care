@@ -44,6 +44,10 @@ The following fields in the `lab_request` table contain Protected Health Informa
 
 **Validation gate (SRS-BRL-04):** Only a user with the `LABORATORY` role may set a request to `VALIDATED`. The API enforces this check server-side — role claims in the JWT are verified, not trusted from the client.
 
+After JWT verification, an action must be present in the signed `permissions` array when that optional claim exists; a signed action code in `deniedPermissions` also vetoes it. Both return `403` before the existing role check. Missing `permissions` preserves role-based behavior; missing `deniedPermissions` is an empty deny list. Role mappings and request visibility/PHI filtering are unchanged.
+
+The existing action codes are `VIEW_LAB_REQUESTS`, `UPDATE_LAB_STATUS`, `ENTER_RESULT`, `VALIDATE_RESULT`, `PRINT_REPORT`, `VIEW_CATALOGUE`, and `MANAGE_CATALOGUE`.
+
 ---
 
 ## 4. Logging and PHI Exclusion (SRS-SEC-12, SRS-ERR-08)

@@ -3,7 +3,9 @@
 All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
-
+### Security
+- Existing `GET /api/lab-requests` (`listLabRequests`), `GET /api/lab-requests/{id}` (`getLabRequest`), `PUT /api/lab-requests/{id}/status` (`updateLabRequestStatus`), `/result` (`enterLabResult`), `/validate` (`validateLabResult`), `/report` (`getLabReport`), and test-catalogue operations (`listTests`, `createTest`, `getTest`, `updateTest`, `deactivateTest`) now veto matching signed `deniedPermissions` action codes before existing role checks. Missing claims default to empty; PHI filtering and role mappings remain unchanged (NFR-SEC-02, SRS-SEC-12).
+- When present, signed `permissions` must include the route action before the unchanged role and PHI-filtering checks; absence preserves legacy role-based access.
 ### Added
 - Service on the platform conventions: Express MVC layering, response envelopes, English/French messages, health probes,
   OpenAPI 3.0.3 contract at `/docs/openapi.json` with Swagger UI at `/docs`, Dockerfile (port 3004).

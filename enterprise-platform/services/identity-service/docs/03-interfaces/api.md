@@ -59,7 +59,7 @@
 | Operation | Method & path | operationId | Who |
 |---|---|---|---|
 | List users (filters `role`, `isActive`, `isLocked`, `q`; `page`/`pageSize` ≤ 200) | `GET /api/v1/users` | `listUsers` | ADMIN |
-| Create user (generated one-time password unless `password` given) | `POST /api/v1/users` | `createUser` | ADMIN |
+| Create invited user (inactive until one-use activation) | `POST /api/v1/users` | `createUser` | ADMIN |
 | Get user | `GET /api/v1/users/{id}` | `getUser` | ADMIN or `X-Internal-Token` |
 | Change role / name / email / active | `PUT /api/v1/users/{id}` | `updateUser` | ADMIN |
 | Unlock (reason required) | `POST /api/v1/users/{id}/unlock` | `unlockUser` | ADMIN |
@@ -69,7 +69,15 @@
 | Append audit entry from another service (idempotent on `eventId`) | `POST /api/v1/internal/audit-logs` | `appendAuditEntry` | `X-Internal-Token` |
 | Token introspection incl. current user state | `POST /api/v1/internal/auth/validate` | `validateToken` | `X-Internal-Token` |
 
-Rules worth knowing: a role change or deactivation revokes every session and applies to the next request even with an old access token (each request re-reads the stored role). An Admin cannot deactivate, demote or reset their own account, and the last active Admin cannot be removed. Paginated lists return `data: { items, pagination: { page, pageSize, total, totalPages } }`. Through the gateway (port 8000): `/api/v1/auth/*`, `/api/v1/users/*`, `/api/v1/audit-logs/*`; `/api/v1/internal/*` is not routed.
+Rules worth knowing: role/profile/action changes and deactivation revoke refresh sessions; access tokens whose signed grants no longer match current grants are refused immediately. An Admin cannot deactivate, demote or reset their own account, and the last active Admin cannot be removed. Paginated lists return `data: { items, pagination: { page, pageSize, total, totalPages } }`. Through the gateway (port 8000): `/api/v1/auth/*`, `/api/v1/users/*`, `/api/v1/audit-logs/*`; `/api/v1/internal/*` is not routed.
+
+### Invitation onboarding and profile grants
+
+`POST /api/v1/users` requires `username`, `fullName`, one or more `profiles`, `deliveryChannel` (`EMAIL` or `SMS`), and the matching contact (`email` or `phone`). It creates an inactive account and returns a fixed 24-hour activation invitation. The notification callback is optional; when it is unavailable, the response contains an `activationUrl` for the Admin to share securely. The plaintext token is never stored or audited. `POST /api/v1/auth/activate` accepts `{ token, password }`; it is one-use and does not issue a session, so the user signs in afterward.
+
+Profiles are `ADMIN`, `DOCTOR`, `NURSE`, `RECEPTION`, `LABORATORY`, `PHARMACY`, and `CASHIER`. The `RECEPTION` profile maps to the backend `NURSE` role but has a narrower allow-list. A user can receive multiple profiles; their effective grants are the union of those profiles minus `deniedPermissions`. Admins can only deny actions already present in the selected profiles. `GET /api/v1/users/permissions?profiles=...` returns the available profiles and action catalog; `PUT /api/v1/users/{id}` updates profiles and denials. `POST /api/v1/users/{id}/invitation` revokes earlier pending invitations and issues a new 24-hour link. `GET /api/v1/auth/me` returns the signed-in user and grants; `POST /api/v1/auth/switch-role` changes the active assigned backend role without extending the session.
+
+`INVITATION_BASE_URL` sets the public frontend origin. `INVITATION_DELIVERY_URL` and `INVITATION_DELIVERY_TOKEN` configure the delivery callback; provider failure is explicitly returned as `manual`/`failed` with the activation link available for manual delivery. All routes are listed in the canonical OpenAPI document and covered by `test/platform.test.js`.
 
 **Where the implementation differs from §1 (to confirm with the PO):**
 - A must-change-password login returns `refreshToken: null` and an access token with `scope: "password_change"` and **no `role` claim**: it only works for change-password and logout, and every other service rejects it. Change-password then returns a full session.

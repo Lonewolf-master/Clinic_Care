@@ -86,7 +86,7 @@ export function loadConfig(env = process.env) {
   if (value.NODE_ENV === 'production' && !value.EVENT_BUS_URL) {
     throw new Error('Production requires EVENT_BUS_URL');
   }
-  const protocols = validateProtocolList(parseJson(value.ANC_PROTOCOLS_JSON, 'ANC_PROTOCOLS_JSON', []));
+  const protocols = validateProtocolList(parseJson(value.ANC_PROTOCOLS_JSON, 'ANC_PROTOCOLS_JSON'));
   const partographTemplate = validateTemplate(value.PARTOGRAPH_TEMPLATE_JSON);
   if (value.PARTOGRAPH_ENABLED === 'true' && !partographTemplate) {
     throw new Error('PARTOGRAPH_ENABLED requires an approved PARTOGRAPH_TEMPLATE_JSON');

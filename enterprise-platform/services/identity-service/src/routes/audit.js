@@ -1,14 +1,14 @@
 import express from 'express';
 import { auditContext } from '../audit/records.js';
 import { exportAuditLogs, queryAuditLogs } from '../audit/service.js';
-import { authenticate, authorize } from '../auth/authenticate.js';
+import { authenticate, authorize, authorizePermission } from '../auth/authenticate.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
 
 /** /api/v1/audit-logs/* — FR-IDN-03, SRS-SEC-14. Admin only; there is no route that changes an entry. */
 export function auditRoutes(deps) {
   const router = express.Router();
-  router.use(authenticate(deps), authorize('ADMIN'));
+  router.use(authenticate(deps), authorize('ADMIN'), authorizePermission('IDENTITY_VIEW_AUDIT'));
 
   router.get('/', asyncHandler(async (req, res) => sendSuccess(req, res, await queryAuditLogs(deps, req.query))));
 
