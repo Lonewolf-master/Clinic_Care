@@ -4,6 +4,8 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
 ### Added
+- Direct Brevo transactional-email delivery for one-time account activation invitations, with a ClinicCare welcome page and activation button. Brevo is keyed by `BREVO_API_KEY`; the sender name/email come from `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME`.
+- Mandatory staff phone number for account creation. SMS invitations remain manual until `BREVO_SMS_SENDER` is configured with an approved Brevo sender; WhatsApp is visible as setup-pending and is not called.
 - Admin-managed onboarding: inactive account creation with email/SMS channel choice, hashed one-use invitations with fixed 24-hour expiry, activation/password setup, delivery status and manual-link fallback.
 - Multiple fixed role profiles, including narrow Reception access, unioned action permissions, Admin-controlled action denials, authenticated profile lookup, and assigned-role switching.
 - Per-user identity, appointment, patient, pharmacy, billing, reporting, and laboratory allow/deny claim enforcement; append-only audit events for user, profile, permission and invitation changes.

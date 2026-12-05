@@ -35,11 +35,22 @@ export async function persistInvitation(client, { userId, tokenHash, channel, ac
   return invitation;
 }
 
-export async function deliverInvitation(config, { channel, recipient, activationUrl, fullName }) {
-  if (!config.invitationDeliveryUrl) {
-    return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
-  }
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
 
+function welcomeEmailHtml(fullName, activationUrl) {
+  const safeName = escapeHtml(fullName);
+  const safeUrl = escapeHtml(activationUrl);
+  return `<!doctype html><html><body style="margin:0;background:#f3f7f5;font-family:Arial,sans-serif;color:#17352a"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:32px 16px"><table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden"><tr><td style="padding:28px 32px;background:#1f5a44;color:#ffffff"><h1 style="margin:0;font-size:24px">Welcome to ClinicCare</h1></td></tr><tr><td style="padding:32px"><p>Hello ${safeName},</p><p>Santé Plus Polyclinic has created your ClinicCare staff account. ClinicCare supports secure patient care, appointments, laboratory, pharmacy, billing, maternity and reporting workflows.</p><p>Activate your account and create your password using the secure link below:</p><p style="margin:28px 0"><a href="${safeUrl}" style="display:inline-block;padding:13px 22px;background:#1f5a44;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">Set up my password</a></p><p>This one-time link expires ${INVITATION_TTL_HOURS} hours after issuance. If you did not expect this account, do not open the link and contact the clinic administrator.</p><p>Bonjour ${safeName}, votre compte ClinicCare est prêt. Utilisez le lien ci-dessus pour créer votre mot de passe dans les ${INVITATION_TTL_HOURS} heures.</p></td></tr></table></td></tr></table></body></html>`;
+}
+
+export async function deliverInvitation(config, { channel, recipient, activationUrl, fullName }) {
   const message = [
     `Hello ${fullName},`,
     'Your ClinicCare account is ready. Set your password using this one-time link:',
@@ -53,18 +64,57 @@ export async function deliverInvitation(config, { channel, recipient, activation
   ].join('\n');
 
   try {
-    const response = await fetch(config.invitationDeliveryUrl, {
-      method: 'POST',
-      headers: {
+    let url;
+    let headers;
+    let body;
+
+    if (config.brevoApiKey) {
+      if (channel === 'EMAIL') {
+        if (!config.brevoSenderEmail) {
+          return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
+        }
+        url = 'https://api.brevo.com/v3/smtp/email';
+        headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
+        body = JSON.stringify({
+          sender: { name: config.brevoSenderName || 'ClinicCare', email: config.brevoSenderEmail },
+          to: [{ name: fullName, email: recipient }],
+          subject: 'Welcome to ClinicCare - Set up your password',
+          textContent: message,
+          htmlContent: welcomeEmailHtml(fullName, activationUrl),
+          tags: ['cliniccare', 'account_activation'],
+        });
+      } else if (channel === 'SMS') {
+        if (!config.brevoSmsSender) {
+          return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
+        }
+        url = 'https://api.brevo.com/v3/transactionalSMS/sms';
+        headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
+        body = JSON.stringify({
+          sender: config.brevoSmsSender,
+          recipient,
+          content: `ClinicCare: Hello ${fullName}. Set your password with this one-time link: ${activationUrl}. It expires in ${INVITATION_TTL_HOURS} hours.`,
+          type: 'transactional',
+          tag: 'cliniccare-account-activation',
+        });
+      } else {
+        return { status: 'manual', failureCode: 'CHANNEL_NOT_SUPPORTED', activationUrl };
+      }
+    } else {
+      if (!config.invitationDeliveryUrl) {
+        return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
+      }
+      url = config.invitationDeliveryUrl;
+      headers = {
         Authorization: `Bearer ${config.invitationDeliveryToken}`,
         'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        channel,
-        recipient,
-        subject: 'ClinicCare account activation / Activation du compte ClinicCare',
-        message,
-      }),
+      };
+      body = JSON.stringify({ channel, recipient, subject: 'ClinicCare account activation / Activation du compte ClinicCare', message });
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body,
       signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
     });
     if (response.ok) return { status: 'accepted', failureCode: null };

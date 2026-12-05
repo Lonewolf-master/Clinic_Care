@@ -631,8 +631,8 @@ export function AdminWorkspace({
                 {!editingUser && <label><span>Username</span><input autoComplete="off" required value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} /></label>}
                 <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>
                 <label><span>Email address</span><input type="email" required={!editingUser && form.deliveryChannel === 'EMAIL'} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-                <label><span>Phone number</span><input type="tel" required={!editingUser && form.deliveryChannel === 'SMS'} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
-                {!editingUser && <label><span>Invitation delivery</span><select value={form.deliveryChannel} onChange={(event) => setForm({ ...form, deliveryChannel: event.target.value })}><option value="EMAIL">Email</option><option value="SMS">SMS</option></select></label>}
+                <label><span>Phone number</span><input type="tel" required={!editingUser} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
+                {!editingUser && <label><span>Invitation delivery</span><select value={form.deliveryChannel} onChange={(event) => setForm({ ...form, deliveryChannel: event.target.value })}><option value="EMAIL">Email</option><option value="SMS">SMS</option><option value="WHATSAPP" disabled>WhatsApp (setup pending)</option></select></label>}
               </div>
               {!editingUser && form.deliveryChannel === 'EMAIL' && !form.email && <p className="form-hint">Add an email address to send or prepare an email invitation.</p>}
               {!editingUser && form.deliveryChannel === 'SMS' && !form.phone && <p className="form-hint">Add a phone number to send or prepare an SMS invitation.</p>}

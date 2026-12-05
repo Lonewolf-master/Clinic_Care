@@ -77,6 +77,10 @@ export function loadConfig(env = process.env) {
   if (invitationDeliveryUrl && Buffer.byteLength(invitationDeliveryToken) < 32) {
     throw new Error('INVITATION_DELIVERY_TOKEN must be at least 32 bytes when INVITATION_DELIVERY_URL is configured');
   }
+  const brevoApiKey = env.BREVO_API_KEY?.trim() || '';
+  const brevoSenderEmail = env.BREVO_SENDER_EMAIL?.trim() || '';
+  const brevoSenderName = env.BREVO_SENDER_NAME?.trim() || 'ClinicCare';
+  const brevoSmsSender = env.BREVO_SMS_SENDER?.trim() || '';
 
   return {
     port: intAtLeast('PORT', env.PORT, 3002, 1),
@@ -118,6 +122,10 @@ export function loadConfig(env = process.env) {
     invitationDeliveryUrl,
     invitationDeliveryToken,
     invitationDeliveryTimeoutMs: intAtLeast('INVITATION_DELIVERY_TIMEOUT_MS', env.INVITATION_DELIVERY_TIMEOUT_MS, 5000, 1000),
+    brevoApiKey,
+    brevoSenderEmail,
+    brevoSenderName,
+    brevoSmsSender,
     // Shared secret for /api/v1/internal/* (X-Internal-Token). Empty = internal endpoints refuse every call.
     internalToken: (() => {
       const v = env.INTERNAL_SERVICE_TOKEN || '';

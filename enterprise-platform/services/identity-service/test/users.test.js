@@ -32,7 +32,7 @@ const userRow = async (id) => (await pool.query('SELECT * FROM users WHERE user_
 describe('POST /api/v1/users (FR-IDN-06)', () => {
   it('creates an inactive invited user and activates with a single-use token', async () => {
     const res = await as(adminToken).post('/api/v1/users', {
-      username: 'Nurse_Bih', fullName: ' Bih Example ', profiles: ['NURSE'], email: 'bih@example.org', deliveryChannel: 'EMAIL',
+      username: 'Nurse_Bih', fullName: ' Bih Example ', profiles: ['NURSE'], email: 'bih@example.org', phone: '+237650000001', deliveryChannel: 'EMAIL',
     });
     expect(res.status).toBe(201);
     expect(res.body.data.user).toMatchObject({
@@ -59,7 +59,7 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
   it('supports multiple selected profiles and restricts permissions to their union minus denied actions', async () => {
     const res = await as(adminToken).post('/api/v1/users', {
       username: 'doctor_nurse', fullName: 'Doctor Nurse', profiles: ['DOCTOR', 'NURSE'],
-      deniedPermissions: ['history'], email: 'doctor.nurse@example.org', deliveryChannel: 'EMAIL',
+      deniedPermissions: ['history'], email: 'doctor.nurse@example.org', phone: '+237650000002', deliveryChannel: 'EMAIL',
     });
     expect(res.status).toBe(201);
     expect(res.body.data.user).toMatchObject({
@@ -71,7 +71,7 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
   it('flags MFA for an Admin profile and does not issue a password during account creation', async () => {
     const res = await as(adminToken).post('/api/v1/users', {
       username: 'admin_two', fullName: 'Admin Two', profiles: ['ADMIN'],
-      email: 'admin.two@example.org', deliveryChannel: 'EMAIL',
+      email: 'admin.two@example.org', phone: '+237650000003', deliveryChannel: 'EMAIL',
     });
     expect(res.status).toBe(201);
     expect(res.body.data.user).toMatchObject({ mfaEnabled: true, mustChangePassword: false, isActive: false });
@@ -83,12 +83,12 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
       username: 'ab', fullName: '', profiles: ['Lab Tech'], email: 'nope', deliveryChannel: 'FAX',
     });
     expect(res.status).toBe(422);
-    expect(res.body.error.fields.map((f) => f.field)).toEqual(['username', 'fullName', 'email', 'deliveryChannel', 'profiles']);
+    expect(res.body.error.fields.map((f) => f.field)).toEqual(['username', 'fullName', 'email', 'phone', 'deliveryChannel', 'profiles']);
   });
 
   it('409 ERR_DUPLICATE for a taken username (case-insensitive)', async () => {
     const res = await as(adminToken).post('/api/v1/users', {
-      username: 'ADMIN_ONE', fullName: 'X', profiles: ['NURSE'], email: 'x@example.org', deliveryChannel: 'EMAIL',
+      username: 'ADMIN_ONE', fullName: 'X', profiles: ['NURSE'], email: 'x@example.org', phone: '+237650000004', deliveryChannel: 'EMAIL',
     });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({ code: 'ERR_DUPLICATE', message: 'That username is already taken' });

@@ -153,6 +153,7 @@ export async function createUser({ pool, config }, body, audit) {
   if (emailIssue) e.add('email', emailIssue);
   const phoneIssue = phoneProblem(body?.phone);
   if (phoneIssue) e.add('phone', phoneIssue);
+  if (!body?.phone) e.add('phone', 'REQUIRED');
   const deliveryChannel = body?.deliveryChannel;
   if (!['EMAIL', 'SMS'].includes(deliveryChannel)) e.add('deliveryChannel', 'INVALID_VALUE');
   if (deliveryChannel === 'EMAIL' && !body?.email) e.add('email', 'REQUIRED');

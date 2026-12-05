@@ -482,17 +482,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [username, fullName, profiles, deliveryChannel]
+              required: [username, fullName, phone, profiles, deliveryChannel]
               properties:
                 username: { type: string, pattern: '^[a-z0-9_]{4,50}$' }
                 fullName: { type: string, maxLength: 200 }
                 profiles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/ProfileId' } }
                 activeRole: { $ref: '#/components/schemas/Role' }
                 email: { type: string, format: email, nullable: true }
-                phone: { type: string, nullable: true }
+                phone: { type: string, nullable: false, description: 'Required for every staff account because SMS or follow-up verification may use this number.' }
                 deliveryChannel: { type: string, enum: [EMAIL, SMS] }
                 deniedPermissions: { type: array, items: { type: string } }
-            example: { username: nurse_bih, fullName: Bih Example, profiles: [RECEPTION], email: bih@example.org, deliveryChannel: EMAIL }
+            example: { username: nurse_bih, fullName: Bih Example, profiles: [RECEPTION], email: bih@example.org, phone: '+237650000001', deliveryChannel: EMAIL }
       responses:
         '201':
           description: Created.
