@@ -24,7 +24,7 @@ function intAtLeast(name, value, fallback, min) {
 }
 
 /** PEM values may arrive with literal "\n" when set through env files or compose. */
-const pem = (v) => (v ? v.replace(/\n/g, '\n') : null);
+const pem = (v) => (v ? v.replace(/\\n/g, '\n') : null);
 
 /**
  * All settings come from the environment (SRS-MNT-02, configuration.md). Invalid values stop

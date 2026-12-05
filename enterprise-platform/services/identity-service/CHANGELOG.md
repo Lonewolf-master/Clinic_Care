@@ -4,6 +4,7 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
 ### Fixed
+- `JWT_PRIVATE_KEY` written on one line with literal `\n` escapes (the documented env-file / Docker Compose form) is now turned back into a PEM. The helper in `src/config.js` matched real newlines instead of `\n`, so it left the value unchanged and the service crashed at startup with `InvalidCharacterError`. Added a regression test. No API, schema or config-name change.
 - Synchronized the service lockfile with its Brevo dependency declaration so the Docker production `npm ci --omit=dev` install succeeds.
 
 ### Changed
