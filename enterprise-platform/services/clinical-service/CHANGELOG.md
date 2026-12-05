@@ -21,5 +21,21 @@ All notable changes to this service are documented here (Keep a Changelog).
 - Outbox dispatcher: audit entries to identity-svc; `prescription.created.v1` to pharmacy-svc and `lab.request.created.v1`
   to laboratory-svc (used from the next batch).
 
-### Not yet
-- Prescriptions (INT-CLN-03), lab requests (INT-CLN-04), referrals (FR-CLN-07), lab results in the encounter (FR-CLN-08).
+- Prescriptions (INT-CLN-03, FR-CLN-05): `POST /api/v1/encounters/{id}/prescriptions` (`createPrescription`), DOCTOR only,
+  1–50 items each with a formulary `drugId` (once); queues `prescription.created.v1` for pharmacy-svc and audit
+  `PRESCRIPTION_CREATED` in the same transaction. Items are immutable (database trigger). No `patientName` in the event (OD-PHA-007).
+- Lab requests (INT-CLN-04, FR-CLN-06): `POST /api/v1/encounters/{id}/lab-requests` (`createLabRequest`), DOCTOR only; the test is
+  confirmed in the laboratory-svc catalogue with the caller's token (unknown / withdrawn → 422, unreachable → 503) when
+  `LABORATORY_SVC_URL` is set; `clinicalNotes` encrypted at rest; queues `lab.request.created.v1`.
+- Referrals (FR-CLN-07): `POST /api/v1/encounters/{id}/referrals` (`createReferral`), DOCTOR only; reason and notes encrypted, never audited.
+- Lab results (FR-CLN-08): `POST /api/v1/internal/events` (`receiveEvent`, `X-Internal-Token`) consumes `lab.result.validated.v1`
+  idempotently and marks the lab request AVAILABLE, also on finalized encounters.
+- `GET /api/v1/encounters/{id}` (`getEncounter`) now also returns `prescriptions`, `labRequests` and `referrals`. Additive change.
+- Tests: `test/orders.test.js` (validation, roles, finalized-encounter 409, PHI at rest and out of audits, catalogue lookup, consumer idempotency).
+
+### Security
+- Outbox events that carry clinical text (`prescription.created.v1`, `lab.request.created.v1`) are stored sealed with
+  `CLINICAL_PHI_ENCRYPTION_KEY` and opened only by the dispatcher when sending.
+
+### Changed
+- Config: `LABORATORY_SVC_URL` is now also used for the test catalogue lookup (empty → `testName` from the request is used).

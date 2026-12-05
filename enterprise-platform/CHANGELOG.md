@@ -4,6 +4,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ## [Unreleased]
 ### Changed
+- Docker Compose: laboratory-service gets `CLINICAL_SVC_URL` so validated lab results reach clinical-service (FR-CLN-08); clinical-service batch 2 (prescriptions, lab requests, referrals, lab results) and pharmacy-service accepting `prescription.created.v1` without `patientName` (OD-PHA-007).
 - EC2 production deployment now builds and runs Identity Service, routes Gateway identity endpoints to it, derives its DB URL from existing Postgres settings, and injects RS256/bootstrap credentials from GitHub Actions secrets; only pushes to `main` deploy.
 
 ### Added

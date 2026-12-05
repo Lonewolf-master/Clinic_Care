@@ -3,8 +3,8 @@ info:
   title: ClinicCare Clinical / EMR Service (clinical-svc, Module M3)
   version: 0.1.0
   description: |
-    Clinical encounters: SOAP notes, vital signs, ICD-10 diagnoses, finalisation and admin unlock (CC-SRS-v1.0 §4.3).
-    Prescriptions, lab requests, referrals and lab results arrive in the next batch.
+    Clinical encounters: SOAP notes, vital signs, ICD-10 diagnoses, finalisation and admin unlock, plus the orders made in an
+    encounter: prescriptions, lab requests, referrals, and lab-result availability (CC-SRS-v1.0 §4.3).
 
     **Status.** Paths follow `docs/03-interfaces/api.md` under the repository's `/api/v1` prefix and are `[PROPOSED]` until the
     Product Owner approves this contract.
@@ -19,7 +19,7 @@ info:
     ICD-10 search), `ADMIN` (read, unlock). Other roles get 403.
 
     **PHI.** SOAP sections are encrypted at rest (AES-256-GCM, `CLINICAL_PHI_ENCRYPTION_KEY`), never logged and never in
-    audit entries. Reading an encounter is audited.
+    audit entries. Reading an encounter is audited. Prescription items, lab clinical notes and referral reason / notes are PHI too.
   contact:
     name: ClinicCare M3 team
 servers:
@@ -30,6 +30,10 @@ servers:
 tags:
   - name: Encounters
     description: Encounter, SOAP, vital signs, diagnoses, finalise / unlock (FR-CLN-01..04, FR-CLN-09)
+  - name: Orders
+    description: Prescriptions, lab requests, referrals (FR-CLN-05..07)
+  - name: Internal
+    description: Service-to-service event intake (X-Internal-Token). Not routed by the gateway.
   - name: ICD-10
     description: Offline ICD-10 search (FR-CLN-03)
   - name: Health
@@ -107,7 +111,7 @@ paths:
       summary: Encounter view
       x-requirements: [FR-CLN-02, FR-CLN-03, FR-CLN-04, FR-CLN-08]
       x-decision-status: proposed
-      description: '**DOCTOR, NURSE, ADMIN.** The encounter with decrypted SOAP, vital signs and diagnoses (primary first). Audited (`ENCOUNTER_VIEWED`).'
+      description: '**DOCTOR, NURSE, ADMIN.** The encounter with decrypted SOAP, vital signs, diagnoses (primary first), prescriptions, lab requests (with result availability, FR-CLN-08) and referrals. Audited (`ENCOUNTER_VIEWED`).'
       responses:
         '200':
           description: The encounter.
@@ -325,6 +329,165 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/BusinessOrValidation' }
 
+  /api/v1/encounters/{id}/prescriptions:
+    parameters:
+      - { $ref: '#/components/parameters/EncounterId' }
+    post:
+      tags: [Orders]
+      operationId: createPrescription
+      summary: Create a prescription (INT-CLN-03)
+      x-requirements: [INT-CLN-03, FR-CLN-05, BR-CLN-03, SRS-BRL-03, SRS-INT-28]
+      x-decision-status: proposed
+      description: |
+        **DOCTOR only.** Adds a prescription of 1–50 items to an OPEN encounter (finalized → 409 `ENCOUNTER_FINALIZED`). Each item
+        names a formulary `drugId` (required by pharmacy-svc; deviation from api.md) once. The prescription is created `PENDING`;
+        later statuses belong to the Pharmacy Service. Items cannot be edited afterwards: a correction is a new prescription.
+
+        **Side effects (same transaction):** `prescription.created.v1` queued in the outbox for pharmacy-svc (at-least-once, deduplicated
+        there by eventId and prescriptionId; the queued payload is sealed with the PHI key because item notes may be clinical text) and
+        audit `PRESCRIPTION_CREATED` (ids and item count only). The event carries no `patientName` (OD-PHA-007, OD-CLN-006).
+
+        **Idempotency:** none at the HTTP level; a repeated call creates a second prescription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PrescriptionCreate' }
+            example:
+              items:
+                - { drugId: 8b9c0d1e-2f30-4a41-9b52-6c7d8e9f0a1b, drugName: Amoxicillin 500mg, dosage: 1 capsule, frequency: 3x daily, duration: 7 days, route: oral, notes: after meals }
+      responses:
+        '201':
+          description: Created.
+          content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/Success' }, { properties: { data: { $ref: '#/components/schemas/Prescription' } } }] } } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/encounters/{id}/lab-requests:
+    parameters:
+      - { $ref: '#/components/parameters/EncounterId' }
+    post:
+      tags: [Orders]
+      operationId: createLabRequest
+      summary: Request a lab test (INT-CLN-04)
+      x-requirements: [INT-CLN-04, FR-CLN-06, BR-CLN-04, SRS-BRL-03]
+      x-decision-status: proposed
+      description: |
+        **DOCTOR only.** Orders one laboratory test on an OPEN encounter (finalized → 409). `testId` is a laboratory-svc catalogue id
+        (required there; deviation from api.md). When `LABORATORY_SVC_URL` is set the test is looked up first with the caller's token:
+        unknown → 422 `UNKNOWN_LAB_TEST`, withdrawn → 422 `LAB_TEST_INACTIVE`, laboratory-svc unreachable → 503 and nothing is created;
+        the catalogue name is stored and any `testName` sent is ignored. Without the URL, `testName` is required and stored as given.
+
+        `clinicalNotes` is PHI: encrypted at rest, never audited. **Side effects (same transaction):** `lab.request.created.v1` queued
+        for laboratory-svc (sealed in the outbox) and audit `LAB_REQUEST_CREATED`. Status starts `PENDING`; it becomes `AVAILABLE`
+        when laboratory-svc sends `lab.result.validated.v1`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LabRequestCreate' }
+            example: { testId: 1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7, urgency: URGENT, clinicalNotes: Fever for 5 days, rule out malaria }
+      responses:
+        '201':
+          description: Created.
+          content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/Success' }, { properties: { data: { $ref: '#/components/schemas/LabRequest' } } }] } } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/v1/encounters/{id}/referrals:
+    parameters:
+      - { $ref: '#/components/parameters/EncounterId' }
+    post:
+      tags: [Orders]
+      operationId: createReferral
+      summary: Refer the patient (FR-CLN-07)
+      x-requirements: [FR-CLN-07, SRS-BRL-03]
+      x-decision-status: proposed
+      description: |
+        **DOCTOR only.** Records a referral to a facility or specialist on an OPEN encounter (finalized → 409). `reason` and `notes` are
+        PHI: encrypted at rest, never logged or audited. Audit `REFERRAL_CREATED` (ids and urgency). No event is published.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReferralCreate' }
+            example: { referredTo: Cardiology, Hôpital Central, reason: Systolic murmur needing echocardiography, urgency: URGENT }
+      responses:
+        '201':
+          description: Created.
+          content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/Success' }, { properties: { data: { $ref: '#/components/schemas/Referral' } } }] } } }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
+  /api/v1/internal/events:
+    post:
+      tags: [Internal]
+      operationId: receiveEvent
+      summary: Consume lab.result.validated.v1 (service-to-service)
+      x-requirements: [FR-CLN-08, SRS-INT-28]
+      x-decision-status: proposed
+      security:
+        - internalToken: []
+      description: |
+        **laboratory-svc only** (`X-Internal-Token`; not routed by the gateway). Marks the lab request `AVAILABLE` with the validation
+        time and validator, also on a finalized encounter (results arrive after the visit). Result values stay in laboratory-svc.
+
+        **Idempotency:** applied once per `eventId` (repeat → `duplicate: true`). An unknown `labRequestId`, or one already AVAILABLE,
+        is acknowledged with `applied: false` so the producer does not retry forever. The body may carry `data` or `payload`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, eventType]
+              properties:
+                eventId: { type: string, maxLength: 100 }
+                eventType: { type: string, enum: [lab.result.validated.v1] }
+                timestamp: { type: string, format: date-time }
+                source: { type: string }
+                correlationId: { type: string, nullable: true }
+                data:
+                  type: object
+                  required: [labRequestId]
+                  properties:
+                    labRequestId: { type: string, format: uuid }
+                    validatedAt: { type: string, format: date-time, description: 'Defaults to now; resultAvailableAt also accepted' }
+                    validatedBy: { type: string, format: uuid, nullable: true }
+            example:
+              eventId: 0f1e2d3c-4b5a-4968-8776-655443322110
+              eventType: lab.result.validated.v1
+              timestamp: '2027-01-05T10:00:01.000Z'
+              source: laboratory-svc
+              data: { labRequestId: 1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7, validatedAt: '2027-01-05T10:00:00.000Z', validatedBy: 2b3c4d5e-6f70-4a81-9c92-b3c4d5e6f708 }
+      responses:
+        '200':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          applied: { type: boolean }
+                          duplicate: { type: boolean }
+                          ignored: { type: string, enum: [UNKNOWN_OR_ALREADY_AVAILABLE] }
+        '401': { description: Missing or wrong X-Internal-Token., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/BusinessOrValidation' }
+
   /api/v1/icd10/search:
     get:
       tags: [ICD-10]
@@ -481,6 +644,9 @@ components:
             unlockedBy: { type: string, format: uuid, nullable: true }
             vitalSigns: { type: array, items: { $ref: '#/components/schemas/VitalSigns' } }
             diagnoses: { type: array, items: { $ref: '#/components/schemas/Diagnosis' } }
+            prescriptions: { type: array, items: { $ref: '#/components/schemas/Prescription' } }
+            labRequests: { type: array, items: { $ref: '#/components/schemas/LabRequest' } }
+            referrals: { type: array, items: { $ref: '#/components/schemas/Referral' } }
     SoapUpdate:
       type: object
       additionalProperties: false
@@ -542,9 +708,86 @@ components:
       properties:
         code: { type: string, example: J18.9 }
         description: { type: string, example: 'Pneumonia, unspecified' }
+    Urgency:
+      type: string
+      enum: [ROUTINE, URGENT, STAT]
+      default: ROUTINE
+    PrescriptionItemInput:
+      type: object
+      additionalProperties: false
+      required: [drugId, drugName, dosage, frequency, duration, route]
+      properties:
+        drugId: { type: string, format: uuid, description: Pharmacy formulary id; each drug once per prescription }
+        drugName: { type: string, maxLength: 200 }
+        dosage: { type: string, maxLength: 200 }
+        frequency: { type: string, maxLength: 200 }
+        duration: { type: string, maxLength: 200 }
+        route: { type: string, maxLength: 100 }
+        notes: { type: string, maxLength: 1000, nullable: true }
+    PrescriptionCreate:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/PrescriptionItemInput' } }
+    Prescription:
+      type: object
+      description: Items are PHI.
+      properties:
+        prescriptionId: { type: string, format: uuid }
+        encounterId: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        prescribedBy: { type: string, format: uuid }
+        prescribedAt: { type: string, format: date-time }
+        status: { type: string, enum: [PENDING, DISPENSED, PARTIALLY_DISPENSED, CANCELLED] }
+        items: { type: array, items: { $ref: '#/components/schemas/PrescriptionItemInput' } }
+    LabRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [testId]
+      properties:
+        testId: { type: string, format: uuid, description: laboratory-svc test catalogue id }
+        testName: { type: string, maxLength: 255, description: Required only when LABORATORY_SVC_URL is not set; otherwise ignored }
+        urgency: { $ref: '#/components/schemas/Urgency' }
+        clinicalNotes: { type: string, maxLength: 1000, nullable: true }
+    LabRequest:
+      type: object
+      properties:
+        labRequestId: { type: string, format: uuid }
+        encounterId: { type: string, format: uuid }
+        patientId: { type: string, format: uuid }
+        requestedBy: { type: string, format: uuid }
+        requestedAt: { type: string, format: date-time }
+        testId: { type: string, format: uuid }
+        testName: { type: string }
+        urgency: { $ref: '#/components/schemas/Urgency' }
+        clinicalNotes: { type: string, nullable: true, description: PHI, decrypted for the reader }
+        status: { type: string, enum: [PENDING, AVAILABLE] }
+        resultAvailableAt: { type: string, format: date-time, nullable: true }
+        validatedBy: { type: string, format: uuid, nullable: true }
+    ReferralCreate:
+      type: object
+      additionalProperties: false
+      required: [referredTo, reason]
+      properties:
+        referredTo: { type: string, maxLength: 255, description: Facility or specialist }
+        reason: { type: string, maxLength: 2000 }
+        urgency: { type: string, enum: [ROUTINE, URGENT, EMERGENCY], default: ROUTINE }
+        notes: { type: string, maxLength: 2000, nullable: true }
+    Referral:
+      type: object
+      properties:
+        referralId: { type: string, format: uuid }
+        encounterId: { type: string, format: uuid }
+        referredTo: { type: string }
+        reason: { type: string, description: PHI, decrypted for the reader }
+        urgency: { type: string, enum: [ROUTINE, URGENT, EMERGENCY] }
+        notes: { type: string, nullable: true, description: PHI }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string, format: uuid }
   responses:
     BusinessOrValidation:
-      description: '`ERR_VALIDATION` (fields) or `ERR_BUSINESS_RULE` (details.reason: PATIENT_NOT_ACTIVE, ASSESSMENT_MISSING_DIAGNOSIS).'
+      description: '`ERR_VALIDATION` (fields) or `ERR_BUSINESS_RULE` (details.reason: PATIENT_NOT_ACTIVE, ASSESSMENT_MISSING_DIAGNOSIS, UNKNOWN_LAB_TEST, LAB_TEST_INACTIVE).'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -560,7 +803,7 @@ components:
       description: '`ERR_CONFLICT` details.reason ENCOUNTER_FINALIZED (SRS-BRL-03) or NOT_FINALIZED; `ERR_DUPLICATE` for a repeated diagnosis code or appointment.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Unavailable:
-      description: The Patient Service could not be reached or refused the lookup; nothing was created.
+      description: The Patient Service (encounters) or Laboratory Service (lab requests) could not be reached or refused the lookup; nothing was created.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     AuthRequired:
       description: Missing (`ERR_AUTH_REQUIRED`) or invalid / expired / restricted (`ERR_TOKEN_INVALID`) token.

@@ -22,6 +22,8 @@
 **Consumer:** Pharmacy Service  
 **Delivery:** At-least-once (SRS-INT-27); consumer must be idempotent (SRS-INT-28)
 
+**Implemented (batch 2):** items carry a formulary `drugId` (required by pharmacy-svc). No `patientName` is sent: clinical-svc stores only the patient id (OD-CLN-006); pharmacy-svc accepts the event without it (OD-PHA-007). In the outbox the payload is sealed with the PHI key and opened by the dispatcher just before delivery, so clinical text is never stored in clear there.
+
 #### Payload Schema
 
 ```json
@@ -119,6 +121,8 @@
   }
 }
 ```
+
+**Implemented (batch 2):** laboratory-svc POSTs the event to `POST /api/v1/internal/events` (`X-Internal-Token`) when `CLINICAL_SVC_URL` is set. clinical-svc reads only `labRequestId`, `validatedAt` (or `resultAvailableAt`) and `validatedBy`; result values stay in laboratory-svc. Applied once per `eventId` (`processed_events`); an unknown or already AVAILABLE lab request is acknowledged with `applied: false` so the producer stops retrying. Works on finalized encounters.
 
 **M3 handling:**
 1. On receiving this event, the Clinical/EMR Service marks the linked `lab_request` as `AVAILABLE`.

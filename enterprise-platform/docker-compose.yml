@@ -325,6 +325,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      CLINICAL_SVC_URL: http://clinical-service:3003
       CLINIC_NAME: ${CLINIC_NAME:-Santé Plus Polyclinic}
       CLINIC_ADDRESS: ${CLINIC_ADDRESS:-}
     ports:

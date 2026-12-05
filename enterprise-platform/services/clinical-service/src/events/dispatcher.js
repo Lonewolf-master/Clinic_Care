@@ -1,4 +1,4 @@
-import { EVENT_SOURCE } from './outbox.js';
+import { EVENT_SOURCE, openPayload } from './outbox.js';
 
 /**
  * Delivers outbox rows at least once (SRS-INT-25..29), the same design as appointment-svc:
@@ -11,14 +11,14 @@ import { EVENT_SOURCE } from './outbox.js';
  * No URL configured → UNROUTED (kept; replay by resetting to PENDING). Failures retry with
  * exponential backoff and jitter; after maxAttempts the row is DEAD_LETTER and an error is logged.
  */
-export function toEnvelope(row) {
+export function toEnvelope(row, key) {
   return {
     eventId: row.outbox_id,
     eventType: row.event_type,
     timestamp: row.created_at.toISOString(),
     source: EVENT_SOURCE,
     correlationId: row.correlation_id,
-    data: row.payload,
+    data: openPayload(row.payload, key),
   };
 }
 
@@ -51,7 +51,7 @@ export function createTransport({ config, fetchImpl = fetch, timeoutMs = 3000 })
     }
     const base = consumers[row.event_type];
     if (!base || !internalToken) return { routed: false };
-    await post(new URL('/api/v1/internal/events', base), toEnvelope(row), row.correlation_id);
+    await post(new URL('/api/v1/internal/events', base), toEnvelope(row, config.phiKey), row.correlation_id);
     return { routed: true };
   };
 }

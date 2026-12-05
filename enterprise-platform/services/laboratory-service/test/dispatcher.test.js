@@ -11,7 +11,7 @@ afterAll(async () => { await pool?.end(); });
 beforeEach(async () => { await resetDb(); });
 
 const TOKEN = 't'.repeat(40);
-const config = (env = {}) => loadConfig({ JWT_SECRET: 'x'.repeat(40), LAB_PHI_ENCRYPTION_KEY: 'a'.repeat(64), INTERNAL_SERVICE_TOKEN: TOKEN, IDENTITY_SVC_URL: 'http://identity:3002', NOTIFICATION_SVC_URL: 'http://notify:3008', ...env });
+const config = (env = {}) => loadConfig({ JWT_SECRET: 'x'.repeat(40), LAB_PHI_ENCRYPTION_KEY: 'a'.repeat(64), INTERNAL_SERVICE_TOKEN: TOKEN, IDENTITY_SVC_URL: 'http://identity:3002', NOTIFICATION_SVC_URL: 'http://notify:3008', CLINICAL_SVC_URL: 'http://clinical:3003', ...env });
 const rows = async () => (await pool.query('SELECT * FROM outbox_events ORDER BY created_at, event_type')).rows;
 const okFetch = () => vi.fn(async () => ({ ok: true, status: 200 }));
 const logger = () => ({ ...silentLogger, error: vi.fn(), warn: vi.fn() });
@@ -34,8 +34,7 @@ describe('outbox dispatcher (SRS-INT-25..29)', () => {
     await enqueueEvent(pool, { eventType: 'lab.request.cancelled.v1', payload: { drugId: 'd' } });
     const fetchImpl = okFetch();
     await new OutboxDispatcher({ pool, transport: createTransport({ config: config(), fetchImpl }), logger: logger() }).drain();
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(String(fetchImpl.mock.calls[0][0])).toBe('http://notify:3008/internal/events');
+    expect(fetchImpl.mock.calls.map(([url]) => String(url)).sort()).toEqual(['http://clinical:3003/api/v1/internal/events', 'http://notify:3008/internal/events']);
     expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ eventType: 'lab.result.validated.v1', source: 'laboratory-svc', data: { drugId: 'd' } });
     expect((await rows()).map((r) => [r.event_type, r.status])).toEqual(expect.arrayContaining([
       ['lab.result.validated.v1', 'PUBLISHED'], ['lab.request.cancelled.v1', 'UNROUTED'],

@@ -263,7 +263,26 @@ Body: `{icd10Code, icd10Description, isPrimary}`.
 
 ### POST `/api/v1/encounters/{encounterId}/referrals` — Create Referral
 
-**Role:** DOCTOR
+**Role:** DOCTOR. Body: `referredTo` (≤ 255, required), `reason` (≤ 2 000, required), `urgency` (`ROUTINE` | `URGENT` | `EMERGENCY`, default `ROUTINE`), `notes` (≤ 2 000, optional). `reason` and `notes` are encrypted at rest and never audited. 201 with the referral; 409 on a finalized encounter.
+
+### POST `/api/v1/internal/events` — Lab result available (service-to-service)
+
+**Caller:** laboratory-svc only, with `X-Internal-Token` (not routed by the gateway). Consumes `lab.result.validated.v1` (FR-CLN-08); see `events.md`.
+
+### Batch 2 implementation notes ([PROPOSED])
+
+- Prescriptions: every item needs a formulary `drugId` (pharmacy-svc requires it); each drug at most once; 1–50 items.
+- Lab requests: `testId` (laboratory catalogue id) is required. With `LABORATORY_SVC_URL` set the test is checked in the catalogue (unknown / withdrawn → 422, unreachable → 503) and its catalogue name is stored; otherwise `testName` is required.
+- The full contract, with examples, is in Swagger UI at `/docs` (`createPrescription`, `createLabRequest`, `createReferral`, `receiveEvent`).
+
+```bash
+# Prescribe (token from identity-svc login; ENC = an OPEN encounter id; DRUG = a pharmacy formulary id)
+curl -X POST http://localhost:3003/api/v1/encounters/$ENC/prescriptions -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"items":[{"drugId":"'$DRUG'","drugName":"Amoxicillin 500mg","dosage":"1 capsule","frequency":"3x daily","duration":"7 days","route":"oral"}]}'
+# Request a lab test (TEST = a laboratory catalogue id)
+curl -X POST http://localhost:3003/api/v1/encounters/$ENC/lab-requests -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"testId":"'$TEST'","urgency":"URGENT"}'
+```
 
 ---
 

@@ -25,7 +25,7 @@
 3. Pharmacy Service consumes event and stores prescription with status `PENDING`
 4. Pharmacy staff see prescription in the PENDING queue via `GET /api/prescriptions?status=PENDING`
 
-**Data received:** prescriptionId, encounterId, patientId, patientName, prescribedBy, prescribedAt, items (drugId, drugName, dosage, frequency, duration, route, notes)
+**Data received:** prescriptionId, encounterId, patientId, patientName (optional, OD-PHA-007), prescribedBy, prescribedAt, items (drugId, drugName, dosage, frequency, duration, route, notes)
 
 **Owned field:** Pharmacy Service owns `prescription.status`; Clinical Service owns all other prescription fields.
 

@@ -3,6 +3,9 @@
 All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- `prescription.created.v1` intake (`POST /api/v1/internal/events`, `receiveEvent`): `data.patientName` is now optional and nullable (OD-PHA-007, FR-CLN-05, SRS-INT-28). clinical-svc stores only the patient id and cannot resolve names while OD-CLN-006 is open, so events without a name were rejected and would have been dead-lettered. Prescriptions without a name show `patientName: null` in `GET /api/v1/prescriptions` and `GET /api/v1/prescriptions/{id}`; consumers must handle null. Non-breaking for producers that still send the name.
+- Migration `004_prescription_patient_name_optional.sql`: `prescription.patient_name` drops NOT NULL. Expand-only and repeat-safe; deploy before clinical-svc sends prescriptions. Rollback only after backfilling NULLs.
 ### Security
 - Existing `GET /api/prescriptions` (`listPrescriptions`), `GET /api/prescriptions/{id}` (`getPrescription`), `POST /api/prescriptions/{id}/dispense` (`dispensePrescription`), `POST /api/prescriptions/{id}/cancel` (`cancelPrescription`), inventory routes (`listInventory`, `receiveStock`, `adjustStock`, `listStockMovements`), and formulary routes (`listDrugs`, `listDrugCategories`, `getDrug`, `createDrug`, `updateDrug`) now veto matching signed `deniedPermissions` action codes before existing role checks. Old tokens default to an empty deny list; role mappings and object policies are unchanged (NFR-SEC-02, SRS-SEC-12).
 - If a signed `permissions` array is present, its action-code allow-list must also include the route action before existing role checks; absence preserves legacy role-based access.

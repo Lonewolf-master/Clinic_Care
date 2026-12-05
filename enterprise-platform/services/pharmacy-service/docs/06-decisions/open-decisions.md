@@ -100,6 +100,22 @@
 **Decision needed from:** Facility Management  
 **Deadline:** Post-Sprint 5 backlog item
 
+### OD-PHA-007: Patient name in prescription.created.v1
+
+**Status:** Open — interim behaviour implemented (decided by the developer on 2026-12-05, pending Product Owner / Architect confirmation)
+**Priority:** Medium
+**SRS Reference:** FR-PHA-01, FR-CLN-05, SRS-INT-28; related OD-CLN-006
+
+**Context:** events.md listed `patientName` as required, but clinical-svc (the producer) stores only `patientId` and cannot look the name up while OD-CLN-006 (Patient Service token mismatch) is open. Every prescription event would have been rejected and dead-lettered.
+
+**Interim behaviour:** `patientName` is optional; `prescription.patient_name` is nullable (migration 004). The queue shows the patient by id when no name was sent.
+
+**Options for the final decision:** (A) keep it optional and have the pharmacy UI look the name up in the Patient Service; (B) clinical-svc resolves and sends the name once OD-CLN-006 is fixed, then make it required again; (C) the prescribing doctor's client sends the name with the prescription.
+
+**Decision needed from:** Product Owner / Architect
+
+---
+
 ## Implementation notes (batch 1, [PROPOSED] — confirm with the Product Owner)
 
 - **Low-stock alert frequency.** `pharmacy.stock.low.v1` is raised when a drug *enters* the low state (stock ≤ threshold, threshold > 0), not on every later movement while it stays low. It fires again after the drug is replenished above the threshold and drops back. Raising a threshold above current stock also raises it.

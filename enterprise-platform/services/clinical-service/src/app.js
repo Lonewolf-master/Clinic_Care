@@ -5,12 +5,12 @@ import { requestId, sendError } from './http/envelope.js';
 import { AppError } from './http/errors.js';
 import { healthRoutes } from './http/health.js';
 import { requestLogger, silentLogger } from './logger.js';
-import { encounterRoutes, icd10Routes } from './routes/encounters.js';
+import { encounterRoutes, icd10Routes, internalRoutes } from './routes/encounters.js';
 
 /**
  * Builds the Express app; everything is injected so tests can pass a test pool and verifier.
- * @param {object} deps { config, pool, verifyToken, patients, logger?, outbox? } — outbox.wake() after commits that queue events;
- *   patients = Patient Service client (SRS-BRL-02)
+ * @param {object} deps { config, pool, verifyToken, patients, labCatalogue?, logger?, outbox? } — outbox.wake() after commits
+ *   that queue events; patients = Patient Service client (SRS-BRL-02); labCatalogue = laboratory-svc test lookup (FR-CLN-06)
  */
 export function createApp(deps) {
   const { config, logger = silentLogger } = deps;
@@ -27,6 +27,7 @@ export function createApp(deps) {
   const auth = authenticate(deps.verifyToken);
   app.use('/api/v1/encounters', auth, encounterRoutes(deps));
   app.use('/api/v1/icd10', auth, icd10Routes(deps));
+  app.use('/api/v1/internal', internalRoutes(deps));
 
   app.use((req, res) => sendError(req, res, 404, 'ERR_NOT_FOUND', 'ROUTE_NOT_FOUND'));
 

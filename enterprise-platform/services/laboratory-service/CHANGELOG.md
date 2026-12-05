@@ -3,6 +3,10 @@
 All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
+### Changed
+- `lab.result.validated.v1` is now also delivered to clinical-svc (`POST {CLINICAL_SVC_URL}/api/v1/internal/events`, FR-CLN-08)
+  besides the Notification Service. New optional env var `CLINICAL_SVC_URL` (empty → not sent there). An event with several
+  consumers is PUBLISHED only once every configured consumer accepted it; a retry resends to all (consumers deduplicate by eventId).
 ### Security
 - Existing `GET /api/lab-requests` (`listLabRequests`), `GET /api/lab-requests/{id}` (`getLabRequest`), `PUT /api/lab-requests/{id}/status` (`updateLabRequestStatus`), `/result` (`enterLabResult`), `/validate` (`validateLabResult`), `/report` (`getLabReport`), and test-catalogue operations (`listTests`, `createTest`, `getTest`, `updateTest`, `deactivateTest`) now veto matching signed `deniedPermissions` action codes before existing role checks. Missing claims default to empty; PHI filtering and role mappings remain unchanged (NFR-SEC-02, SRS-SEC-12).
 - When present, signed `permissions` must include the route action before the unchanged role and PHI-filtering checks; absence preserves legacy role-based access.

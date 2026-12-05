@@ -59,6 +59,8 @@ export function loadConfig(env = process.env) {
     // Empty URL = check skipped (warned at startup); see OD-CLN-006.
     clients: {
       patientSvcUrl: url('PATIENT_SVC_URL'),
+      // FR-CLN-06: lab test lookup (GET /api/v1/test-catalogue/{id}); empty = testName taken from the request.
+      laboratorySvcUrl: url('LABORATORY_SVC_URL'),
       timeoutMs: intAtLeast('CLIENT_TIMEOUT_MS', env.CLIENT_TIMEOUT_MS, 3000, 100),
     },
     events: {

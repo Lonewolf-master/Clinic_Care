@@ -9,10 +9,10 @@
 | FR-CLN-09 / SRS-BRL-03 Finalise, admin unlock with reason | Done in code and enforced by database trigger | migration 001 |
 | BR-CLN-01 Assessment must contain an ICD-10 code to finalise | Done | `finaliseEncounter` |
 | Audit (create, view, SOAP update, finalise, unlock) to identity-svc | Done through the outbox | `src/events/outbox.js` |
-| FR-CLN-05 / INT-CLN-03 Prescriptions → `prescription.created.v1` | Table and routing ready; endpoint in batch 2 | migration 004 |
-| FR-CLN-06 / INT-CLN-04 Lab requests → `lab.request.created.v1` | Table and routing ready; endpoint in batch 2 | migration 005 |
-| FR-CLN-07 Referrals | Table ready; endpoint in batch 2 | migration 006 |
-| FR-CLN-08 Lab results in the encounter (`lab.result.validated.v1`) | Batch 2 (needs laboratory-svc to send the event here too) | |
+| FR-CLN-05 / INT-CLN-03 Prescriptions → `prescription.created.v1` | Done (batch 2); event sealed in the outbox, no `patientName` (OD-PHA-007) | `POST /encounters/{id}/prescriptions`, migration 004 |
+| FR-CLN-06 / INT-CLN-04 Lab requests → `lab.request.created.v1` | Done (batch 2); test checked in the laboratory catalogue when `LABORATORY_SVC_URL` is set | `POST /encounters/{id}/lab-requests`, `src/clients/lab-catalogue-client.js` |
+| FR-CLN-07 Referrals | Done (batch 2); reason and notes encrypted | `POST /encounters/{id}/referrals`, migration 006 |
+| FR-CLN-08 Lab results in the encounter (`lab.result.validated.v1`) | Done (batch 2): request marked AVAILABLE; values stay in laboratory-svc | `POST /internal/events`; laboratory-svc routes the event here via `CLINICAL_SVC_URL` |
 
 ## Deviations from the specification (to be confirmed)
 

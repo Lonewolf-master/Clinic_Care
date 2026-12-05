@@ -7,6 +7,9 @@ import { EVENT_SOURCE } from './outbox.js';
  * Routing (prototype HTTP transport, OD-08):
  *   audit.recorded.v1           → identity-svc POST /api/v1/internal/audit-logs (eventId = outbox id, idempotent)
  *   lab.result.validated.v1     → Notification Service  POST {NOTIFICATION_SVC_URL}/internal/events (FR-NOT-02)
+ *                                 and clinical-svc      POST {CLINICAL_SVC_URL}/api/v1/internal/events (FR-CLN-08)
+ * An event with several consumers is PUBLISHED once every configured consumer accepted it; a retry
+ * resends to all of them (consumers deduplicate by eventId).
  * No URL configured → UNROUTED (kept; replay by resetting to PENDING). Failures retry with
  * exponential backoff and jitter; after maxAttempts the row is DEAD_LETTER and an error is logged.
  */
@@ -22,7 +25,7 @@ export function toEnvelope(row) {
 }
 
 export function createTransport({ config, fetchImpl = fetch, timeoutMs = 3000 }) {
-  const { identitySvcUrl, notificationSvcUrl, internalToken } = config.events;
+  const { identitySvcUrl, notificationSvcUrl, clinicalSvcUrl, internalToken } = config.events;
   const post = async (url, body, correlationId) => {
     const res = await fetchImpl(url, {
       method: 'POST',
@@ -37,7 +40,7 @@ export function createTransport({ config, fetchImpl = fetch, timeoutMs = 3000 })
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
   };
   const consumers = {
-    'lab.result.validated.v1': notificationSvcUrl,
+    'lab.result.validated.v1': [[notificationSvcUrl, '/internal/events'], [clinicalSvcUrl, '/api/v1/internal/events']],
   };
   return async (row) => {
     if (row.event_type === 'audit.recorded.v1') {
@@ -47,9 +50,10 @@ export function createTransport({ config, fetchImpl = fetch, timeoutMs = 3000 })
       }, row.correlation_id);
       return { routed: true };
     }
-    const base = consumers[row.event_type];
-    if (!base) return { routed: false };
-    await post(new URL('/internal/events', base), toEnvelope(row), row.correlation_id);
+    const targets = (consumers[row.event_type] ?? []).filter(([base]) => base);
+    if (!targets.length) return { routed: false };
+    const envelope = toEnvelope(row);
+    await Promise.all(targets.map(([base, path]) => post(new URL(path, base), envelope, row.correlation_id)));
     return { routed: true };
   };
 }

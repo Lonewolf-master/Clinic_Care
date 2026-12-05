@@ -3,12 +3,20 @@
  * client of the change the event describes, so both commit or neither does. Delivery is done by the
  * dispatcher (next batch); until then rows wait as PENDING and nothing is lost.
  */
+import { open, seal } from '../crypto/secret-box.js';
+
 export const EVENT_SOURCE = 'clinical-svc';
 
-export async function enqueueEvent(client, { eventType, payload, correlationId = null }) {
+/**
+ * Events that carry clinical text (lab clinicalNotes, prescription notes) are stored sealed with the PHI
+ * key ({ sealed }) so the outbox table never holds PHI in clear; the dispatcher opens them when sending.
+ */
+export const openPayload = (payload, key) => (payload && typeof payload.sealed === 'string' ? JSON.parse(open(key, payload.sealed)) : payload);
+
+export async function enqueueEvent(client, { eventType, payload, correlationId = null, sealKey = null }) {
   const { rows: [row] } = await client.query(
     `INSERT INTO outbox_events (event_type, correlation_id, payload) VALUES ($1, $2, $3) RETURNING outbox_id`,
-    [eventType, correlationId, JSON.stringify(payload)],
+    [eventType, correlationId, JSON.stringify(sealKey ? { sealed: seal(sealKey, JSON.stringify(payload)) } : payload)],
   );
   return row.outbox_id;
 }

@@ -97,3 +97,8 @@ Prescription `items` are stored as a JSONB array. As the system matures, additio
 - OD-CLN-003: bundled starter catalogue in `src/data/icd10.js`; update mechanism still open.
 - OD-CLN-005: option 1 (JSONB, validated in the application, 1–50 items by CHECK).
 - New: OD-CLN-006 (Patient Service tokens) and OD-CLN-007 (appointment lookup); see `../implementation-status.md`.
+
+## Implementation notes (clinical-svc batch 2)
+
+- `prescription.created.v1` carries no `patientName` (OD-CLN-006). pharmacy-svc was changed to accept it without one: see pharmacy-service OD-PHA-007 (interim, decided by the developer 2026-12-05, pending Product Owner / Architect confirmation).
+- OD-CLN-005: option 1 kept; items need a formulary `drugId` because the pharmacy consumer requires it.
