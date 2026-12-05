@@ -21,7 +21,8 @@ export function createTokenVerifier({ jwksUrl, jwtSecret, issuer }) {
     if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) throw new Error('sub is not a UUID');
     if (payload.scope !== undefined) throw new Error('restricted token');
     if (!ALL_ROLES.includes(payload.role)) throw new Error('unknown role');
-    const deniedPermissions = payload.deniedPermissions ?? [];
+    // Absent → no denials. Present (including null) must be an array of strings: never read a bad claim as "nothing denied".
+    const deniedPermissions = payload.deniedPermissions === undefined ? [] : payload.deniedPermissions;
     if (!isStringArray(deniedPermissions)) throw new Error('invalid deniedPermissions claim');
     if (payload.permissions !== undefined && !isStringArray(payload.permissions)) throw new Error('invalid permissions claim');
     return {

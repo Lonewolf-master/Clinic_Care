@@ -5,12 +5,18 @@ All notable changes to this service are documented here (Keep a Changelog).
 ## [Unreleased]
 
 ### Security
-- Every `/api/v1` route now also enforces identity-svc's signed `permissions` allow-list and `deniedPermissions` veto
+- The staff routes now also enforce identity-svc's signed `permissions` allow-list and `deniedPermissions` veto
   (NFR-SEC-02, SRS-SEC-12), like the other services: an action needs the role (roles.js), the grant and no denial.
-  Malformed claims refuse the token (401). Tokens without `permissions` are checked by role only. The default ADMIN
-  profile grants `UNLOCK_ENCOUNTER` only, so Admins can no longer read or list encounters (incl. decrypted SOAP)
-  without an explicit DOCTOR or NURSE profile (OD-CLN-008). **Deploy with identity-svc migration 011**; tokens issued
-  before it are refused until the next login or refresh.
+  Affected operations (required action in `x-required-permission`): `POST/GET /encounters`, `GET /encounters/{id}`,
+  `PUT .../soap`, `POST .../vitals`, `POST/DELETE .../diagnoses`, `POST .../prescriptions`, `POST .../lab-requests`,
+  `POST .../referrals`, `POST .../finalise`, `POST .../unlock`, `GET /icd10/search`. Not affected:
+  `POST /internal/events` (internal token) and `/health*`.
+- Claims: `permissions` absent → role-only check (pre-grant tokens); `deniedPermissions` absent → no denials; either
+  present but malformed, including `null` → 401.
+- With current identity-svc tokens the default ADMIN profile grants `UNLOCK_ENCOUNTER` only, so Admins can no longer
+  read or list encounters (incl. decrypted SOAP) without an explicit DOCTOR or NURSE profile (OD-CLN-008).
+- **Deploy after identity-svc migration 011** and plan token renewal: see identity-svc
+  `docs/05-operations/migrations.md` ("Rolling out 011").
 
 ### Added
 - Service on the platform conventions: Express MVC layering, response envelopes, English/French messages, health probes,

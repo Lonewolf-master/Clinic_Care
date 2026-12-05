@@ -13,9 +13,12 @@
 --    in their denied_permissions. Without this, every existing doctor and nurse would be refused by
 --    clinical-svc once it enforces the allow-list.
 --
--- Deployment order: run with or before the clinical-svc version that enforces the allow-list. Access tokens
--- issued before this migration lack the codes; clinical-svc refuses them (403) until the next login or
--- refresh (at most ACCESS_TOKEN_TTL_SEC).
+-- Deployment: see docs/05-operations/migrations.md "Rolling out 011". Run before the clinical-svc version that
+-- enforces the allow-list. Once this commits, existing access tokens of DOCTOR, NURSE and ADMIN accounts no longer
+-- match their stored grants: identity-svc's protected routes refuse them, and clinical-svc refuses tokens without the
+-- clinical codes (403), until the holder refreshes (POST /api/v1/auth/refresh) or signs in again.
+-- Do not run pre-011 identity-svc code against this database: its account edits drop clinical grants and clinical
+-- denials (see the doc for the rollback procedure).
 -- Repeat-safe: CREATE OR REPLACE; the backfill only appends missing, non-denied codes.
 -- Rollback / forward recovery: do not subtract codes. Deploy the previous identity-svc and clinical-svc code,
 -- restore 010's function body, and recompute affected accounts from profiles minus denials with that code.

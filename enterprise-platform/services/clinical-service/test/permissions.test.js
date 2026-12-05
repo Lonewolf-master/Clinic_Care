@@ -61,7 +61,7 @@ describe('signed permission claims (clinical-svc enforces identity-svc grants)',
   });
 
   it('malformed claims refuse the token (401)', async () => {
-    for (const claims of [{ permissions: 'VIEW_ENCOUNTER' }, { permissions: [1] }, { deniedPermissions: {} }]) {
+    for (const claims of [{ permissions: 'VIEW_ENCOUNTER' }, { permissions: [1] }, { permissions: null }, { deniedPermissions: {} }, { deniedPermissions: null }]) {
       const res = await (await doctorWith(claims)).get('/api/v1/encounters');
       expect(res.status).toBe(401);
     }
