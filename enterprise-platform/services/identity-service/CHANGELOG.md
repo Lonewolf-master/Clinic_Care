@@ -4,6 +4,9 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
 ### Fixed
+- The ADMIN profile now also grants system set-up and aggregate reporting: `READ_SCHEDULE_CONFIG`, `CONFIGURE_SCHEDULE`, `VIEW_FORMULARY`, `MANAGE_FORMULARY`, `VIEW_INVENTORY`, `VIEW_CATALOGUE`, `MANAGE_CATALOGUE`, `BILLING_VIEW_TARIFFS`, `BILLING_CREATE_TARIFF`, `BILLING_UPDATE_TARIFF` and the `REPORT_*` actions. Before, ADMIN held identity actions only, and the ADMIN-only actions in appointment, pharmacy, laboratory, billing and reporting could not be performed by any account. Patient-level data (appointments, queue, patient records, prescriptions, lab requests, invoices, stock movements) still needs an explicit profile. Signed `permissions` in Admin access tokens change accordingly at next login; no API shape change.
+- Migration `010_admin_setup_permissions.sql`: replaces the default-profile trigger with the extended ADMIN bundle and appends the missing codes to existing ADMIN accounts (explicit denials kept). Repeat-safe; run before or with the new code.
+### Fixed
 - `JWT_PRIVATE_KEY` written on one line with literal `\n` escapes (the documented env-file / Docker Compose form) is now turned back into a PEM. The helper in `src/config.js` matched real newlines instead of `\n`, so it left the value unchanged and the service crashed at startup with `InvalidCharacterError`. Added a regression test. No API, schema or config-name change.
 - Synchronized the service lockfile with its Brevo dependency declaration so the Docker production `npm ci --omit=dev` install succeeds.
 

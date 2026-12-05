@@ -1,6 +1,7 @@
 import { decodeJwt } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { PERMISSIONS, listRoleProfiles, resolveProfiles } from '../src/permissions/catalog.js';
 import { PASSWORD, auditRows, createTestApp, createUser } from './helpers/app.js';
 import { resetDb, testPool } from './helpers/db.js';
 
@@ -76,6 +77,24 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
     expect(res.status).toBe(201);
     expect(res.body.data.user).toMatchObject({ mfaEnabled: true, mustChangePassword: false, isActive: false });
     expect(res.body.data.temporaryPassword).toBeUndefined();
+  });
+
+  it('the Admin token carries identity and system set-up actions, but no patient-level clinical access', async () => {
+    const { permissions } = decodeJwt(adminToken);
+    expect(permissions).toEqual(expect.arrayContaining([
+      'IDENTITY_CREATE_USER', 'IDENTITY_VIEW_AUDIT', 'CONFIGURE_SCHEDULE', 'READ_SCHEDULE_CONFIG', 'VIEW_FORMULARY', 'MANAGE_FORMULARY',
+      'VIEW_INVENTORY', 'VIEW_CATALOGUE', 'MANAGE_CATALOGUE', 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
+      'REPORT_DASHBOARD', 'REPORT_FINANCIAL_REVENUE', 'REPORT_WAIT_TIMES',
+    ]));
+    for (const clinical of ['VIEW_PRESCRIPTIONS', 'VIEW_LAB_REQUESTS', 'VIEW_QUEUE', 'BOOK_APPOINTMENT', 'get', 'search', 'BILLING_GET_INVOICE', 'RECORD_STOCK_MOVEMENT']) {
+      expect(permissions).not.toContain(clinical);
+    }
+  });
+
+  it('every ADMIN-only action is grantable by some profile (except patient deactivation, OD-IDN-ADMIN-SCOPE)', () => {
+    const adminOnly = PERMISSIONS.filter(({ roles }) => roles.length === 1 && roles[0] === 'ADMIN').map(({ code }) => code);
+    const grantable = new Set(listRoleProfiles().flatMap(({ id }) => resolveProfiles([id]).permissions));
+    expect(adminOnly.filter((code) => !grantable.has(code))).toEqual(['deactivate']);
   });
 
   it('422 lists every invalid field', async () => {

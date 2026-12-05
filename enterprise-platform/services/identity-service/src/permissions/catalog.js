@@ -78,8 +78,29 @@ const RECEPTION_PERMISSIONS = new Set([
   'ADD_WALK_IN',
 ]);
 
+/**
+ * System set-up the Admin owns (security-privacy.md): configuration and aggregate reporting, plus the views those
+ * screens need. Several codes are ADMIN-only in the services (MANAGE_FORMULARY, MANAGE_CATALOGUE, CONFIGURE_SCHEDULE,
+ * tariffs, financial / wait-time reports), so no other profile can grant them. Patient-level data (appointments,
+ * patient records, prescriptions, lab requests, invoices) is deliberately left out: it needs an explicit, audited
+ * clinical or operational profile.
+ */
+const ADMIN_SETUP_PERMISSIONS = [
+  'READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE',
+  'VIEW_FORMULARY', 'MANAGE_FORMULARY', 'VIEW_INVENTORY',
+  'VIEW_CATALOGUE', 'MANAGE_CATALOGUE',
+  'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
+  'REPORT_DASHBOARD', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY', 'REPORT_FINANCIAL_REVENUE',
+  'REPORT_LAB_TAT', 'REPORT_PHARMACY', 'REPORT_WAIT_TIMES', 'REPORT_EXPORT',
+];
+
+const ADMIN_PERMISSIONS = new Set([
+  ...PERMISSIONS.filter(({ code }) => code.startsWith('IDENTITY_')).map(({ code }) => code),
+  ...ADMIN_SETUP_PERMISSIONS,
+]);
+
 const profileDefinitions = [
-  { id: 'ADMIN', roles: ['ADMIN'], permissions: new Set(PERMISSIONS.filter(({ code }) => code.startsWith('IDENTITY_')).map(({ code }) => code)) },
+  { id: 'ADMIN', roles: ['ADMIN'], permissions: ADMIN_PERMISSIONS },
   { id: 'DOCTOR', roles: ['DOCTOR'] },
   { id: 'NURSE', roles: ['NURSE'] },
   { id: 'RECEPTION', roles: ['NURSE'], permissions: RECEPTION_PERMISSIONS },
