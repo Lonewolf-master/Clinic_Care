@@ -173,6 +173,18 @@ COMMENT ON TABLE pharmacy_db.dispense_record IS 'Immutable record of each indivi
 
 ---
 
+### M005-004 — Make prescription.patient_name optional
+
+**File:** `migrations/004_prescription_patient_name_optional.sql` (OD-PHA-007)
+
+```sql
+ALTER TABLE prescription ALTER COLUMN patient_name DROP NOT NULL;
+```
+
+- **Why:** `prescription.created.v1` from clinical-svc may carry no `patientName` (clinical-svc stores only the patient id; OD-CLN-006).
+- **Type:** expand-only, repeat-safe; existing rows unchanged. Deploy before clinical-svc starts sending prescriptions.
+- **Rollback:** `SET NOT NULL` only after every NULL is backfilled; otherwise forward-recover by leaving the column nullable.
+
 ## Running Migrations
 
 ```bash

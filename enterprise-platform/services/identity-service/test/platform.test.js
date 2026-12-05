@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -130,6 +131,17 @@ describe('configuration guards (configuration.md, SRS-SEC-08, OD-02)', () => {
 
   it('requires a real signing key in production', async () => {
     await expect(createKeyStore(loadConfig({}).jwt, { nodeEnv: 'production', logger: silentLogger })).rejects.toThrow(/JWT_PRIVATE_KEY/);
+  });
+
+  it('accepts a one-line JWT_PRIVATE_KEY with literal \\n escapes (env file / compose form)', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const oneLine = privateKey.trim().split('\n').join('\\n');
+    const cfg = loadConfig({ JWT_PRIVATE_KEY: oneLine });
+    expect(cfg.jwt.privateKey).toBe(privateKey.trim());
+    const keys = await createKeyStore(cfg.jwt, { nodeEnv: 'production', logger: silentLogger });
+    expect(keys.jwks.keys).toHaveLength(1);
   });
 
   it('HS256 publishes an empty key set', async () => {

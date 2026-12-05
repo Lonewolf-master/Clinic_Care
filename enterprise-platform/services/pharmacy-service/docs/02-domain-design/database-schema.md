@@ -107,7 +107,7 @@ CREATE TABLE pharmacy_db.prescription (
     prescription_id  UUID                              PRIMARY KEY,  -- received from Clinical Svc event
     encounter_id     UUID                              NOT NULL,
     patient_id       UUID                              NOT NULL,
-    patient_name     VARCHAR(200)                      NOT NULL,     -- PHI
+    patient_name     VARCHAR(200),                                   -- PHI; nullable since migration 004 (OD-PHA-007)
     prescribed_by    UUID                              NOT NULL,     -- FK → identity_db.user
     prescribed_at    TIMESTAMPTZ                       NOT NULL,
     items            JSONB                             NOT NULL,     -- PHI: [{drugId, drugName, dosage, ...}]

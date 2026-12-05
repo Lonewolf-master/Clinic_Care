@@ -61,10 +61,19 @@ describe('prescription.created.v1 intake (SRS-INT-28)', () => {
     expect((await sendEvent({ ...rest, payload: data })).status).toBe(201);
   });
 
+  it('accepts an event without patientName (OD-PHA-007): the queue shows the patient by id', async () => {
+    const d = await addDrug();
+    const evt = rxEvent([d]);
+    delete evt.data.patientName;
+    expect((await sendEvent(evt)).status).toBe(201);
+    const queue = await pharmacist.get('/api/v1/prescriptions');
+    expect(queue.body.data.items[0]).toMatchObject({ prescriptionId: evt.data.prescriptionId, patientId: evt.data.patientId, patientName: null });
+  });
+
   it('validates the event and refuses callers without the internal token', async () => {
     const res = await sendEvent({ eventId: 'e1', eventType: 'prescription.updated.v1', data: { prescriptionId: 'x', items: [] } });
     expect(res.status).toBe(422);
-    expect(res.body.error.fields.map((f) => f.field)).toEqual(['eventType', 'data.prescriptionId', 'data.encounterId', 'data.patientId', 'data.prescribedBy', 'data.patientName', 'data.prescribedAt', 'data.items']);
+    expect(res.body.error.fields.map((f) => f.field)).toEqual(['eventType', 'data.prescriptionId', 'data.encounterId', 'data.patientId', 'data.prescribedBy', 'data.prescribedAt', 'data.items']);
     expect((await sendEvent(rxEvent([]), 'wrong')).status).toBe(401);
     expect((await request(app).post('/api/v1/internal/events').set('Authorization', `Bearer ${await tokenFor('ADMIN')}`).send({})).status).toBe(401);
   });

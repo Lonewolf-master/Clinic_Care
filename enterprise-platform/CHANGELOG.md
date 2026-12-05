@@ -4,8 +4,8 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ## [Unreleased]
 ### Changed
-- EC2 production deployment now builds and runs Identity Service, routes Gateway identity endpoints to it, derives its DB URL from existing Postgres settings, and injects RS256/bootstrap credentials and Brevo email configuration from GitHub Actions; only pushes to `main` deploy.
-- Replaced permanent per-account failed-login locks with a Gateway throttle of 10 login/MFA requests per client IP per 15 minutes; deployment migration clears legacy lock state.
+- Docker Compose: laboratory-service gets `CLINICAL_SVC_URL` so validated lab results reach clinical-service (FR-CLN-08); clinical-service batch 2 (prescriptions, lab requests, referrals, lab results) and pharmacy-service accepting `prescription.created.v1` without `patientName` (OD-PHA-007).
+- EC2 production deployment now builds and runs Identity Service, routes Gateway identity endpoints to it, derives its DB URL from existing Postgres settings, and injects RS256/bootstrap credentials from GitHub Actions secrets; only pushes to `main` deploy.
 
 ### Added
 - Identity invitation delivery supports direct Brevo transactional email; production deployment sources the API key from a GitHub Actions secret and sender identity/activation base URL from production variables.
@@ -15,6 +15,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 - identity-, appointment- and pharmacy-service `package-lock.json` regenerated for the Vitest 4.1.12 bump, so `npm ci` (Dockerfiles, CI) no longer fails on a lock mismatch.
 
 ### Added
+- clinical-service (M3) added: port 3003, schema `clinical_svc`, Docker Compose service (needs `CLINICAL_PHI_ENCRYPTION_KEY`; `CLINICAL_DATABASE_URL` and `PATIENT_SVC_URL` optional) and gateway routes for `/api/v1/encounters` and `/api/v1/icd10`.
 - laboratory-service (M4) added: port 3004, schema `laboratory_svc`, Docker Compose service (needs `LAB_PHI_ENCRYPTION_KEY`; `LABORATORY_DATABASE_URL` optional) and gateway routes for `/api/v1/test-catalogue` and `/api/v1/lab-requests`.
 - Added `scripts/run-all.js` and root `npm run dev` / `npm start` scripts to launch the API Gateway and all microservices concurrently from `enterprise-platform/package.json`.
 - Added ESLint, unit test, coverage, and containerized contract test scripts across `enterprise-platform`.

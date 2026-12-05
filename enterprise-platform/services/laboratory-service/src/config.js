@@ -56,6 +56,8 @@ export function loadConfig(env = process.env) {
       maxAttempts: intAtLeast('OUTBOX_MAX_ATTEMPTS', env.OUTBOX_MAX_ATTEMPTS, 8, 1),
       identitySvcUrl: env.IDENTITY_SVC_URL || '',
       notificationSvcUrl: env.NOTIFICATION_SVC_URL || '',
+      // FR-CLN-08: clinical-svc marks the encounter's lab request AVAILABLE.
+      clinicalSvcUrl: env.CLINICAL_SVC_URL || '',
       internalToken,
     },
   };

@@ -17,6 +17,7 @@ services:
       - NOTIFICATION_SERVICE_URL=http://notification-service:3008
       - PATIENT_SERVICE_URL=http://patient-service:8002
       - LABORATORY_SERVICE_URL=http://laboratory-service:3004
+      - CLINICAL_SERVICE_URL=http://clinical-service:3003
       - MATERNITY_SVC_URL=http://maternity-service:8008
     depends_on:
       - appointment-service
@@ -28,6 +29,7 @@ services:
       - patient-service
       - notification-service
       - laboratory-service
+      - clinical-service
     networks:
       - enterprise-net
 
@@ -323,10 +325,41 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      CLINICAL_SVC_URL: http://clinical-service:3003
       CLINIC_NAME: ${CLINIC_NAME:-Santé Plus Polyclinic}
       CLINIC_ADDRESS: ${CLINIC_ADDRESS:-}
     ports:
       - "127.0.0.1:3004:3004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  clinical-service:
+    build: ./services/clinical-service
+    environment:
+      PORT: 3003
+      NODE_ENV: production
+      # Neon: set CLINICAL_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${CLINICAL_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: clinical_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${CLINICAL_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      # Required: 32 bytes (hex or base64). Encrypts SOAP notes at rest; losing it makes them unreadable. Never commit it.
+      CLINICAL_PHI_ENCRYPTION_KEY: ${CLINICAL_PHI_ENCRYPTION_KEY:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      PHARMACY_SVC_URL: http://pharmacy-service:3005
+      LABORATORY_SVC_URL: http://laboratory-service:3004
+      # SRS-BRL-02 patient check; empty = skipped (OD-CLN-006: Patient Service does not accept identity tokens yet).
+      PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
+    ports:
+      - "127.0.0.1:3003:3003"
     depends_on:
       postgres:
         condition: service_healthy
