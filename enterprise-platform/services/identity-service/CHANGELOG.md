@@ -3,6 +3,14 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Added
+- clinical-svc action codes in the permission catalogue (`CREATE_ENCOUNTER`, `VIEW_ENCOUNTER`, `WRITE_SOAP`, `RECORD_VITALS`,
+  `MANAGE_DIAGNOSES`, `SEARCH_ICD10`, `CREATE_PRESCRIPTION`, `CREATE_LAB_REQUEST`, `CREATE_REFERRAL`, `FINALISE_ENCOUNTER`,
+  `UNLOCK_ENCOUNTER`), matching clinical-svc roles. DOCTOR and NURSE profiles get theirs; the ADMIN profile gets
+  `UNLOCK_ENCOUNTER` only (OD-CLN-008); RECEPTION none. Signed `permissions` in access tokens change at next login.
+- Migration `011_clinical_permissions.sql`: extends the default-profile trigger and appends the codes to existing DOCTOR,
+  NURSE and ADMIN accounts, skipping denied codes. Repeat-safe. Run with or before the clinical-svc release that enforces
+  the allow-list. Rollback recomputes accounts from profiles minus denials (see `docs/05-operations/migrations.md`).
 ### Fixed
 - The ADMIN profile now also grants system set-up and aggregate reporting: `READ_SCHEDULE_CONFIG`, `CONFIGURE_SCHEDULE`, `VIEW_FORMULARY`, `MANAGE_FORMULARY`, `VIEW_CATALOGUE`, `MANAGE_CATALOGUE`, `BILLING_VIEW_TARIFFS`, `BILLING_CREATE_TARIFF`, `BILLING_UPDATE_TARIFF` and the `REPORT_*` actions. Before, ADMIN held identity actions only, and the ADMIN-only actions in appointment, pharmacy, laboratory, billing and reporting could not be performed by any account. Patient-level data (appointments, queue, patient records, prescriptions, lab requests, invoices) and `VIEW_INVENTORY` (it also opens dispense-linked stock movement history) still need an explicit profile. Signed `permissions` in Admin access tokens change accordingly at next login; no API shape change.
 - Migration `010_admin_setup_permissions.sql`: replaces the default-profile trigger with the extended ADMIN bundle and appends the missing codes to existing ADMIN accounts, skipping any code in the account's `denied_permissions`. Repeat-safe; run before or with the new code. Rollback recomputes accounts from profiles minus denials (see `docs/05-operations/migrations.md`); it must not subtract the codes.

@@ -63,6 +63,18 @@ export const PERMISSIONS = Object.freeze([
   ['ENTER_RESULT', 'laboratory', ['LABORATORY']],
   ['VALIDATE_RESULT', 'laboratory', ['LABORATORY']],
   ['PRINT_REPORT', 'laboratory', ['LABORATORY']],
+  // clinical-svc (M3): must match services/clinical-service/src/auth/roles.js.
+  ['CREATE_ENCOUNTER', 'clinical', ['DOCTOR']],
+  ['VIEW_ENCOUNTER', 'clinical', ['DOCTOR', 'NURSE', 'ADMIN']],
+  ['WRITE_SOAP', 'clinical', ['DOCTOR']],
+  ['RECORD_VITALS', 'clinical', ['DOCTOR', 'NURSE']],
+  ['MANAGE_DIAGNOSES', 'clinical', ['DOCTOR']],
+  ['SEARCH_ICD10', 'clinical', ['DOCTOR', 'NURSE']],
+  ['CREATE_PRESCRIPTION', 'clinical', ['DOCTOR']],
+  ['CREATE_LAB_REQUEST', 'clinical', ['DOCTOR']],
+  ['CREATE_REFERRAL', 'clinical', ['DOCTOR']],
+  ['FINALISE_ENCOUNTER', 'clinical', ['DOCTOR']],
+  ['UNLOCK_ENCOUNTER', 'clinical', ['ADMIN']],
 ].map(([code, portal, roles]) => Object.freeze({ code, portal, roles })));
 
 const permissionsByCode = new Map(PERMISSIONS.map((permission) => [permission.code, permission]));
@@ -95,9 +107,17 @@ const ADMIN_SETUP_PERMISSIONS = [
   'REPORT_LAB_TAT', 'REPORT_PHARMACY', 'REPORT_WAIT_TIMES', 'REPORT_EXPORT',
 ];
 
+/**
+ * Corrections the Admin performs without reading the record: unlocking a finalized encounter with a reason
+ * (FR-CLN-09, SRS-BRL-03; the unlock and its reason are audited). VIEW_ENCOUNTER is NOT included: clinical
+ * notes are patient-level data and need an explicit DOCTOR or NURSE profile.
+ */
+const ADMIN_OVERSIGHT_PERMISSIONS = ['UNLOCK_ENCOUNTER'];
+
 const ADMIN_PERMISSIONS = new Set([
   ...PERMISSIONS.filter(({ code }) => code.startsWith('IDENTITY_')).map(({ code }) => code),
   ...ADMIN_SETUP_PERMISSIONS,
+  ...ADMIN_OVERSIGHT_PERMISSIONS,
 ]);
 
 const profileDefinitions = [

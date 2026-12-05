@@ -16,7 +16,8 @@ info:
 
     **Auth.** Every `/api/v1` operation needs an identity-svc access token (Authorize → paste `data.accessToken` from identity-svc
     `POST /api/v1/auth/login`). Roles (security-privacy.md): `DOCTOR` (everything except unlock), `NURSE` (read, vital signs,
-    ICD-10 search), `ADMIN` (read, unlock). Other roles get 403.
+    ICD-10 search), `ADMIN` (read, unlock). Other roles get 403. The token's signed `permissions` (profile grants) must also
+    include the action and `deniedPermissions` must not; the default ADMIN profile grants unlock only (OD-CLN-008).
 
     **PHI.** SOAP sections are encrypted at rest (AES-256-GCM, `CLINICAL_PHI_ENCRYPTION_KEY`), never logged and never in
     audit entries. Reading an encounter is audited. Prescription items, lab clinical notes and referral reason / notes are PHI too.

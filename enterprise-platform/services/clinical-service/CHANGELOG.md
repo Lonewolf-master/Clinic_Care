@@ -4,6 +4,14 @@ All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Security
+- Every `/api/v1` route now also enforces identity-svc's signed `permissions` allow-list and `deniedPermissions` veto
+  (NFR-SEC-02, SRS-SEC-12), like the other services: an action needs the role (roles.js), the grant and no denial.
+  Malformed claims refuse the token (401). Tokens without `permissions` are checked by role only. The default ADMIN
+  profile grants `UNLOCK_ENCOUNTER` only, so Admins can no longer read or list encounters (incl. decrypted SOAP)
+  without an explicit DOCTOR or NURSE profile (OD-CLN-008). **Deploy with identity-svc migration 011**; tokens issued
+  before it are refused until the next login or refresh.
+
 ### Added
 - Service on the platform conventions: Express MVC layering, response envelopes, English/French messages, health probes,
   OpenAPI 3.0.3 contract at `/docs/openapi.json` with Swagger UI at `/docs`, Dockerfile (port 3003).
