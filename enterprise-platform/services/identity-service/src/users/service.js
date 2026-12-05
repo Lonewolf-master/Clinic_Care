@@ -130,9 +130,6 @@ export async function createUser({ pool, config }, body, audit) {
     : (Array.isArray(body?.roles) ? body.roles : (body?.role ? [body.role] : []));
   if (body?.profiles !== undefined && !Array.isArray(body.profiles)) e.add('profiles', 'INVALID_PROFILE');
   if (body?.roles !== undefined && !Array.isArray(body.roles)) e.add('roles', 'INVALID_ROLE');
-  const legacySelectionField = body?.profiles === undefined
-    ? (body?.roles !== undefined ? 'roles' : 'role')
-    : 'profiles';
   const legacySelectionIsInvalid = body?.profiles === undefined
     && ((!Array.isArray(profiles)) || profiles.some((profile) => !ROLES.includes(profile)));
   if (legacySelectionIsInvalid && body?.role !== undefined && !ROLES.includes(body.role)) e.add('role', 'INVALID_ROLE');

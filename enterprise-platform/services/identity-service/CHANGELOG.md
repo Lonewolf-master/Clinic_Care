@@ -38,6 +38,7 @@ All notable changes to this service. Format: Keep a Changelog.
 - Access-token checks (`authenticate`, `/internal/auth/validate`) refuse any token carrying a `scope` other than the password-change scope, so MFA challenge tokens cannot be used as sessions.
 
 ### Fixed
+- Removed the unused `legacySelectionField` assignment in user creation so the Identity Service passes the platform ESLint gate.
 - The `ACCOUNT_LOCKED` audit entry could be written several times when wrong passwords arrived at once; the lock is now decided under a row lock.
 
 ### Known gaps
