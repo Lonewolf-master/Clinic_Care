@@ -40,6 +40,10 @@ Token validation steps:
 
 **No cross-role delegation.** A `DOCTOR` cannot call Pharmacy API endpoints.
 
+After JWT verification, an action must be present in the signed `permissions` array when that optional claim exists; a signed action code in `deniedPermissions` also vetoes it. Both return `403` before the existing role check. Missing `permissions` preserves role-based behavior; missing `deniedPermissions` is an empty deny list. Role mappings and prescription/inventory object policies are unchanged.
+
+The existing action codes are `VIEW_PRESCRIPTIONS`, `DISPENSE`, `VIEW_INVENTORY`, `RECORD_STOCK_MOVEMENT`, `VIEW_FORMULARY`, `MANAGE_FORMULARY`, and `CANCEL_PRESCRIPTION`.
+
 ---
 
 ## PHI Protection

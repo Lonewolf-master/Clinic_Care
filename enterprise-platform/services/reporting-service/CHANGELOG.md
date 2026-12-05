@@ -3,7 +3,9 @@
 All notable changes to Reporting Service are documented here.
 
 ## [Unreleased]
-
+### Security
+- Existing `GET /api/v1/reports/dashboard` (`getRoleScopedDashboard`), `/clinical/attendance` (`getClinicalAttendance`), `/clinical/morbidity` (`getClinicalMorbidity`), `/financial/revenue` (`getFinancialRevenue`), `/operations/lab-tat` (`getLaboratoryTat`), `/operations/pharmacy` (`getPharmacyDispensing`), `/operations/wait-times` (`getQueueAndConsultationWaitTimes`), and `POST /api/v1/reports/export` (`exportReport`) now veto matching `REPORT_*` signed action codes before unchanged role checks. Missing claims default to empty; role mappings and report data scopes are unchanged (NFR-SEC-02).
+- When present, signed `permissions` must include the same mapped `REPORT_*` action before role checks; absence preserves legacy role-based access.
 ### Added
 - Replaced the generated in-memory CRUD scaffold with a proposed ESM/Express read-only Reporting Service and Reporting-owned PostgreSQL projections. Traces: FRS FR-RPT-01–10, SRS FR-RPT-01–07, BR-RPT-01–05, SRS-BRL-09.
 - Added `GET /api/v1/reports/dashboard` (`getRoleScopedDashboard`), `GET /api/v1/reports/clinical/attendance` (`getClinicalAttendance`), `GET /api/v1/reports/clinical/morbidity` (`getClinicalMorbidity`), `GET /api/v1/reports/financial/revenue` (`getFinancialRevenue`), `GET /api/v1/reports/operations/lab-tat` (`getLaboratoryTat`), `GET /api/v1/reports/operations/pharmacy` (`getPharmacyDispensing`), and `GET /api/v1/reports/operations/wait-times` (`getQueueAndConsultationWaitTimes`).

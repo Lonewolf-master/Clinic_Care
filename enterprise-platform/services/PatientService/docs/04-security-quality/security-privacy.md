@@ -5,6 +5,8 @@
 - Staff and patient API tokens use distinct secrets and audiences. Staff routes require Bearer credentials; patient routes require patient access-scope tokens.
 - Only HS256 tokens are accepted; optional issuer validation is enabled when `JWT_ISSUER` is configured.
 - Authorization is centralized in `src/config/role-policy.js`; patient responses use audience-specific field projections.
+- Verified staff JWTs may include a signed `permissions` allow-list and `deniedPermissions` veto list. When `permissions` exists, an action must be included; matching denials or omitted actions return 403 before the existing role policy. Missing `permissions` preserves legacy role behavior and missing `deniedPermissions` defaults to an empty list. Patient-realm tokens, role permissions, and patient data projections are unchanged.
+- Existing staff action codes are `register`, `update`, `photoUpload`, `barcode`, `offlineSync`, `deactivate`, `get`, `search`, `uuidSearch`, `photoDownload`, `history`, `historyAll`, `fullProjection`, and `showDeactivationReason`; route-level vetoes use the existing action named by each route.
 - Browser mutations enforce allowed origins or same-origin Fetch Metadata when Origin is absent. API routes do not authenticate using cookies.
 - Password reset uses a short-lived reset-scope token that is not accepted as a normal patient access token.
 

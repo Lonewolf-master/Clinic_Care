@@ -16,6 +16,8 @@ GET /api/prescriptions?status=PENDING
 
 **Authorization:** `PHARMACY`, `ADMIN`
 
+In addition to the role requirement, a present signed `permissions` claim must include the action and `deniedPermissions` may veto it. Missing `permissions` retains legacy role-based access.
+
 **Query Parameters:**
 
 | Parameter | Type | Required | Description |

@@ -32,9 +32,19 @@ export function createTokenVerifier({ jwtSecret, jwksUrl, jwtIssuer = '' }) {
     if (!ALL_ROLES.includes(role)) {
       throw new Error('token role is not recognised');
     }
+    const deniedPermissions = payload.deniedPermissions ?? [];
+    if (!Array.isArray(deniedPermissions) || deniedPermissions.some((action) => typeof action !== 'string')) {
+      throw new Error('token deniedPermissions claim is invalid');
+    }
+    if (payload.permissions !== undefined
+      && (!Array.isArray(payload.permissions) || payload.permissions.some((action) => typeof action !== 'string'))) {
+      throw new Error('token permissions claim is invalid');
+    }
     return {
       userId: payload.sub.toLowerCase(),
       role,
+      ...(payload.permissions === undefined ? {} : { permissions: payload.permissions }),
+      deniedPermissions,
       name: typeof payload.name === 'string' ? payload.name : (typeof payload.username === 'string' ? payload.username : null),
       lang: payload.lang === 'fr' ? 'fr' : 'en',
     };
@@ -62,6 +72,8 @@ export function authenticate(verify) {
 export function authorize(action) {
   return (req, _res, next) => {
     if (!req.user) return next(unauthorized());
+    if ((Array.isArray(req.user.permissions) && !req.user.permissions.includes(action))
+      || req.user.deniedPermissions?.includes(action)) return next(forbidden());
     if (!isAllowed(action, req.user.role)) return next(forbidden());
     return next();
   };

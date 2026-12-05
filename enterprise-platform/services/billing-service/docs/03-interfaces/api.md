@@ -17,6 +17,8 @@ All success responses use `{ "data": ..., "meta": { "correlationId": "..." } }`.
 | `POST /api/v1/billing/invoices/{id}/payments` | Cashier | Record cash or Mobile Money payment and return receipt |
 | `GET /health/live`, `/health/ready`, `/docs`, `/docs/openapi.json` | Any authenticated role | Health probes and optional developer documentation |
 
+Action veto codes map to these operations: `BILLING_VIEW_TARIFFS` (`listBillingTariffs`), `BILLING_CREATE_TARIFF` (`createBillingTariff`), `BILLING_UPDATE_TARIFF` (`updateBillingTariff`), `BILLING_LIST_INVOICES` (`listBillingInvoices`), `BILLING_GET_INVOICE` (`getBillingInvoice`), `BILLING_ADD_INVOICE_ITEM` (`appendManualInvoiceItem`), and `BILLING_RECORD_PAYMENT` (`recordInvoicePayment`). A present signed `permissions` claim must include the action; `deniedPermissions` can veto it. Both checks precede the listed role check; missing allow-lists preserve existing role behavior.
+
 Receptionist, Insurance/Corporate, discount, credit-note, reconciliation, patient search, invoice-create, and event-ingress operations are not available.
 
 ## Example workflow

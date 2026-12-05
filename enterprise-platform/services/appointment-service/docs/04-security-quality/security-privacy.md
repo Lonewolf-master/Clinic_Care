@@ -17,6 +17,12 @@ Consolidated from `CC-M2-SPEC-v1.0` §1.4, §7, §8.3 and `CC-M2-CONS-v1.1` §2,
 
 ---
 
+## Signed permission veto
+
+After JWT signature verification, middleware requires an action to be present in the signed `permissions` array when that optional claim exists, and denies an action with `403` when its code is in `deniedPermissions`; both vetoes run before the existing role matrix. Tokens without `permissions` retain role-based behavior, and tokens without `deniedPermissions` use an empty deny list. The role matrix and Doctor ownership checks are unchanged.
+
+Action codes are the existing `PERMISSIONS` keys: `BOOK_APPOINTMENT`, `MODIFY_APPOINTMENT`, `VIEW_APPOINTMENT_HISTORY`, `CANCEL_APPOINTMENT`, `CHECK_IN`, `VIEW_QUEUE`, `CALL_NEXT`, `MARK_NO_SHOW`, `ADD_WALK_IN`, `CANCEL_QUEUE_ENTRY`, `CONFIGURE_SCHEDULE`, `VIEW_CALENDAR`, and `READ_SCHEDULE_CONFIG`.
+
 ## 2. Cross-Patient Doctor Restriction (`SRS-SEC-04 [PROPOSED]`)
 
 - A Doctor can only view appointments and queue entries belonging to their own `doctorId` (or encounters they own in M3).

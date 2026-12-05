@@ -2,6 +2,25 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
+import { ACCESS_TOKEN_KEY } from './api';
+
+const signedInUser = {
+  userId: '00000000-0000-4000-8000-000000000001',
+  username: 'nurse_amina',
+  fullName: 'Amina Example',
+  role: 'NURSE',
+  roles: ['NURSE'],
+  profiles: ['NURSE', 'RECEPTION', 'LABORATORY'],
+  permissions: [
+    'BOOK_APPOINTMENT', 'VIEW_CALENDAR', 'CANCEL_APPOINTMENT', 'MODIFY_APPOINTMENT',
+    'CHECK_IN', 'VIEW_QUEUE', 'ADD_WALK_IN', 'register', 'get', 'search',
+    'VIEW_LAB_REQUESTS', 'VIEW_CATALOGUE', 'ENTER_RESULT', 'VALIDATE_RESULT', 'PRINT_REPORT',
+  ],
+  deniedPermissions: [],
+  isActive: true,
+  activatedAt: new Date().toISOString(),
+  activationStatus: 'ACTIVE',
+};
 
 const contract = {
   openapi: '3.0.3',
@@ -37,8 +56,15 @@ const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   sessionStorage.clear();
+  sessionStorage.setItem(ACCESS_TOKEN_KEY, 'test-access-token');
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
+    if (url.endsWith('/api/v1/auth/me')) {
+      return new Response(JSON.stringify({ status: 'success', data: { user: signedInUser } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     if (url.endsWith('/docs/all.json')) {
       return new Response(JSON.stringify(contract), {
         status: 200,
@@ -84,6 +110,12 @@ describe('ClinicCare staff portals', () => {
   it('keeps portal guidance available when the Gateway contract cannot load', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
+      if (url.endsWith('/api/v1/auth/me')) {
+        return new Response(JSON.stringify({ status: 'success', data: { user: signedInUser } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (url.endsWith('/docs/all.json')) {
         return new Response('unavailable', { status: 503 });
       }

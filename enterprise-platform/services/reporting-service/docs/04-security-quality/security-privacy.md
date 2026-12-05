@@ -2,6 +2,7 @@
 
 - Every report route requires bearer JWT. `jose` verifies signature against remote JWKS and checks issuer/audience; a bounded ASCII subject and configured role claim define the principal.
 - Deny-by-default route middleware and application-service checks separate Admin financial, Doctor clinical-only, Laboratory (`Lab` alias), and Pharmacist scopes.
+- When present, the verified signed `permissions` array must include the route action; `deniedPermissions` vetoes a matching action. Both return 403 before the existing role check. Missing `permissions` preserves legacy role behavior and an absent denial list is empty; role mappings and report data scopes remain unchanged.
 - Financial data is not queried for non-Admin dashboards/reports. Exports are Admin or Doctor; the service further restricts Doctor to clinical morbidity.
 - Fact tables omit patient name, phone, address, national ID, and patient ID. Clinical encounter source ID is used only as a deterministic fact key and never returned.
 - All query values use parameterized SQL; report windows, page/export dimensions, text, and payload sizes are bounded. No dynamic SQL identifiers are user-controlled.

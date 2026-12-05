@@ -34,7 +34,7 @@ function createInvoice() {
   };
 }
 
-async function withServer(t, { role = 'Cashier', authenticate } = {}) {
+async function withServer(t, { role = 'Cashier', deniedPermissions = [], permissions, authenticate } = {}) {
   let receivedPayment;
   const invoice = createInvoice();
   const repository = {
@@ -71,7 +71,7 @@ async function withServer(t, { role = 'Cashier', authenticate } = {}) {
     billingService,
     openApiSpec: {},
     authenticate: authenticate || ((req, _res, next) => {
-      req.auth = { userId: cashierId, roles: [role] };
+      req.auth = { userId: cashierId, roles: [role], deniedPermissions, ...(permissions ? { permissions } : {}) };
       next();
     }),
   });
@@ -132,6 +132,30 @@ test('cashiers cannot view inactive tariffs', async (t) => {
 
   assert.equal(response.status, 403);
   assert.equal(body.error.code, 'ERR_FORBIDDEN');
+});
+
+test('action veto blocks a permitted billing action without changing other actions', async (t) => {
+  const server = await withServer(t, {
+    role: 'Cashier',
+    deniedPermissions: ['BILLING_VIEW_TARIFFS'],
+  });
+  const denied = await fetch(`${server.baseUrl}/api/v1/billing/tariffs`);
+  const unaffected = await fetch(`${server.baseUrl}/api/v1/billing/invoices`);
+
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error.code, 'ERR_FORBIDDEN');
+  assert.equal(unaffected.status, 200);
+});
+
+test('a present permissions allow-list blocks a role-permitted billing action it omits', async (t) => {
+  const server = await withServer(t, {
+    role: 'Cashier',
+    permissions: ['register', 'search', 'BOOK_APPOINTMENT', 'CHECK_IN', 'VIEW_QUEUE'],
+  });
+  const response = await fetch(`${server.baseUrl}/api/v1/billing/invoices`);
+
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error.code, 'ERR_FORBIDDEN');
 });
 
 test('Admin can create a tariff with an idempotency key', async (t) => {

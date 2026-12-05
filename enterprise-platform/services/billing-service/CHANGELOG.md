@@ -3,7 +3,9 @@
 All notable changes to Billing Service are documented here.
 
 ## [Unreleased]
-
+### Security
+- Existing `GET /api/v1/billing/tariffs` (`listBillingTariffs`), `POST /api/v1/billing/tariffs` (`createBillingTariff`), `PATCH /api/v1/billing/tariffs/{serviceCode}` (`updateBillingTariff`), `GET /api/v1/billing/invoices` (`listBillingInvoices`), `GET /api/v1/billing/invoices/{id}` (`getBillingInvoice`), `POST /api/v1/billing/invoices/{id}/items` (`appendManualInvoiceItem`), and `POST /api/v1/billing/invoices/{id}/payments` (`recordInvoicePayment`) now apply the requested `BILLING_*` signed action veto before their unchanged role checks. Missing claims default to empty; API shape and invoice policy are unchanged (NFR-SEC-02).
+- When present, signed `permissions` must include the same mapped `BILLING_*` action before role checks; absence preserves legacy role-based access.
 ### Added
 - Added a proposed ESM/Express Billing Service with JWT/JWKS verification, role-gated APIs, correlation IDs, bounded invoice/tariff pagination, and liveness/readiness checks.
 - Added Admin tariff create/update/deactivate operations with required idempotency keys and append-only before/after audit records; tariff names and prices are snapshotted into invoice lines.

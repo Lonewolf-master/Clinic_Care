@@ -4,6 +4,12 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
 ### Added
+- Admin-managed onboarding: inactive account creation with email/SMS channel choice, hashed one-use invitations with fixed 24-hour expiry, activation/password setup, delivery status and manual-link fallback.
+- Multiple fixed role profiles, including narrow Reception access, unioned action permissions, Admin-controlled action denials, authenticated profile lookup, and assigned-role switching.
+- Per-user identity, appointment, patient, pharmacy, billing, reporting, and laboratory allow/deny claim enforcement; append-only audit events for user, profile, permission and invitation changes.
+- Frontend Admin dashboard for account provisioning, activation status, profile/action editing, invitation link fallback and audit history; login, password confirmation, bootstrap password update and TOTP onboarding.
+- Migrations `006`–`009` for invitation lifecycle, role/profile grants, compatibility defaults and activation timestamps.
+- Tests for invitation activation and one-use behavior, effective permissions, role claims, OpenAPI routing, and signed permission enforcement.
 - Service replaced the generated scaffold with the platform structure (ES modules, Express, `pg`, `jose`, `bcryptjs`), port 3002, private schema `identity_svc`.
 - Migrations `001`–`004`: enums, `users`, `refresh_tokens` (hashed, rotation chain), append-only `audit_logs` (UPDATE/DELETE/TRUNCATE blocked by triggers, SRS-SEC-10), `processed_events`.
 - `POST /api/v1/auth/login` (INT-IDN-01): generic 401 for every bad login (SRS-ERR-07), lockout on the 5th consecutive failure (SRS-BRL-09), restricted password-change token after an Admin reset (SRS-SEC-09).

@@ -3,7 +3,9 @@
 All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
-
+### Security
+- Existing `GET /api/prescriptions` (`listPrescriptions`), `GET /api/prescriptions/{id}` (`getPrescription`), `POST /api/prescriptions/{id}/dispense` (`dispensePrescription`), `POST /api/prescriptions/{id}/cancel` (`cancelPrescription`), inventory routes (`listInventory`, `receiveStock`, `adjustStock`, `listStockMovements`), and formulary routes (`listDrugs`, `listDrugCategories`, `getDrug`, `createDrug`, `updateDrug`) now veto matching signed `deniedPermissions` action codes before existing role checks. Old tokens default to an empty deny list; role mappings and object policies are unchanged (NFR-SEC-02, SRS-SEC-12).
+- If a signed `permissions` array is present, its action-code allow-list must also include the route action before existing role checks; absence preserves legacy role-based access.
 ### Added
 - Service skeleton on the platform conventions: Express MVC layering (route → validator → controller → service →
   repository → model), response envelopes, English/French messages, `/health/live`, `/health/ready`, `/health`,

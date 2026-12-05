@@ -3,7 +3,7 @@ import { withTransaction } from '../db/pool.js';
 import { AppError, FieldErrors, forbidden, invalidCredentials, tokenInvalid } from '../http/errors.js';
 import { burnTime, hashPassword, passwordProblem, verifyPassword } from './passwords.js';
 import { open, seal } from './secret-box.js';
-import { MFA_CHALLENGE_SCOPE, hashRefreshToken, newRefreshToken, signAccessToken, verifyAccessToken } from './tokens.js';
+import { MFA_CHALLENGE_SCOPE, ROLES, hashRefreshToken, newRefreshToken, signAccessToken, verifyAccessToken } from './tokens.js';
 import { generateTotpSecret, matchTotp, otpauthUri } from './totp.js';
 
 const nonEmptyString = (v) => typeof v === 'string' && v.length > 0;
@@ -12,15 +12,17 @@ const nonEmptyString = (v) => typeof v === 'string' && v.length > 0;
  * Issues an access token and a refresh token for `user` inside `client`'s transaction.
  * `expiresAt` keeps a rotated session's original absolute expiry (SRS-SEC-01: 8 h from login).
  */
-async function issueSession(client, { keys, config }, user, { expiresAt = null } = {}) {
+async function issueSession(client, { keys, config }, user, { expiresAt = null, activeRole = user.role } = {}) {
   const refreshToken = newRefreshToken();
   const { rows: [row] } = await client.query(
-    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-     VALUES ($1, $2, COALESCE($3::timestamptz, NOW() + make_interval(secs => $4))) RETURNING token_id`,
-    [user.user_id, hashRefreshToken(refreshToken), expiresAt, config.refreshTokenTtlSec],
+    `INSERT INTO refresh_tokens (user_id, token_hash, active_role, expires_at)
+     VALUES ($1, $2, $3, COALESCE($4::timestamptz, NOW() + make_interval(secs => $5))) RETURNING token_id`,
+    [user.user_id, hashRefreshToken(refreshToken), activeRole, expiresAt, config.refreshTokenTtlSec],
   );
-  const accessToken = await signAccessToken(keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, user);
-  return { tokenId: row.token_id, accessToken, refreshToken, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer' };
+  const accessToken = await signAccessToken(
+    keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, user, { activeRole },
+  );
+  return { tokenId: row.token_id, accessToken, refreshToken, activeRole, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer' };
 }
 
 /**
@@ -76,7 +78,16 @@ async function completeLogin(deps, client, userId, audit, extraDetails = {}) {
 }
 
 const publicUser = (u) => ({
-  userId: u.user_id, username: u.username, fullName: u.full_name, role: u.role, mustChangePassword: u.must_change_password,
+  userId: u.user_id,
+  username: u.username,
+  fullName: u.full_name,
+  role: u.role,
+  roles: u.roles ?? [u.role],
+  profiles: u.profiles ?? [],
+  permissions: u.permissions ?? [],
+  deniedPermissions: u.denied_permissions ?? [],
+  activeRole: u.role,
+  mustChangePassword: u.must_change_password,
 });
 
 /** Revokes every live refresh token of a user (logout everywhere / deactivation / password change). */
@@ -249,7 +260,7 @@ export async function refresh(deps, body, audit) {
   }
   const outcome = await withTransaction(pool, async (client) => {
     const { rows: [row] } = await client.query(
-      `SELECT t.*, u.username, u.role, u.full_name, u.is_active, u.locked_at, u.must_change_password
+      `SELECT t.*, u.username, u.role, u.roles, u.profiles, u.permissions, u.denied_permissions, u.full_name, u.is_active, u.locked_at, u.must_change_password
          FROM refresh_tokens t JOIN users u USING (user_id)
         WHERE t.token_hash = $1 FOR UPDATE OF t`,
       [hashRefreshToken(body.refreshToken)],
@@ -272,7 +283,10 @@ export async function refresh(deps, body, audit) {
       return { error: true };
     }
 
-    const { tokenId, ...session } = await issueSession(client, deps, row, { expiresAt: row.expires_at });
+    const { tokenId, ...session } = await issueSession(client, deps, row, {
+      expiresAt: row.expires_at,
+      activeRole: row.active_role,
+    });
     await client.query(
       `UPDATE refresh_tokens SET revoked_at = NOW(), revoke_reason = 'ROTATED', replaced_by = $2 WHERE token_id = $1`,
       [row.token_id, tokenId],
@@ -282,6 +296,49 @@ export async function refresh(deps, body, audit) {
   });
   if (outcome.error) throw tokenInvalid();
   return outcome.session;
+}
+
+/** Changes the active portal role without granting roles or extending the refresh-session lifetime. */
+export async function switchRole({ pool, keys, config }, body, user) {
+  const e = new FieldErrors();
+  if (!ROLES.includes(body?.role)) e.add('role', 'INVALID_ROLE');
+  if (!nonEmptyString(body?.refreshToken)) e.add('refreshToken', 'REQUIRED');
+  e.throwIfAny();
+  if (!user.roles.includes(body.role)) throw forbidden();
+
+  const { rowCount } = await pool.query(
+    `UPDATE refresh_tokens SET active_role = $3
+      WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > NOW()`,
+    [hashRefreshToken(body.refreshToken), user.userId, body.role],
+  );
+  if (rowCount !== 1) throw tokenInvalid();
+
+  const accessToken = await signAccessToken(
+    keys,
+    { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec },
+    {
+      user_id: user.userId,
+      username: user.username,
+      role: body.role,
+      roles: user.roles,
+      profiles: user.profiles,
+      permissions: user.permissions,
+      denied_permissions: user.deniedPermissions,
+    },
+    { activeRole: body.role },
+  );
+  return {
+    accessToken,
+    activeRole: body.role,
+    expiresIn: config.accessTokenTtlSec,
+    user: {
+      username: user.username,
+      roles: user.roles,
+      profiles: user.profiles,
+      permissions: user.permissions,
+      deniedPermissions: user.deniedPermissions,
+    },
+  };
 }
 
 /**

@@ -44,9 +44,11 @@ sequenceDiagram
 
 ## 3. Admin User Provisioning & Role Assignment (`FR-IDN-06`)
 
-1. `ADMIN` submits `POST /api/v1/users` with `username`, `fullName`, `role`, optional `email`, and initial password (validated against `SRS-BRL-08`).
-2. `identity-svc` hashes password with `bcrypt` (cost ≥ 12), sets `mfaEnabled = (role == 'ADMIN')`, persists `User`, and writes `USER_CREATED` to `audit_logs`.
-3. Role modifications (`PUT /api/v1/users/{id}`) or deactivation (`isActive = false`) immediately revoke active refresh tokens for that user and write `ROLE_CHANGED` / `USER_DEACTIVATED` to `audit_logs`.
+1. `ADMIN` submits `POST /api/v1/users` with `username`, `fullName`, one or more existing `profiles`, the selected delivery channel, and its matching email or phone contact.
+2. `identity-svc` creates an inactive account, stores only a hash of a random invitation token, and sets a fixed 24-hour expiry. The configured delivery callback may send an email/SMS; when unavailable or unsuccessful, the API returns a manual activation link and an explicit delivery status. Resending revokes the previous pending invitation.
+3. The user opens the link, enters and confirms a password in the frontend, then submits `POST /api/v1/auth/activate`. The backend accepts only the token and password, marks the link consumed and activates the account. Activation does not sign the user in; the user then visits the login page.
+4. The Admin may combine role profiles and remove individual actions from their union. The Admin cannot add actions outside the selected profiles. Signed `permissions` and `deniedPermissions` claims are enforced by each Gateway-registered owning service in addition to its existing role and object-level checks.
+5. Profile/action changes and deactivation revoke refresh sessions and invalidate access tokens carrying superseded grants. User and invitation transitions are written to the append-only audit log.
 
 ---
 

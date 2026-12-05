@@ -27,8 +27,21 @@ export function createAuthMiddleware(config) {
         : Array.isArray(roleValue) && roleValue.every((role) => typeof role === 'string')
           ? roleValue
           : [];
+      const deniedPermissions = payload.deniedPermissions ?? [];
+      if (!Array.isArray(deniedPermissions) || deniedPermissions.some((action) => typeof action !== 'string')) {
+        return next(unauthorized());
+      }
+      if (payload.permissions !== undefined
+        && (!Array.isArray(payload.permissions) || payload.permissions.some((action) => typeof action !== 'string'))) {
+        return next(unauthorized());
+      }
 
-      req.auth = Object.freeze({ userId: subject, roles: Object.freeze(roles) });
+      req.auth = Object.freeze({
+        userId: subject,
+        roles: Object.freeze(roles),
+        ...(payload.permissions === undefined ? {} : { permissions: Object.freeze(payload.permissions) }),
+        deniedPermissions: Object.freeze(deniedPermissions),
+      });
       return next();
     } catch (error) {
       const code = error?.code;

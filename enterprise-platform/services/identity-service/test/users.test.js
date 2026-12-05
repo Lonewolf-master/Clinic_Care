@@ -30,36 +30,66 @@ const as = (token) => ({
 const userRow = async (id) => (await pool.query('SELECT * FROM users WHERE user_id = $1', [id])).rows[0];
 
 describe('POST /api/v1/users (FR-IDN-06)', () => {
-  it('creates a user with a generated one-time password that must be changed at first login', async () => {
-    const res = await as(adminToken).post('/api/v1/users', { username: 'Nurse_Bih', fullName: ' Bih Example ', role: 'NURSE', email: 'bih@example.org' });
+  it('creates an inactive invited user and activates with a single-use token', async () => {
+    const res = await as(adminToken).post('/api/v1/users', {
+      username: 'Nurse_Bih', fullName: ' Bih Example ', profiles: ['NURSE'], email: 'bih@example.org', deliveryChannel: 'EMAIL',
+    });
     expect(res.status).toBe(201);
-    expect(res.body.data.user).toMatchObject({ username: 'nurse_bih', fullName: 'Bih Example', role: 'NURSE', isActive: true, mustChangePassword: true, mfaEnabled: false });
-    expect(res.body.data.temporaryPassword).toMatch(/^.{16}$/);
+    expect(res.body.data.user).toMatchObject({
+      username: 'nurse_bih', fullName: 'Bih Example', role: 'NURSE', profiles: ['NURSE'],
+      isActive: false, activationStatus: 'PENDING', mfaEnabled: false,
+    });
+    expect(res.body.data.invitation).toMatchObject({ deliveryStatus: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' });
+    const activationToken = new URL(res.body.data.invitation.activationUrl).searchParams.get('token');
+    expect(activationToken).toEqual(expect.any(String));
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|password_hash|mfaSecret/);
 
-    const login = await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_bih', password: res.body.data.temporaryPassword });
-    expect(login.body.data).toMatchObject({ refreshToken: null, user: { mustChangePassword: true } });
+    const activation = await request(ctx.app).post('/api/v1/auth/activate').send({ token: activationToken, password: 'Bih-Strong-Pass-7!' });
+    expect(activation.status).toBe(200);
+    expect((await request(ctx.app).post('/api/v1/auth/activate').send({ token: activationToken, password: 'Bih-Strong-Pass-7!' })).status).toBe(410);
+    const login = await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_bih', password: 'Bih-Strong-Pass-7!' });
+    expect(login.status).toBe(200);
 
     const [audit] = await auditRows(pool, 'USER_CREATED');
-    expect(audit).toMatchObject({ user_id: admin.user_id, role: 'ADMIN', resource_id: res.body.data.user.userId, details: { role: 'NURSE', passwordGenerated: true } });
-    expect(JSON.stringify(audit)).not.toContain(res.body.data.temporaryPassword);
+    expect(audit).toMatchObject({ user_id: admin.user_id, role: 'ADMIN', resource_id: res.body.data.user.userId, details: { roles: ['NURSE'], profiles: ['NURSE'], accountStatus: 'INVITED' } });
+    expect(JSON.stringify(audit)).not.toContain(activationToken);
     expect((await userRow(res.body.data.user.userId)).created_by).toBe(admin.user_id);
   });
 
-  it('accepts an Admin-chosen password (not echoed) and flags MFA for ADMIN accounts', async () => {
-    const res = await as(adminToken).post('/api/v1/users', { username: 'admin_two', fullName: 'Admin Two', role: 'ADMIN', password: 'Chosen-Pass-4$' });
+  it('supports multiple selected profiles and restricts permissions to their union minus denied actions', async () => {
+    const res = await as(adminToken).post('/api/v1/users', {
+      username: 'doctor_nurse', fullName: 'Doctor Nurse', profiles: ['DOCTOR', 'NURSE'],
+      deniedPermissions: ['history'], email: 'doctor.nurse@example.org', deliveryChannel: 'EMAIL',
+    });
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ temporaryPassword: null, user: { mfaEnabled: true, mustChangePassword: true } });
+    expect(res.body.data.user).toMatchObject({
+      profiles: ['DOCTOR', 'NURSE'], roles: ['DOCTOR', 'NURSE'], deniedPermissions: ['history'],
+    });
+    expect(res.body.data.user.permissions).not.toContain('history');
+  });
+
+  it('flags MFA for an Admin profile and does not issue a password during account creation', async () => {
+    const res = await as(adminToken).post('/api/v1/users', {
+      username: 'admin_two', fullName: 'Admin Two', profiles: ['ADMIN'],
+      email: 'admin.two@example.org', deliveryChannel: 'EMAIL',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.user).toMatchObject({ mfaEnabled: true, mustChangePassword: false, isActive: false });
+    expect(res.body.data.temporaryPassword).toBeUndefined();
   });
 
   it('422 lists every invalid field', async () => {
-    const res = await as(adminToken).post('/api/v1/users', { username: 'ab', role: 'Lab Tech', email: 'nope', password: 'weak' });
+    const res = await as(adminToken).post('/api/v1/users', {
+      username: 'ab', fullName: '', profiles: ['Lab Tech'], email: 'nope', deliveryChannel: 'FAX',
+    });
     expect(res.status).toBe(422);
-    expect(res.body.error.fields.map((f) => f.field)).toEqual(['username', 'fullName', 'role', 'email', 'password']);
+    expect(res.body.error.fields.map((f) => f.field)).toEqual(['username', 'fullName', 'email', 'deliveryChannel', 'profiles']);
   });
 
   it('409 ERR_DUPLICATE for a taken username (case-insensitive)', async () => {
-    const res = await as(adminToken).post('/api/v1/users', { username: 'ADMIN_ONE', fullName: 'X', role: 'NURSE' });
+    const res = await as(adminToken).post('/api/v1/users', {
+      username: 'ADMIN_ONE', fullName: 'X', profiles: ['NURSE'], email: 'x@example.org', deliveryChannel: 'EMAIL',
+    });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({ code: 'ERR_DUPLICATE', message: 'That username is already taken' });
   });
@@ -125,15 +155,17 @@ describe('PUT /api/v1/users/{id}', () => {
     const nurse = await createUser(pool, { username: 'nurse_amina' });
     const login = (await request(ctx.app).post('/api/v1/auth/login').send({ username: 'nurse_amina', password: PASSWORD })).body.data;
 
-    const res = await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, { role: 'ADMIN', fullName: 'Amina Promoted' });
+    const res = await as(adminToken).put(`/api/v1/users/${nurse.user_id}`, { profiles: ['ADMIN'], fullName: 'Amina Promoted' });
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ role: 'ADMIN', fullName: 'Amina Promoted', mfaEnabled: true });
     expect((await request(ctx.app).post('/api/v1/auth/refresh').send({ refreshToken: login.refreshToken })).status).toBe(401);
-    // the old token still says NURSE, but authorisation uses the stored role
+    // Access tokens minted for a previous profile bundle are refused immediately.
     expect(decodeJwt(login.accessToken).role).toBe('NURSE');
-    expect((await as(login.accessToken).get('/api/v1/users')).status).toBe(200);
+    expect((await as(login.accessToken).get('/api/v1/users')).status).toBe(401);
+    const promotedToken = await tokenFor('nurse_amina');
+    expect((await as(promotedToken).get('/api/v1/users')).status).toBe(200);
 
-    expect((await auditRows(pool, 'ROLE_CHANGED'))[0].details).toMatchObject({ from: 'NURSE', to: 'ADMIN', revokedSessions: 1 });
+    expect((await auditRows(pool, 'ROLE_CHANGED'))[0].details).toMatchObject({ from: ['NURSE'], to: ['ADMIN'], primaryRole: 'ADMIN', revokedSessions: 1 });
     expect((await auditRows(pool, 'USER_UPDATED'))[0].details).toEqual({ fields: ['fullName'] });
   });
 

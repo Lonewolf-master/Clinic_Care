@@ -1,15 +1,28 @@
 import express from 'express';
 import { auditContext } from '../audit/records.js';
 import { authenticate } from '../auth/authenticate.js';
-import { changePassword, login, logout, refresh, setupMfa, verifyMfa } from '../auth/session.js';
+import { changePassword, login, logout, refresh, setupMfa, switchRole, verifyMfa } from '../auth/session.js';
 import { sendSuccess } from '../http/envelope.js';
 import { asyncHandler } from '../http/errors.js';
+import { activateInvitation } from '../users/invitations.js';
+import { getUser } from '../users/service.js';
 
 /** /api/v1/auth/* — INT-IDN-01..03 and derived auth routes (api.md). */
 export function authRoutes(deps) {
   const router = express.Router();
 
   router.post('/login', asyncHandler(async (req, res) => sendSuccess(req, res, await login(deps, req.body, auditContext(req)))));
+
+  router.post('/activate', asyncHandler(async (req, res) =>
+    sendSuccess(req, res, await activateInvitation(deps, req.body, auditContext(req)))));
+
+  router.get('/me', authenticate(deps), asyncHandler(async (req, res) =>
+    sendSuccess(req, res, {
+      user: { ...await getUser(deps, req.user.userId), activeRole: req.user.activeRole },
+    })));
+
+  router.post('/switch-role', authenticate(deps), asyncHandler(async (req, res) =>
+    sendSuccess(req, res, await switchRole(deps, req.body, req.user))));
 
   router.post('/refresh', asyncHandler(async (req, res) => sendSuccess(req, res, await refresh(deps, req.body, auditContext(req)))));
 

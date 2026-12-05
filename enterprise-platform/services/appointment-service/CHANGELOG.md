@@ -3,6 +3,9 @@
 All notable changes to **appointment-service** (ClinicCare M2 — Appointment & Queue Management) are documented here.
 
 ## [Unreleased]
+### Security
+- The existing `POST /api/appointments` (`bookAppointment`), `GET /api/appointments` (`listAppointments`), `PUT /api/appointments/{id}/checkin` (`checkInAppointment`), queue actions (`getQueue`, `streamQueue`, `addWalkIn`, `callPatient`, `cancelQueueEntry`), appointment lifecycle/history actions (`cancelAppointment`, `rescheduleAppointment`, `getAppointmentHistory`, `markNoShow`), and schedule configuration (`getScheduleConfig`, `updateScheduleConfig`) now veto matching signed `deniedPermissions` action codes before the unchanged role matrix. Missing claims remain compatible as an empty deny list; Doctor ownership and object-level checks are unchanged (NFR-SEC-02, SRS-SEC-03).
+- When signed `permissions` is present, each action above must be included before the unchanged role and Doctor ownership checks; absence retains legacy role-based access.
 ### Changed
 - **BREAKING CHANGE:** role names follow identity-svc (M9): `DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN` (were `Doctor`, `Nurse`, `Lab Tech`, `Pharmacy Tech`, `Cashier`, `Admin`). Tokens with the old names are refused (401). Migration: issue tokens from identity-svc. Permission matrix unchanged.
 - Doctor lookup calls identity-svc `GET /api/v1/users/{id}` (was `/api/users/{id}`) with `X-Internal-Token` (`IDENTITY_INTERNAL_TOKEN`) instead of the caller's token; deactivated doctors count as not found.

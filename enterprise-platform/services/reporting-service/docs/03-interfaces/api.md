@@ -16,6 +16,8 @@ Success responses use `{ "data": ..., "meta": { "correlationId": "...", "project
 | `POST /api/v1/reports/export` | Admin; Doctor clinical-only | CSV, PDF, or XLSX in EN/FR for attendance, morbidity, finance, lab, pharmacy, and wait-time reports |
 | `GET /health/live` | Public | Process liveness only |
 | `GET /health/ready` | Any authenticated role | Database/schema readiness |
+
+Signed action codes map to `REPORT_DASHBOARD`, `REPORT_CLINICAL_ATTENDANCE`, `REPORT_CLINICAL_MORBIDITY`, `REPORT_FINANCIAL_REVENUE`, `REPORT_LAB_TAT`, `REPORT_PHARMACY`, `REPORT_WAIT_TIMES`, and `REPORT_EXPORT`, respectively, in the order of the report operations listed above. If the optional signed `permissions` claim is present, it must include the action; `deniedPermissions` can veto it. Both checks precede role authorization; missing allow-lists preserve existing role behavior.
 | `GET /docs`, `/docs/openapi.json` | Public in development only | API docs; disabled in production |
 
 Financial reports omit and mark unavailable billed gross, discount, outstanding receivable, credit-note, and departmental attribution because the approved source contracts do not supply those dimensions. Pharmacy reports do not invent current stock valuation, low-stock, or expiry counts. Active queue length and departmental wait-time attribution are unavailable.

@@ -1,6 +1,7 @@
 import { SYSTEM_ROLE, SYSTEM_USER_ID, recordAudit } from '../audit/records.js';
 import { hashPassword, passwordProblem } from '../auth/passwords.js';
 import { withTransaction } from '../db/pool.js';
+import { effectivePermissions } from '../permissions/catalog.js';
 
 const USERNAME = /^[a-z0-9_]{4,50}$/;
 
@@ -11,7 +12,7 @@ const USERNAME = /^[a-z0-9_]{4,50}$/;
  * Returns 'created' | 'exists' | 'skipped'.
  */
 export async function ensureBootstrapAdmin({ pool, config, logger }) {
-  const { rows } = await pool.query(`SELECT 1 FROM users WHERE role = 'ADMIN' LIMIT 1`);
+  const { rows } = await pool.query(`SELECT 1 FROM users WHERE roles @> ARRAY['ADMIN']::text[] LIMIT 1`);
   if (rows.length) return 'exists';
 
   const { username, password, fullName } = config.bootstrapAdmin;
@@ -26,12 +27,15 @@ export async function ensureBootstrapAdmin({ pool, config, logger }) {
   return withTransaction(pool, async (client) => {
     // Serialises replicas starting together; the second one then sees the Admin and stops.
     await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('identity-bootstrap-admin', 0))`);
-    const { rows: again } = await client.query(`SELECT 1 FROM users WHERE role = 'ADMIN' LIMIT 1`);
+    const { rows: again } = await client.query(`SELECT 1 FROM users WHERE roles @> ARRAY['ADMIN']::text[] LIMIT 1`);
     if (again.length) return 'exists';
     const { rows: [admin] } = await client.query(
-      `INSERT INTO users (username, password_hash, role, full_name, mfa_enabled, must_change_password)
-       VALUES ($1, $2, 'ADMIN', $3, TRUE, TRUE) RETURNING user_id`,
-      [username, hash, fullName],
+      `INSERT INTO users
+         (username, password_hash, role, roles, profiles, permissions, denied_permissions, full_name,
+          mfa_enabled, must_change_password, activated_at)
+       VALUES ($1, $2, 'ADMIN', ARRAY['ADMIN']::text[], ARRAY['ADMIN'], $3, '{}', $4, TRUE, TRUE, NOW())
+       RETURNING user_id`,
+      [username, hash, effectivePermissions(['ADMIN']), fullName],
     );
     await recordAudit(client, {
       actorId: SYSTEM_USER_ID, actorRole: SYSTEM_ROLE, action: 'USER_CREATED', resourceType: 'USER',

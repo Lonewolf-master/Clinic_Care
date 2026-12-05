@@ -68,6 +68,34 @@ describe('role access matrix (§1.4)', () => {
 describe('authentication', () => {
   const app = buildApp();
 
+  it('vetoes a denied action for an otherwise permitted role while allowing other actions', async () => {
+    const token = await bearer({ role: 'NURSE', deniedPermissions: ['CHECK_IN'] });
+    const denied = await request(app).get('/api/probe/CHECK_IN').set('Authorization', token);
+    const unaffected = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', token);
+
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('FORBIDDEN');
+    expect(unaffected.status).toBe(200);
+  });
+
+  it('limits a NURSE to the narrow Reception allow-list before role checks', async () => {
+    const token = await bearer({
+      role: 'NURSE',
+      permissions: ['register', 'search', 'BOOK_APPOINTMENT', 'CHECK_IN', 'VIEW_QUEUE'],
+    });
+    const allowedAppointmentAction = await request(app).get('/api/probe/BOOK_APPOINTMENT').set('Authorization', token);
+    const allowedQueueAction = await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', token);
+    const excludedNurseAction = await request(app).get('/api/probe/MODIFY_APPOINTMENT').set('Authorization', token);
+
+    expect(allowedAppointmentAction.status).toBe(200);
+    expect(allowedQueueAction.status).toBe(200);
+    expect(excludedNurseAction.status).toBe(403);
+  });
+
+  it('keeps legacy tokens without deniedPermissions working', async () => {
+    expect((await request(app).get('/api/probe/VIEW_QUEUE').set('Authorization', await bearer({ role: 'NURSE' }))).status).toBe(200);
+  });
+
   it('rejects a request with no token with 401', async () => {
     const res = await request(app).get('/api/probe/VIEW_QUEUE');
     expect(res.status).toBe(401);
