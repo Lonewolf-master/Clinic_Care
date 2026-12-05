@@ -40,3 +40,13 @@ npx vitest run                             # needs local Postgres on localhost:5
 - Probes: `GET /health/live`, `GET /health/ready` (database + migrations). Docker `HEALTHCHECK` uses ready.
 - Logs: one JSON line per entry on stdout (`service: identity-svc`, `correlationId`); passwords, tokens and secrets are never logged.
 - A user locked out (`users.locked_at` set) can only be unlocked by an Admin endpoint (batch 2). Until then: `UPDATE identity_svc.users SET locked_at = NULL, failed_login_count = 0 WHERE username = '...';` and record why.
+
+## 5. EC2 image deployment
+
+The repository's main-only deployment workflow builds and publishes the Identity Service image and deploys it beside the Gateway. Configure these GitHub Actions production environment secrets before merging/deploying:
+
+- `PROD_IDENTITY_JWT_PRIVATE_KEY`: stable RS256 PKCS#8 private key. Keep it stable across deploys so existing tokens remain verifiable; multiline PEM is accepted.
+- `PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME`: 4-50 lowercase letters, digits, or underscores.
+- `PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD`: at least 8 characters with uppercase, digit, and special character, per `SRS-BRL-08`.
+
+The Identity database URL is derived from `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, and points to the Compose hostname `postgres`. Optionally set the GitHub Actions variable `PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME` (defaults to `Wisdom`). The bootstrap Admin is created once if none exists and must change the password at first login. The login uses the username, not the email address. The workflow only deploys on `main`; pushing a feature branch does not update EC2.

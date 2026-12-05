@@ -3,6 +3,9 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Changed
+- EC2 production deployment now builds and runs Identity Service, routes Gateway identity endpoints to it, derives its DB URL from existing Postgres settings, and injects RS256/bootstrap credentials from GitHub Actions secrets; only pushes to `main` deploy.
+
 ### Added
 - Identity invitation delivery now supports direct Brevo transactional email and prepared SMS delivery configuration; `.env`/Docker Compose wiring includes the Brevo API key, sender identity, and activation base URL.
 
