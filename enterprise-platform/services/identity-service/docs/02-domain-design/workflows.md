@@ -1,6 +1,6 @@
 # Workflows — Module M9 (Identity, Access Management, and Audit)
 
-## 1. Login, Lockout & MFA Workflow (`FR-IDN-01`, `FR-IDN-04`, `FR-IDN-05`)
+## 1. Login Throttling & MFA Workflow (`FR-IDN-01`, `FR-IDN-04`, `FR-IDN-05`)
 
 ```mermaid
 sequenceDiagram
@@ -10,23 +10,20 @@ sequenceDiagram
     participant DB as identity_svc DB
 
     U->>GW: POST /api/v1/auth/login (username, password)
-    GW->>IDN: Forward with X-Correlation-ID & sourceIp
+    GW->>GW: Allow up to 10 login/MFA requests per client IP per 15 minutes
+    GW->>IDN: Forward with X-Correlation-ID & canonical sourceIp
     IDN->>DB: Lookup user by username
     alt User not found OR inactive OR bcrypt mismatch
-        IDN->>DB: If user exists, increment failed_login_count (lock if == 5)
         IDN->>DB: Append AuditLog (LOGIN_FAILURE, sourceIp, outcome=FAILURE)
         IDN-->>U: 401 "Invalid username or password" (generic, SRS-ERR-07)
-    else Account locked (locked_at != NULL)
-        IDN->>DB: Append AuditLog (LOGIN_BLOCKED_LOCKED, outcome=DENIED)
-        IDN-->>U: 403 / 423 Account locked — contact Admin
     else Password valid & role == ADMIN & MFA required (OD-02)
         IDN-->>U: 200 { mfaRequired: true, challengeToken }
         U->>IDN: POST /api/v1/auth/mfa/verify (challengeToken, otp)
-        IDN->>DB: Verify TOTP/OTP -> reset failed_login_count=0, set last_login_at
+        IDN->>DB: Verify TOTP/OTP and set last_login_at
         IDN->>DB: Append AuditLog (LOGIN_SUCCESS, outcome=SUCCESS)
         IDN-->>U: 200 { accessToken (15m), refreshToken (8h) }
     else Password valid & non-Admin (or MFA disabled)
-        IDN->>DB: Reset failed_login_count=0, set last_login_at
+        IDN->>DB: Set last_login_at
         IDN->>DB: Append AuditLog (LOGIN_SUCCESS, outcome=SUCCESS)
         IDN-->>U: 200 { accessToken, refreshToken, mustChangePassword }
     end

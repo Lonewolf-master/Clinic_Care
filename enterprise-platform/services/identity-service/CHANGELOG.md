@@ -9,6 +9,8 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ### Changed
 - Added the Identity Service to the main-only EC2 image deployment with health-gated Gateway routing, a Postgres-derived DB URL, and GitHub-secret-backed RS256 and bootstrap Admin configuration.
+- Production deployment now passes Brevo email settings from the GitHub `production` environment; the API key is supplied as a secret and sender/frontend values as variables.
+- Removed per-account failed-login lockout in favor of Gateway throttling (10 requests per client IP per 15 minutes). Migration `010_remove_account_lockout.sql` clears legacy locks and records system audit entries.
 
 ### Added
 - Direct Brevo transactional-email delivery for one-time account activation invitations, with a ClinicCare welcome page and activation button. Brevo is keyed by `BREVO_API_KEY`; the sender name/email come from `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME`.
@@ -21,7 +23,7 @@ All notable changes to this service. Format: Keep a Changelog.
 - Tests for invitation activation and one-use behavior, effective permissions, role claims, OpenAPI routing, and signed permission enforcement.
 - Service replaced the generated scaffold with the platform structure (ES modules, Express, `pg`, `jose`, `bcryptjs`), port 3002, private schema `identity_svc`.
 - Migrations `001`–`004`: enums, `users`, `refresh_tokens` (hashed, rotation chain), append-only `audit_logs` (UPDATE/DELETE/TRUNCATE blocked by triggers, SRS-SEC-10), `processed_events`.
-- `POST /api/v1/auth/login` (INT-IDN-01): generic 401 for every bad login (SRS-ERR-07), lockout on the 5th consecutive failure (SRS-BRL-09), restricted password-change token after an Admin reset (SRS-SEC-09).
+- `POST /api/v1/auth/login` (INT-IDN-01): generic 401 for every bad login (SRS-ERR-07), Gateway 429 throttling (SRS-BRL-09), restricted password-change token after an Admin reset (SRS-SEC-09).
 - `POST /api/v1/auth/refresh` (INT-IDN-02) with rotation and reuse detection; `POST /api/v1/auth/logout` (INT-IDN-03); `POST /api/v1/auth/change-password` (SRS-BRL-08).
 - RS256 access tokens (`sub`, `username`, `role`, `iss`, `iat`, `exp`, `jti`) and `GET /api/v1/auth/jwks`; HS256 supported with a ≥ 256-bit secret.
 - Audit entries for every login outcome, lock, refresh, logout and password change, with source IP and correlation id; no passwords or tokens.

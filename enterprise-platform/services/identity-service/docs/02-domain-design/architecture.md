@@ -36,8 +36,9 @@ flowchart LR
    - `/api/v1/audit-logs/*` (Admin read/filter/export; internal append endpoint)
    - Standard `SRS-ERR-01` / `SRS-INT-11` envelope + `X-Correlation-ID` propagation.
 2. **Application Services:**
-   - `AuthService`: Password verification (`bcrypt ≥ 12`), lockout counter (`0..5`), JWT/refresh token issuance & rotation, MFA verification (`OD-02`).
-   - `UserAdminService`: User provisioning, role updates, deactivation (revoking active tokens), Admin password reset (`SRS-SEC-09`), account unlock (`FR-IDN-05`).
+   - `AuthService`: Password verification (`bcrypt ≥ 12`), JWT/refresh token issuance & rotation, MFA verification (`OD-02`).
+   - API Gateway: Temporary login/MFA throttle of 10 requests per client IP per 15-minute window (`FR-IDN-05`, `SRS-BRL-09`).
+   - `UserAdminService`: User provisioning, role updates, deactivation (revoking active tokens), Admin password reset (`SRS-SEC-09`); legacy account-unlock endpoint retained for compatibility.
    - `AuditService`: Append-only writer, query/filter engine, Admin-only audited export (`SRS-SEC-14`).
 3. **Persistence Layer (`identity_svc` schema):**
    - PostgreSQL repositories + outbox/event consumer for cross-service audit events.

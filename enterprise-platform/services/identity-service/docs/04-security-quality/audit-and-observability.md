@@ -4,7 +4,7 @@
 
 `identity-svc` maintains the central, append-only audit log for ClinicCare:
 - **Mandatory Audited Events:**
-  - All authentication events (`LOGIN_SUCCESS`, `LOGIN_FAILURE`, `ACCOUNT_LOCKED`, `ACCOUNT_UNLOCKED`, `TOKEN_REFRESH`, `LOGOUT`, `MFA_CHALLENGE_SUCCESS/FAILURE`).
+  - All authentication events (`LOGIN_SUCCESS`, `LOGIN_FAILURE`, legacy `ACCOUNT_UNLOCKED`, `TOKEN_REFRESH`, `LOGOUT`, `MFA_CHALLENGE_SUCCESS/FAILURE`).
   - All user & role administration (`USER_CREATED`, `USER_UPDATED`, `ROLE_CHANGED`, `USER_DEACTIVATED`, `PASSWORD_RESET_BY_ADMIN`, `PASSWORD_CHANGED`).
   - All clinical record writes (`SRS-SEC-11`), payment transactions, sync conflict events (`SRS-INT-42`), and Admin CSV/PDF data exports (`SRS-SEC-14`).
 - **Retention & Immutability:** Retained **≥ 7 years**; `UPDATE` and `DELETE` forbidden at API, DB privilege, and trigger levels.

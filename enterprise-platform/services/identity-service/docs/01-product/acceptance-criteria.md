@@ -27,9 +27,9 @@ Derived from `CC-SRS-v1.0` §4.9, §10, §11, §14, and §15.
 - `ADMIN` login requires completing MFA challenge (`TOTP RFC 6238` or `SMS OTP` once `OD-02` is resolved) before issuing full-privilege session tokens.
 - `mfaSecret` is encrypted at rest and never exposed in any API response (`SRS §8.2`).
 
-### `FR-IDN-05` & `SRS-BRL-09` — Account Lockout & Unlock
-- Each failed login increments `failedLoginCount`. On the 5th consecutive failure, `lockedAt` is set and subsequent login attempts are rejected even with the correct password until Admin unlocks.
-- Only `ADMIN` can unlock a locked account, and a non-empty `reason` is mandatory and recorded in `audit_logs`.
+### `FR-IDN-05` & `SRS-BRL-09` — Login Throttling
+- Failed login or MFA attempts never lock an individual account. The API Gateway allows 10 login/MFA requests from one client IP in a 15-minute window; further requests receive HTTP 429 with `Retry-After` until the window expires.
+- Legacy `locked_at` and `failed_login_count` values are cleared by migration `010_remove_account_lockout.sql`; each legacy locked account receives a system audit entry.
 
 ### `FR-IDN-06` & `SRS-SEC-09` — User Management & Password Reset
 - `ADMIN` can create users (with unique lowercase alphanumeric + `_` username ≥ 4 chars), update profile/role, deactivate (`isActive = false`, revoking active refresh tokens), and trigger forgotten-password reset.

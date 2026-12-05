@@ -25,32 +25,6 @@ async function issueSession(client, { keys, config }, user, { expiresAt = null, 
   return { tokenId: row.token_id, accessToken, refreshToken, activeRole, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer' };
 }
 
-/**
- * One failed attempt (wrong password or wrong MFA code) towards lockout (FR-IDN-05, SRS-BRL-09).
- * data-integrity.md §2: row-locked read-then-update, so concurrent failures are counted exactly and
- * `lockedNow` is true for exactly one request (one ACCOUNT_LOCKED audit row) even when many race.
- */
-async function countFailedAttempt({ pool, config }, user, audit) {
-  const counted = await withTransaction(pool, async (client) => {
-    const { rows: [before] } = await client.query('SELECT locked_at FROM users WHERE user_id = $1 FOR UPDATE', [user.user_id]);
-    const { rows: [after] } = await client.query(
-      `UPDATE users
-          SET failed_login_count = LEAST(failed_login_count + 1, $2),
-              locked_at = CASE WHEN failed_login_count + 1 >= $2 THEN COALESCE(locked_at, NOW()) ELSE locked_at END
-        WHERE user_id = $1
-        RETURNING failed_login_count, locked_at`,
-      [user.user_id, config.maxFailedLogins],
-    );
-    return { failedLoginCount: after.failed_login_count, lockedNow: !before.locked_at && Boolean(after.locked_at) };
-  });
-  if (counted.lockedNow) {
-    await recordAudit(pool, {
-      ...audit, actorId: user.user_id, actorRole: user.role, action: 'ACCOUNT_LOCKED', resourceType: 'USER',
-      resourceId: user.user_id, outcome: 'DENIED', details: { failedLoginCount: counted.failedLoginCount },
-    });
-  }
-}
-
 /** Admin MFA applies when TOTP is switched on and the account is flagged (FR-IDN-04, OD-02). */
 export const mfaRequired = (config, user) => config.mfaMethod === 'TOTP' && user.mfa_enabled;
 
@@ -103,10 +77,9 @@ export async function revokeAllSessions(client, userId, reason) {
  * POST /api/v1/auth/login — INT-IDN-01, FR-IDN-01, FR-IDN-05, SRS-BRL-09, SRS-ERR-07.
  *
  * Order of checks (workflows.md §1): an unknown user, an inactive user and a wrong password all
- * give the same 401 "Invalid username or password" after the same bcrypt work. A wrong password
- * counts towards lockout atomically; the 5th consecutive failure locks the account. Only when the
- * password is right does a locked account get told it is locked (403), so lock state is not
- * revealed to someone guessing. Every outcome is audited, failures included.
+ * give the same 401 "Invalid username or password" after the same bcrypt work. The Gateway applies
+ * temporary per-client-IP throttling; failed attempts never lock an individual account. Every
+ * outcome is audited, failures included.
  */
 export async function login(deps, body, audit) {
   const { pool, config } = deps;
@@ -134,20 +107,10 @@ export async function login(deps, body, audit) {
   if (!user.is_active) throw await fail('INACTIVE');
 
   if (!passwordOk) {
-    await countFailedAttempt(deps, user, audit);
-    throw await fail(user.locked_at ? 'BAD_PASSWORD_WHILE_LOCKED' : 'BAD_PASSWORD');
+    throw await fail('BAD_PASSWORD');
   }
 
-  if (user.locked_at) {
-    await recordAudit(pool, {
-      ...audit, actorId: user.user_id, actorRole: user.role, action: 'LOGIN_BLOCKED_LOCKED', resourceType: 'SESSION',
-      resourceId: user.user_id, outcome: 'DENIED',
-    });
-    throw forbidden('ACCOUNT_LOCKED');
-  }
-
-  // FR-IDN-04: an Admin with MFA gets a short challenge token instead of a session. The failed-login
-  // counter is NOT reset here, so wrong codes and repeated password logins cannot dodge the lockout.
+  // FR-IDN-04: an Admin with MFA gets a short challenge token instead of a session.
   // A pending password change comes first; MFA is asked at the next login.
   if (mfaRequired(config, user) && !user.must_change_password) {
     await recordAudit(pool, {
@@ -163,7 +126,7 @@ export async function login(deps, body, audit) {
   return withTransaction(pool, (client) => completeLogin(deps, client, user.user_id, audit));
 }
 
-/** Verifies an MFA challenge token; the user must still be active and unlocked. */
+/** Verifies an MFA challenge token; the user must still be active. */
 async function challengeUser({ pool, keys, config }, challengeToken) {
   let claims;
   try {
@@ -174,7 +137,6 @@ async function challengeUser({ pool, keys, config }, challengeToken) {
   if (claims.scope !== MFA_CHALLENGE_SCOPE) throw tokenInvalid();
   const { rows: [user] } = await pool.query('SELECT * FROM users WHERE user_id = $1', [claims.sub]);
   if (!user || !user.is_active || !mfaRequired(config, user)) throw tokenInvalid();
-  if (user.locked_at) throw forbidden('ACCOUNT_LOCKED');
   return user;
 }
 
@@ -224,7 +186,6 @@ export async function verifyMfa(deps, body, audit) {
   const step = matchTotp(secret, String(body.code).trim(), { lastStep: user.mfa_last_step === null ? null : Number(user.mfa_last_step) });
   const fail = async (reason) => {
     await recordAudit(deps.pool, { ...actor, action: 'MFA_FAILURE', resourceType: 'SESSION', resourceId: user.user_id, outcome: 'FAILURE', details: { reason } });
-    await countFailedAttempt(deps, user, audit);
     return new AppError(401, 'ERR_TOKEN_INVALID', 'MFA_CODE_INVALID');
   };
   if (step === null) throw await fail('BAD_CODE');
@@ -233,7 +194,7 @@ export async function verifyMfa(deps, body, audit) {
     // Accept each time step once, even under concurrent requests with the same code.
     const { rowCount } = await client.query(
       `UPDATE users SET mfa_last_step = $2, mfa_enrolled_at = COALESCE(mfa_enrolled_at, NOW())
-        WHERE user_id = $1 AND locked_at IS NULL AND (mfa_last_step IS NULL OR mfa_last_step < $2)`,
+        WHERE user_id = $1 AND (mfa_last_step IS NULL OR mfa_last_step < $2)`,
       [user.user_id, step],
     );
     if (!rowCount) return null;
@@ -260,7 +221,7 @@ export async function refresh(deps, body, audit) {
   }
   const outcome = await withTransaction(pool, async (client) => {
     const { rows: [row] } = await client.query(
-      `SELECT t.*, u.username, u.role, u.roles, u.profiles, u.permissions, u.denied_permissions, u.full_name, u.is_active, u.locked_at, u.must_change_password
+      `SELECT t.*, u.username, u.role, u.roles, u.profiles, u.permissions, u.denied_permissions, u.full_name, u.is_active, u.must_change_password
          FROM refresh_tokens t JOIN users u USING (user_id)
         WHERE t.token_hash = $1 FOR UPDATE OF t`,
       [hashRefreshToken(body.refreshToken)],
@@ -278,7 +239,7 @@ export async function refresh(deps, body, audit) {
       }
       return { error: true };
     }
-    if (row.expires_at <= new Date() || !row.is_active || row.locked_at || row.must_change_password) {
+    if (row.expires_at <= new Date() || !row.is_active || row.must_change_password) {
       await client.query(`UPDATE refresh_tokens SET revoked_at = NOW(), revoke_reason = 'INVALIDATED' WHERE token_id = $1`, [row.token_id]);
       return { error: true };
     }

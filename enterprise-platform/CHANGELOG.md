@@ -8,7 +8,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 - EC2 production deployment now builds and runs Identity Service, routes Gateway identity endpoints to it, derives its DB URL from existing Postgres settings, and injects RS256/bootstrap credentials from GitHub Actions secrets; only pushes to `main` deploy.
 
 ### Added
-- Identity invitation delivery now supports direct Brevo transactional email and prepared SMS delivery configuration; `.env`/Docker Compose wiring includes the Brevo API key, sender identity, and activation base URL.
+- Identity invitation delivery supports direct Brevo transactional email; production deployment sources the API key from a GitHub Actions secret and sender identity/activation base URL from production variables.
 
 ### Fixed
 - docker-compose: the gateway gets `APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL` (the names `services.json` reads); with the old `*_SVC_URL` names it fell back to `localhost` inside Docker and could not reach any service.

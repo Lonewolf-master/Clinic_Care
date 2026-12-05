@@ -12,7 +12,7 @@ Store all secrets, keys, and policy thresholds in environment configuration—ne
 | `REFRESH_TOKEN_TTL_SEC` | `28800` *(8 hr `[PROPOSED]`)* | `SRS-SEC-01`, `OD-09` |
 | `IDLE_TIMEOUT_SEC` | `1800` *(30 min `[PROPOSED]`)* | Frontend idle lock (`SRS-INT-10`, `OD-09`) |
 | `BCRYPT_COST` | `12` | Minimum cost factor (`SRS-SEC-08`) |
-| `MAX_FAILED_LOGINS` | `5` | Lockout threshold (`FR-IDN-05`, `SRS-BRL-09`) |
+| Login/MFA throttle | 10 requests per client IP per 15-minute window | Enforced in API Gateway for login and MFA verification (`FR-IDN-05`, `SRS-BRL-09`); returns HTTP 429 with `Retry-After`. |
 | `MFA_METHOD` | `NONE` \| `TOTP` \| `SMS_OTP` | Controlled by `OD-02` (`FR-IDN-04`) |
 | `MFA_ENCRYPTION_KEY` | 32-byte AES-256 key | Encrypts `users.mfa_secret_encrypted` (`SRS-SEC-06`) |
 | `EVENT_BUS_MODE` | `http` \| `broker` | `OD-08` event transport |
@@ -31,13 +31,14 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `JWT_PRIVATE_KEY`, `JWT_KEY_ID`, `JWT_ISSUER` | none, key thumbprint, `identity-svc` | PKCS#8 PEM, newlines as `\n`. Without it a temporary key is used (refused when `NODE_ENV=production`) |
 | `ACCESS_TOKEN_TTL_SEC` / `REFRESH_TOKEN_TTL_SEC` / `IDLE_TIMEOUT_SEC` | 900 / 28800 / 1800 | [PROPOSED], OD-09 |
 | `BCRYPT_COST` | 12 | values below 12 refused (SRS-SEC-08) |
-| `MAX_FAILED_LOGINS` | 5 | values above 5 refused (SRS-BRL-09; schema caps the counter at 5) |
+| `MAX_FAILED_LOGINS` | removed | Superseded by the Gateway's 10-per-IP-per-15-minute login/MFA throttle. |
 | `MFA_METHOD` | `NONE` | `TOTP` = authenticator-app codes for Admins (FR-IDN-04); `SMS_OTP` refused until OD-02/OD-05 |
 | `MFA_ENCRYPTION_KEY` | none | Required with `TOTP`: 32 bytes (hex or base64), AES-256-GCM key for stored secrets. Losing it forces every Admin to re-enrol |
 | `MFA_ISSUER_LABEL` / `MFA_CHALLENGE_TTL_SEC` | `ClinicCare` / 300 | Name shown in the authenticator app / lifetime of the password-step challenge token |
 | `BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_FULL_NAME` | empty | first Admin only |
 | Production bootstrap settings | GitHub Actions environment secrets `PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME` and `PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD`; variable `PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME` | EC2 deployment writes these into its private `.env`; use a lowercase 4-50 character username and password meeting `SRS-BRL-08`. Secrets are never committed. The initial Admin must change the password at first login. |
 | `IDENTITY_DATABASE_URL` / `IDENTITY_JWT_PRIVATE_KEY` | required by production Compose | Workflow derives `IDENTITY_DATABASE_URL` from the existing `POSTGRES_*` deployment settings, URL-encoding credentials for Compose host `postgres`. Set GitHub Actions secret `PROD_IDENTITY_JWT_PRIVATE_KEY` (stable RS256 PKCS#8 private key with `\n` line breaks). |
+| Production Brevo email | GitHub Actions production secret `PROD_IDENTITY_BREVO_API_KEY`; variables `PROD_IDENTITY_BREVO_SENDER_EMAIL`, `PROD_IDENTITY_BREVO_SENDER_NAME`, `PROD_IDENTITY_INVITATION_BASE_URL` | The deploy workflow passes these into Identity. The activation base URL must be the public HTTPS frontend origin. Never commit the API key. |
 | `INTERNAL_SERVICE_TOKEN` | empty | ≥ 32 bytes; required for `/api/v1/internal/*` and service reads of `GET /users/{id}` (header `X-Internal-Token`). Empty = refused |
 | `INVITATION_BASE_URL` | `http://localhost:5173` outside production; required in production | Public frontend origin used to build activation links. Production must use HTTPS. |
 | `INVITATION_DELIVERY_URL` | empty | Optional HTTPS callback that accepts `{ channel, recipient, subject, message }` and returns a successful HTTP status after accepting delivery. |

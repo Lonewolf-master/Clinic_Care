@@ -20,7 +20,7 @@ Extracted from `CC-SRS-v1.0` Section 17 (`OD-01`–`OD-10`), Section 4.9, and Se
 ## 2. `[PROPOSED]` Items Requiring Product Owner Confirmation
 
 1. **`FR-IDN-01` / `SRS-SEC-01`:** Access token `15 min` and refresh token `8 hours` lifetimes.
-2. **`FR-IDN-05`:** Indefinite account lock duration until manual Admin unlock.
+2. **`FR-IDN-05` / `SRS-BRL-09` (resolved 2026-12-05):** Product Owner removed per-account failed-login lockout. API Gateway now permits 10 login/MFA requests per client IP per 15-minute window, then returns HTTP 429 with `Retry-After`.
 3. **`SRS-INT-10`:** 30-minute idle session timeout requiring re-authentication.
 4. **`SRS-INT-12`:** Mutual TLS (`mTLS`) for internal LAN service-to-service calls.
 5. **`SRS-SEC-04`:** Cross-patient Doctor access restriction (and whether emergency override with audit log is required).

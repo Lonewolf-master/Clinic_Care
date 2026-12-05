@@ -12,7 +12,7 @@ Extracted from `CC-SRS-v1.0` §15 & §16 (`TC-IDN-001`–`006`, `TC-SEC-*`, `TC-
 | **TC-IDN-002** | `FR-IDN-02` | RBAC enforced at API Gateway and microservice | Test | Unauthenticated → `401`; insufficient role → `403`; valid role succeeds. |
 | **TC-IDN-003** | `FR-IDN-03` | Audit log recorded and immutable | Test | Auth, user/role change, and clinical/payment events append to `audit_logs`; `UPDATE`/`DELETE` attempts fail (`SRS-SEC-10`). |
 | **TC-IDN-004** | `FR-IDN-04` | MFA enforced for `ADMIN` role | Test | **[BLOCKED on `OD-02`]** — cannot run live MFA verification until TOTP vs SMS OTP is chosen. |
-| **TC-IDN-005** | `FR-IDN-05`, `SRS-BRL-09` | Account locked after 5 failed login attempts | Test | 5 consecutive bad passwords set `lockedAt`; 6th attempt with correct password is rejected; Admin unlock with mandatory reason restores access & logs audit. |
+| **TC-IDN-005** | `FR-IDN-05`, `SRS-BRL-09` | No account lock; Gateway throttles excessive login/MFA attempts | Test | More than 10 login/MFA requests from one IP in 15 minutes receive 429 with `Retry-After`; another IP is unaffected; the first IP is allowed after expiry. |
 | **TC-IDN-006** | `FR-IDN-06`, `SRS-SEC-09` | User CRUD, role assignment, deactivation & Admin password reset | Test | Admin creates/updates/deactivates users; role change revokes tokens; temp password forces change on first login. |
 | **TC-SEC-001** | `NFR-SEC-01` | All protected endpoints require valid JWT | Test | Unauthenticated calls to all routes return `401 ERR_AUTH_REQUIRED`. |
 | **TC-SEC-002** | `NFR-SEC-02` | Role enforcement across all 6 roles | Test | Every disallowed role cell in `§3.2` returns `403 ERR_FORBIDDEN`. |
@@ -38,7 +38,7 @@ Run `npx vitest run` in `services/identity-service` (needs local Postgres on `lo
 
 | File | Covers |
 |---|---|
-| `test/auth.test.js` | TC-IDN-001 login + RS256/JWKS, SRS-ERR-07 generic failures, TC-IDN-005 lockout incl. concurrent failures, refresh rotation and reuse detection, logout, TC-SEC-001 tampered/foreign tokens, SRS-SEC-09 temporary password, SRS-BRL-08 password rules, TC-SEC-008 bcrypt cost, TC-IDN-003 audit immutability (UPDATE/DELETE/TRUNCATE) |
+| `test/auth.test.js` | TC-IDN-001 login + RS256/JWKS, SRS-ERR-07 generic failures, repeated failures without account lockout, refresh rotation and reuse detection, logout, TC-SEC-001 tampered/foreign tokens, SRS-SEC-09 temporary password, SRS-BRL-08 password rules, TC-SEC-008 bcrypt cost, TC-IDN-003 audit immutability (UPDATE/DELETE/TRUNCATE) |
 | `test/users.test.js` | FR-IDN-06 create/list/get/update, TC-IDN-002 RBAC (403/401), role change and deactivation revoking sessions, Admin self-protection, concurrent demotion keeps one Admin, FR-IDN-05 unlock with reason, admin password reset |
 | `test/audit.test.js` | FR-IDN-03 search filters/pagination/validation, no mutation routes, SRS-SEC-14 CSV export (formula neutralising, `AUDIT_EXPORT` entry), internal append (idempotent on `eventId`, validation, token), token introspection |
 | `test/mfa.test.js` | RFC 6238 vectors, ±1 step, replay refusal, AES-256-GCM tamper detection, FR-IDN-04 challenge token scope, enrolment, no re-enrolment without Admin reset, wrong codes → lockout (no reset by re-login), password change then MFA, introspection, Admin reset-mfa, MFA off by default |

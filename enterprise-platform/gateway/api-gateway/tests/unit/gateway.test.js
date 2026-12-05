@@ -25,6 +25,7 @@ describe('API Gateway unit tests', () => {
         ok: true,
         path: req.originalUrl,
         correlationId: req.headers['x-correlation-id'] || null,
+        forwardedFor: req.headers['x-forwarded-for'] || null,
       });
     });
 
@@ -132,6 +133,12 @@ describe('API Gateway unit tests', () => {
     assert.equal(apiBody.ok, true);
     assert.equal(apiBody.path, '/api/mocks');
     assert.equal(apiBody.correlationId, 'proxy-trace-1');
+    const spoofedIpRes = await fetch(`${baseUrl}/api/v1/mocks`, {
+      headers: { 'x-forwarded-for': '203.0.113.99' },
+    });
+    const spoofedIpBody = await spoofedIpRes.json();
+    assert.equal(spoofedIpRes.status, 200);
+    assert.notEqual(spoofedIpBody.forwardedFor, '203.0.113.99');
   });
 
   it('falls back to registered service YAML OpenAPI spec when upstream service is offline', async () => {

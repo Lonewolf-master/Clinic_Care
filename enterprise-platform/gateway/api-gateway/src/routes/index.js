@@ -67,7 +67,10 @@ function registerServiceRoutes(targetRouter, services = loadRegisteredServices()
           target,
           changeOrigin: true,
           pathRewrite: (reqPath) => `${targetPrefix}${reqPath === '/' ? '' : reqPath}`,
-          on: { error: handleProxyError },
+          on: {
+            error: handleProxyError,
+            proxyReq: (proxyReq, req) => proxyReq.setHeader('X-Forwarded-For', req.ip),
+          },
         })
       );
     }

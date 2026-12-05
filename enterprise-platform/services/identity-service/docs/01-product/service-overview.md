@@ -15,7 +15,7 @@ Module M9 is the authentication, authorization, user lifecycle, and compliance-a
 2. **Role-Based Access Control (`FR-IDN-02`, `SRS-SEC-03`):** Defines 6 roles (`DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN`) enforced at both the **API Gateway** and **every downstream microservice**.
 3. **Immutable Compliance Audit Log (`FR-IDN-03`, `SRS-SEC-10`):** Records every significant system action (auth events, clinical writes, payments, user/role changes, exports, sync conflicts) in an append-only store retained for **≥ 7 years**.
 4. **Admin Multi-Factor Authentication (`FR-IDN-04`):** Mandatory MFA for the `ADMIN` role (`[Blocked on OD-02]`: TOTP RFC 6238 vs SMS OTP).
-5. **Account Lockout & Recovery (`FR-IDN-05`, `SRS-SEC-09`):** Automatic lockout after 5 consecutive failed logins; Admin-only unlock with mandatory audit reason; Admin-assisted forgotten password reset via one-time temporary password.
+5. **Login Throttling & Recovery (`FR-IDN-05`, `SRS-SEC-09`):** Gateway limits login/MFA to 10 requests per client IP per 15 minutes without locking accounts; Admin-assisted forgotten password reset uses a one-time temporary password.
 6. **User & Role Administration (`FR-IDN-06`):** Admin UI and APIs to create, modify, deactivate, and assign roles to clinic staff accounts.
 
 ---
@@ -23,7 +23,7 @@ Module M9 is the authentication, authorization, user lifecycle, and compliance-a
 ## 2. Scope Boundaries
 
 ### In Scope (Owned by `identity-svc`)
-- `User` entity (`userId`, credentials, `role`, `isActive`, MFA state, lockout counters).
+- `User` entity (`userId`, credentials, `role`, `isActive`, MFA state; legacy lock fields are cleared by migration 010).
 - `AuditLog` entity (`auditId`, timestamp, actor, role, action, resource, IP, outcome, details, correlationId).
 - Refresh token / session revocation store.
 - Auth endpoints (`INT-IDN-01..03`), Admin User Management, Admin Audit Log Viewer, and Token Validation / JWKS for API Gateway & services.

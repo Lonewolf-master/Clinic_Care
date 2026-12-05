@@ -147,19 +147,16 @@ describe('Admin MFA login (FR-IDN-04)', () => {
     expect((await auditRows(pool, 'MFA_FAILURE')).map((a) => a.details.reason)).toEqual(['BAD_CODE']);
   });
 
-  it('wrong codes count towards lockout, and logging in again does not reset the counter', async () => {
+  it('wrong codes do not lock the account', async () => {
     const { user } = await enrol();
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       const { challengeToken } = (await login()).body.data; // correct password each time
       expect((await post('/api/v1/auth/mfa/verify', { challengeToken, code: '000000' })).status).toBe(401);
     }
-    expect((await userRow(user.user_id)).failed_login_count).toBe(4);
     const { challengeToken } = (await login()).body.data;
-    await post('/api/v1/auth/mfa/verify', { challengeToken, code: '000000' });
-    expect((await userRow(user.user_id)).locked_at).toBeInstanceOf(Date);
-    expect(await auditRows(pool, 'ACCOUNT_LOCKED')).toHaveLength(1);
-    expect((await login()).status).toBe(403);
-    expect((await post('/api/v1/auth/mfa/verify', { challengeToken, code: '000000' })).status).toBe(403);
+    expect((await post('/api/v1/auth/mfa/verify', { challengeToken, code: '000000' })).status).toBe(401);
+    expect(await userRow(user.user_id)).toMatchObject({ failed_login_count: 0, locked_at: null });
+    expect(await auditRows(pool, 'ACCOUNT_LOCKED')).toHaveLength(0);
   });
 
   it('refuses a full access token or garbage as a challenge token', async () => {

@@ -12,7 +12,7 @@ Extracted verbatim/faithfully from `CC-SRS-v1.0` Sections 4.9, 5.1, 5.2, 6, 7, 9
 | **FR-IDN-02** | Enforce role-based access control at the API Gateway level (and microservice level per `SRS-SEC-03`). | Every API request includes `Authorization: Bearer <JWT>`. Gateway validates token & extracts role before forwarding; services also validate JWT. | In scope |
 | **FR-IDN-03** | Record an audit log entry for every significant system action. | Fields: `auditId` (event ID), `timestamp` (UTC), `userId`, `role`, `action`, `resourceType`, `resourceId`, `sourceIp`, `outcome` (`SUCCESS`/`FAILURE`/`DENIED`), `details`, `correlationId`. **Append-only** (not modifiable/deletable by anyone incl. Admin). **Retained ≥ 7 years**. | In scope |
 | **FR-IDN-04** | Require MFA for the `ADMIN` role. | Method: **TOTP (RFC 6238)** or **SMS OTP**. | **Blocked on `OD-02`** |
-| **FR-IDN-05** | Lock a user account after **5 consecutive failed login attempts**. | Unlock: **Admin only**, with mandatory reason recorded in audit log. Lock duration: indefinite until manual unlock `[PROPOSED]`. | In scope (`[PROPOSED]` lock duration) |
+| **FR-IDN-05** | Do not lock individual accounts after failed login attempts. | API Gateway throttles login and MFA verification at 10 requests per client IP per 15-minute window; excess requests receive HTTP 429 with `Retry-After`. Product Owner decision: 2026-12-05; supersedes the five-attempt account lockout. | In scope |
 | **FR-IDN-06** | Allow Admin to create, modify, deactivate, and assign roles to user accounts. | Role assignment changes and user lifecycle events recorded in the audit log. | In scope |
 
 ---

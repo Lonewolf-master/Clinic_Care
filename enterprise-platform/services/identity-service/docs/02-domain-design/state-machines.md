@@ -5,16 +5,12 @@
 ```mermaid
 stateDiagram-v2
     [*] --> ACTIVE : Admin Creates User (FR-IDN-06)
-    ACTIVE --> LOCKED : 5 Consecutive Failed Logins (FR-IDN-05)
-    LOCKED --> ACTIVE : Admin Unlocks with Mandatory Reason
     ACTIVE --> INACTIVE : Admin Deactivates Account (Soft Delete)
-    LOCKED --> INACTIVE : Admin Deactivates Account
     INACTIVE --> ACTIVE : Admin Reactivates Account
 ```
 
 ### Account State Guards
-- **`ACTIVE` (`isActive = true, lockedAt = NULL`):** Allowed to authenticate (if `mustChangePassword = true`, restricted to password-change flow until updated).
-- **`LOCKED` (`isActive = true, lockedAt != NULL`):** All logins and token refreshes rejected; transitions back to `ACTIVE` **only** via Admin unlock with mandatory audit reason.
+- **`ACTIVE` (`isActive = true`):** Allowed to authenticate (if `mustChangePassword = true`, restricted to password-change flow until updated). Gateway temporarily throttles excess login/MFA requests per client IP; it does not change account state.
 - **`INACTIVE` (`isActive = false`):** All logins and token refreshes rejected immediately; active refresh tokens revoked.
 
 ---

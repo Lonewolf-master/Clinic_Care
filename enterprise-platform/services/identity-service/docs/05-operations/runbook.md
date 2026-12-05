@@ -22,7 +22,7 @@
 ---
 
 ## 3. Security Incident Procedures
-- **Account Lockout (`FR-IDN-05`):** Locked user contacts `ADMIN`; Admin verifies identity, unlocks via `POST /api/v1/users/{id}/unlock` with mandatory reason.
+- **Login Throttle (`FR-IDN-05`):** Failed attempts do not lock user accounts. The API Gateway returns HTTP 429 with `Retry-After` after 10 login/MFA requests from one client IP in 15 minutes. Wait for the indicated window to expire; investigate repeated abuse using authentication audit entries.
 - **Forgotten Password (`SRS-SEC-09`):** Admin issues one-time temp password via `POST /api/v1/users/{id}/reset-password`; user forced to change on first login.
 - **Key Rotation (`NFR-SEC-01`):** Support RS256 key rotation via JWKS `kid` so active sessions drain cleanly without downtime.
 
@@ -39,7 +39,7 @@ npx vitest run                             # needs local Postgres on localhost:5
 ```
 - Probes: `GET /health/live`, `GET /health/ready` (database + migrations). Docker `HEALTHCHECK` uses ready.
 - Logs: one JSON line per entry on stdout (`service: identity-svc`, `correlationId`); passwords, tokens and secrets are never logged.
-- A user locked out (`users.locked_at` set) can only be unlocked by an Admin endpoint (batch 2). Until then: `UPDATE identity_svc.users SET locked_at = NULL, failed_login_count = 0 WHERE username = '...';` and record why.
+- Migration `010_remove_account_lockout.sql` clears legacy `locked_at` / `failed_login_count` values and writes a system audit entry for each account that was locked.
 
 ## 5. EC2 image deployment
 

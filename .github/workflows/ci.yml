@@ -89,6 +89,10 @@ jobs:
           IDENTITY_BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME }}
           IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD }}
           IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME: ${{ vars.PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME || 'Wisdom' }}
+          IDENTITY_BREVO_API_KEY: ${{ secrets.PROD_IDENTITY_BREVO_API_KEY }}
+          IDENTITY_BREVO_SENDER_EMAIL: ${{ vars.PROD_IDENTITY_BREVO_SENDER_EMAIL }}
+          IDENTITY_BREVO_SENDER_NAME: ${{ vars.PROD_IDENTITY_BREVO_SENDER_NAME || 'ClinicCare' }}
+          IDENTITY_INVITATION_BASE_URL: ${{ vars.PROD_IDENTITY_INVITATION_BASE_URL }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -113,11 +117,20 @@ jobs:
             echo "::error::PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters and include uppercase, digit, and special characters."
             exit 1
           fi
+          if [[ -z "$IDENTITY_BREVO_API_KEY" || -z "$IDENTITY_BREVO_SENDER_EMAIL" || -z "$IDENTITY_INVITATION_BASE_URL" ]]; then
+            echo "::error::Set PROD_IDENTITY_BREVO_API_KEY, PROD_IDENTITY_BREVO_SENDER_EMAIL, and PROD_IDENTITY_INVITATION_BASE_URL in the production environment."
+            exit 1
+          fi
+          python3 -c 'import os; from urllib.parse import urlparse; u=urlparse(os.environ["IDENTITY_INVITATION_BASE_URL"]); assert u.scheme == "https" and u.hostname and not u.username and not u.password and not u.query and not u.fragment, "PROD_IDENTITY_INVITATION_BASE_URL must be an HTTPS origin without credentials, query, or fragment"'
 
           identity_database_url="$(python3 -c 'import os; from urllib.parse import quote; print("postgresql://" + quote(os.environ["POSTGRES_USER"], safe="") + ":" + quote(os.environ["POSTGRES_PASSWORD"], safe="") + "@postgres:5432/" + quote(os.environ["POSTGRES_DB"], safe=""))')"
           identity_jwt_private_key="${IDENTITY_JWT_PRIVATE_KEY//$'\n'/\\n}"
           postgres_password_env="$(printf '%s' "$POSTGRES_PASSWORD" | sed 's/[$]/&&/g')"
           identity_bootstrap_password="$(printf '%s' "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" | sed 's/[$]/&&/g')"
+          identity_brevo_api_key="$(printf '%s' "$IDENTITY_BREVO_API_KEY" | sed 's/[$]/&&/g')"
+          identity_brevo_sender_email="$(printf '%s' "$IDENTITY_BREVO_SENDER_EMAIL" | sed 's/[$]/&&/g')"
+          identity_brevo_sender_name="$(printf '%s' "$IDENTITY_BREVO_SENDER_NAME" | sed 's/[$]/&&/g')"
+          identity_invitation_base_url="$(printf '%s' "$IDENTITY_INVITATION_BASE_URL" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -134,6 +147,10 @@ jobs:
             printf 'IDENTITY_BOOTSTRAP_ADMIN_USERNAME=%s\n' "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME"
             printf 'IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$identity_bootstrap_password"
             printf 'IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME=%s\n' "$IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME"
+            printf 'IDENTITY_BREVO_API_KEY=%s\n' "$identity_brevo_api_key"
+            printf 'IDENTITY_BREVO_SENDER_EMAIL=%s\n' "$identity_brevo_sender_email"
+            printf 'IDENTITY_BREVO_SENDER_NAME=%s\n' "$identity_brevo_sender_name"
+            printf 'IDENTITY_INVITATION_BASE_URL=%s\n' "$identity_invitation_base_url"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
