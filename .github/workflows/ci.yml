@@ -85,6 +85,7 @@ jobs:
           POSTGRES_USER: ${{ vars.PROD_POSTGRES_USER || 'clinic' }}
           FRONTEND_PORT: ${{ vars.PROD_PORT || '80' }}
           GATEWAY_PORT: ${{ vars.PROD_GATEWAY_PORT || '8000' }}
+          EXPLICIT_GATEWAY_PORT: ${{ vars.PROD_GATEWAY_PORT }}
           IDENTITY_JWT_PRIVATE_KEY: ${{ secrets.PROD_IDENTITY_JWT_PRIVATE_KEY }}
           IDENTITY_BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME }}
           IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD }}
@@ -97,6 +98,15 @@ jobs:
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
             exit 1
+          fi
+          if [[ "$FRONTEND_PORT" == "$GATEWAY_PORT" ]]; then
+            if [[ -z "$EXPLICIT_GATEWAY_PORT" ]]; then
+              GATEWAY_PORT="8001"
+              echo "::warning::PROD_PORT matches default gateway port 8000; assigning GATEWAY_PORT=8001 so frontend can bind ${FRONTEND_PORT} without collision."
+            else
+              echo "::error::PROD_PORT (${FRONTEND_PORT}) and PROD_GATEWAY_PORT (${GATEWAY_PORT}) must be distinct host ports."
+              exit 1
+            fi
           fi
           if [[ -z "$POSTGRES_PASSWORD" ]]; then
             echo "::error::Set the PROD_POSTGRES_PASSWORD repository secret."
