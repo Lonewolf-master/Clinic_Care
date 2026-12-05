@@ -2,7 +2,6 @@ import { AppError, validationError } from '../utils/errors.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SAFE_ID = /^[A-Za-z0-9._:@+-]{1,120}$/;
-const VALID_ROLES = new Set(['Admin', 'Doctor', 'Nurse', 'Pharmacist', 'Lab Technician', 'Receptionist']);
 const TEMPLATE_VARIABLES = new Set(['clinicName', 'appointmentDate', 'appointmentTime', 'department']);
 export const TEMPLATE_VARIABLES_BY_CODE = Object.freeze({
   APPT_REMINDER_24H: new Set(['clinicName', 'appointmentDate', 'appointmentTime', 'department']),
@@ -14,6 +13,7 @@ export const SMS_STATUSES = Object.freeze([
 ]);
 
 export function requiredText(value, label, max = 160) {
+  // eslint-disable-next-line no-control-regex -- reject control characters in external data.
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f\u007f]/.test(value)) {
     throw validationError(`${label} is invalid`);
   }

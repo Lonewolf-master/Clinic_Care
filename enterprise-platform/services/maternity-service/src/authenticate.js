@@ -56,7 +56,7 @@ export function authorize(roles, { auditDenied } = {}) {
         correlationId: req.id,
         sourceIp: req.ip,
       });
-    } catch (error) {
+    } catch {
       return next(Object.assign(new Error('Audit service unavailable'), { status: 503, code: 'ERR_SERVICE_UNAVAILABLE' }));
     }
     return next(Object.assign(new Error('Forbidden'), { status: 403, code: 'ERR_FORBIDDEN' }));

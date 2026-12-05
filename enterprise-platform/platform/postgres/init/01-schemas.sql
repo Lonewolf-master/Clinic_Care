@@ -4,3 +4,4 @@
 CREATE SCHEMA IF NOT EXISTS appointment_svc;
 CREATE SCHEMA IF NOT EXISTS identity_svc;
 CREATE SCHEMA IF NOT EXISTS pharmacy_svc;
+CREATE SCHEMA IF NOT EXISTS laboratory_svc;

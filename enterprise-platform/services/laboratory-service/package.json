@@ -1,0 +1,29 @@
+{
+  "name": "laboratory-service",
+  "version": "0.1.0",
+  "description": "ClinicCare M4 Laboratory Management (laboratory-svc)",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate": "node src/db/migrate-cli.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "jose": "^6.2.19",
+    "pg": "^8.23.1",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2",
+    "vitest": "4.1.12"
+  }
+}

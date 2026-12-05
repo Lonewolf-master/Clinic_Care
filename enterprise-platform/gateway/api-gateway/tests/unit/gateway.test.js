@@ -1,12 +1,60 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
+const express = require('express');
 const app = require('../../src/app');
+const routes = require('../../src/routes');
 
 describe('API Gateway unit tests', () => {
   let server;
   let baseUrl;
+  let mockServiceServer;
+  let mockServicePort;
 
   before(async () => {
+    const mockApp = express();
+    mockApp.get('/docs/openapi.json', (_req, res) => {
+      res.json({
+        openapi: '3.0.3',
+        info: { title: 'Mock Service', version: '1.0.0' },
+        servers: [{ url: 'http://localhost:9999' }],
+      });
+    });
+    mockApp.get('/api/mocks', (req, res) => {
+      res.json({
+        ok: true,
+        path: req.originalUrl,
+        correlationId: req.headers['x-correlation-id'] || null,
+      });
+    });
+
+    await new Promise((resolve) => {
+      mockServiceServer = http.createServer(mockApp).listen(0, '127.0.0.1', () => {
+        mockServicePort = mockServiceServer.address().port;
+        resolve();
+      });
+    });
+
+    routes.registerServiceRoutes(routes, [
+      {
+        name: 'Mock Service',
+        slug: 'mock-service',
+        target: `http://127.0.0.1:${mockServicePort}`,
+        openApiPath: '/docs/openapi.json',
+        swaggerServerUrl: '/api/v1',
+        routePrefixes: ['/api/v1/mocks'],
+        rewritePrefixFrom: '/api/v1',
+        rewritePrefixTo: '/api',
+      },
+      {
+        name: 'Down Service',
+        slug: 'down-service',
+        target: 'http://127.0.0.1:1',
+        openApiPath: '/api-docs.json',
+        routePrefixes: ['/api/v1/downs'],
+      },
+    ]);
+
     await new Promise((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
         const { port } = server.address();
@@ -18,6 +66,7 @@ describe('API Gateway unit tests', () => {
 
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => mockServiceServer.close(resolve));
   });
 
   it('GET /health returns 200 and attaches x-correlation-id header', async () => {
@@ -38,6 +87,70 @@ describe('API Gateway unit tests', () => {
 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('x-correlation-id'), traceId);
+  });
+
+  it('serves Gateway OpenAPI JSON at /docs/gateway.json and Swagger UI at /api-docs/', async () => {
+    const specRes = await fetch(`${baseUrl}/docs/gateway.json`);
+    const spec = await specRes.json();
+    assert.equal(specRes.status, 200);
+    assert.equal(spec.openapi, '3.0.3');
+    assert.ok(spec.paths['/health']);
+
+    const allRes = await fetch(`${baseUrl}/docs/all.json`);
+    const allSpec = await allRes.json();
+    assert.equal(allRes.status, 200);
+    assert.equal(allSpec.openapi, '3.0.3');
+    assert.ok(allSpec.paths['/health']);
+    assert.ok(allSpec.paths['/api/v1/appointments']);
+    assert.ok(allSpec.paths['/api/v1/auth/login']);
+    assert.ok(allSpec.paths['/api/v1/drugs']);
+    assert.ok(allSpec.paths['/api/v1/billing/invoices']);
+    assert.ok(allSpec.paths['/api/v1/reports/dashboard']);
+    assert.ok(allSpec.tags.some((t) => t.name === 'M2 — Appointment & Queue'));
+    assert.ok(allSpec.tags.some((t) => t.name === 'M9 — Identity, Access & Audit'));
+    assert.deepEqual(allSpec.paths['/api/v1/appointments'].post.tags, ['M2 — Appointment & Queue']);
+    assert.ok(allSpec.components.securitySchemes.bearerAuth);
+
+    const uiRes = await fetch(`${baseUrl}/api-docs/`);
+    const html = await uiRes.text();
+    assert.equal(uiRes.status, 200);
+    assert.match(html, /swagger-ui/i);
+  });
+
+  it('fetches live service OpenAPI spec, normalizes servers, and proxies rewritten routes', async () => {
+    const docsRes = await fetch(`${baseUrl}/docs/mock-service.json`);
+    const docsBody = await docsRes.json();
+    assert.equal(docsRes.status, 200);
+    assert.equal(docsBody.info.title, 'Mock Service');
+    assert.deepEqual(docsBody.servers, [{ url: '/api/v1', description: 'API Gateway' }]);
+
+    const apiRes = await fetch(`${baseUrl}/api/v1/mocks`, {
+      headers: { 'x-correlation-id': 'proxy-trace-1' },
+    });
+    const apiBody = await apiRes.json();
+    assert.equal(apiRes.status, 200);
+    assert.equal(apiBody.ok, true);
+    assert.equal(apiBody.path, '/api/mocks');
+    assert.equal(apiBody.correlationId, 'proxy-trace-1');
+  });
+
+  it('falls back to registered service YAML OpenAPI spec when upstream service is offline', async () => {
+    const res = await fetch(`${baseUrl}/docs/appointment-service.json`);
+    const spec = await res.json();
+    assert.equal(res.status, 200);
+    assert.ok(spec.paths['/appointments']);
+    assert.deepEqual(spec.servers, [{ url: '/api/v1', description: 'API Gateway' }]);
+  });
+
+  it('returns 503 JSON when an upstream service and its fallback spec are unavailable', async () => {
+    const apiRes = await fetch(`${baseUrl}/api/v1/downs`);
+    const apiBody = await apiRes.json();
+    assert.equal(apiRes.status, 503);
+    assert.equal(apiBody.status, 'error');
+    assert.equal(apiBody.service, 'api-gateway');
+
+    const docsRes = await fetch(`${baseUrl}/docs/down-service.json`);
+    assert.equal(docsRes.status, 503);
   });
 
   it('returns 404 for unknown routes', async () => {

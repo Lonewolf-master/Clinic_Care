@@ -71,8 +71,8 @@ async function completeLogin(deps, client, userId, audit, extraDetails = {}) {
     );
     return { accessToken, refreshToken: null, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer', user: publicUser(fresh) };
   }
-  const { tokenId, ...session } = await issueSession(client, deps, fresh);
-  return { ...session, user: publicUser(fresh) };
+  const { accessToken, refreshToken, expiresIn, tokenType } = await issueSession(client, deps, fresh);
+  return { accessToken, refreshToken, expiresIn, tokenType, user: publicUser(fresh) };
 }
 
 const publicUser = (u) => ({
@@ -355,7 +355,7 @@ export async function changePassword(deps, body, user, audit) {
       );
       return { mfaRequired: true, mfaEnrolled: updated.mfa_enrolled_at !== null, challengeToken, expiresIn: config.mfaChallengeTtlSec };
     }
-    const { tokenId, ...session } = await issueSession(client, deps, updated);
-    return { ...session, user: publicUser(updated) };
+    const { accessToken, refreshToken, expiresIn, tokenType } = await issueSession(client, deps, updated);
+    return { accessToken, refreshToken, expiresIn, tokenType, user: publicUser(updated) };
   });
 }

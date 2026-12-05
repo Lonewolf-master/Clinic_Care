@@ -257,7 +257,10 @@ export function createMaternityService({ models, patientClient, config, wakeOutb
       await auditRead(request, 'ANC_HISTORY_VIEWED', pregnancyId, pregnancy.patientId);
       const rows = result.rows.map((row) => {
         if (request.role === 'ADMIN') {
-          const { riskDescription, clinicalNotes, observations, ...limited } = row;
+          const limited = { ...row };
+          delete limited.riskDescription;
+          delete limited.clinicalNotes;
+          delete limited.observations;
           return limited;
         }
         return row;
@@ -405,7 +408,7 @@ export function createMaternityService({ models, patientClient, config, wakeOutb
       assertRole(request.role, WRITE_ROLES);
       if (!config.deliveryCaptureEnabled) throw new DomainError(503, 'ERR_DECISION_REQUIRED',
         'Delivery capture is disabled pending approved delivery and newborn scope.');
-      const pregnancy = await pregnancyFor(models, patientClient, pregnancyId, request);
+      await pregnancyFor(models, patientClient, pregnancyId, request); // existence / access check
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new DomainError(400, 'ERR_VALIDATION', 'A JSON object is required.');
       const deliveredAt = parseTimestamp(input?.deliveredAt, 'deliveredAt');
       const allowed = new Set([

@@ -1,59 +1,82 @@
 const express = require('express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const swaggerUi = require('swagger-ui-express');
-const swaggerConfig = require('../config/swagger.config');
+const { createProxyMiddleware } = require('http-proxy-middleware');
+const gatewayOpenApi = require('../config/gateway.openapi.json');
+const { getSwaggerConfig, loadRegisteredServices } = require('../config/swagger.config');
+const { resolveTarget, fetchOpenApiSpec, buildUnifiedGatewaySpec } = require('../config/openapi.aggregator');
 
 const router = express.Router();
 
+// Unified All-Modules OpenAPI JSON spec
+router.get('/docs/all.json', async (_req, res) => {
+  const unified = await buildUnifiedGatewaySpec(gatewayOpenApi, loadRegisteredServices());
+  res.json(unified);
+});
+
+// Gateway OpenAPI JSON spec
+router.get('/docs/gateway.json', (_req, res) => {
+  res.json(gatewayOpenApi);
+});
+
 // Unified Swagger UI Portal
-router.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, swaggerConfig));
+router.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, getSwaggerConfig()));
 
 // Gateway Health Check
-router.get('/health', (req, res) => {
+router.get('/health', (_req, res) => {
   res.json({ status: 'OK', service: 'api-gateway' });
 });
 
-// --- appointment-service (M2 Appointment & Queue) ---
-// Public paths are /api/v1/...; the service mounts its routes at /api, so the
-// version segment is stripped when forwarding. Mounted without a path so
-// http-proxy-middleware sees the full URL (v3 strips Express mount paths).
-const APPOINTMENT_SVC_URL = process.env.APPOINTMENT_SVC_URL || 'http://localhost:3001';
-router.use(
-  createProxyMiddleware({
-    target: APPOINTMENT_SVC_URL,
-    pathFilter: ['/api/v1/appointments', '/api/v1/queue', '/api/v1/schedule-config'],
-    pathRewrite: { '^/api/v1/': '/api/' },
-    changeOrigin: true,
-  })
-);
+function registerServiceRoutes(targetRouter, services = loadRegisteredServices()) {
+  for (const service of services) {
+    const target = resolveTarget(service);
+    const prefixes = Array.isArray(service.routePrefixes)
+      ? service.routePrefixes
+      : (service.routePrefix ? [service.routePrefix] : []);
 
-// --- identity-service (M9 Identity, Access Management and Audit) ---
-// The service already serves /api/v1/..., so paths are forwarded unchanged.
-// /api/v1/internal/* is deliberately NOT routed: it is service-to-service only.
-const IDENTITY_SVC_URL = process.env.IDENTITY_SVC_URL || 'http://localhost:3002';
-router.use(
-  createProxyMiddleware({
-    target: IDENTITY_SVC_URL,
-    pathFilter: ['/api/v1/auth', '/api/v1/users', '/api/v1/audit-logs'],
-    changeOrigin: true,
-  })
-);
+    const handleProxyError = (_err, req, res) => {
+      if (res.headersSent) return;
+      res.status(503).json({
+        status: 'error',
+        service: 'api-gateway',
+        message: `Upstream service '${service.slug}' is unavailable`,
+        correlationId: req.headers['x-correlation-id'] || null,
+      });
+    };
 
-// --- pharmacy-service (M5 Pharmacy & Inventory) ---
-// Serves /api/v1/... itself, so paths are forwarded unchanged. /api/v1/internal/* is not routed.
-const PHARMACY_SVC_URL = process.env.PHARMACY_SVC_URL || 'http://localhost:3005';
-router.use(
-  createProxyMiddleware({
-    target: PHARMACY_SVC_URL,
-    pathFilter: ['/api/v1/drugs', '/api/v1/inventory', '/api/v1/prescriptions'],
-    changeOrigin: true,
-  })
-);
+    targetRouter.get(`/docs/${service.slug}.json`, async (req, res) => {
+      const spec = await fetchOpenApiSpec(service);
+      if (!spec) {
+        return res.status(503).json({
+          status: 'error',
+          service: 'api-gateway',
+          message: `OpenAPI specification for '${service.slug}' is unavailable`,
+          correlationId: req.headers['x-correlation-id'] || null,
+        });
+      }
+      return res.json(spec);
+    });
 
-// Mount further microservice proxy routes below:
-// Example:
-// const { createProxyMiddleware } = require('http-proxy-middleware');
-// router.use('/docs/order-service.json', createProxyMiddleware({ target: 'http://localhost:3001', pathRewrite: { '^/docs/order-service.json': '/api-docs.json' }, changeOrigin: true }));
-// router.use('/api/v1/orders', createProxyMiddleware({ target: 'http://localhost:3001', changeOrigin: true }));
+    for (const prefix of prefixes) {
+      const targetPrefix = (service.rewritePrefixFrom && service.rewritePrefixTo && prefix.startsWith(service.rewritePrefixFrom))
+        ? `${service.rewritePrefixTo}${prefix.slice(service.rewritePrefixFrom.length)}`
+        : prefix;
+
+      targetRouter.use(
+        prefix,
+        createProxyMiddleware({
+          target,
+          changeOrigin: true,
+          pathRewrite: (reqPath) => `${targetPrefix}${reqPath === '/' ? '' : reqPath}`,
+          on: { error: handleProxyError },
+        })
+      );
+    }
+  }
+}
+
+registerServiceRoutes(router);
+
+router.registerServiceRoutes = registerServiceRoutes;
 
 module.exports = router;

@@ -8,13 +8,26 @@ services:
     environment:
       - PORT=8000
       - NODE_ENV=development
-      - APPOINTMENT_SVC_URL=http://appointment-service:3001
-      - IDENTITY_SVC_URL=http://identity-service:3002
-      - PHARMACY_SVC_URL=http://pharmacy-service:3005
+      # Names read by gateway/api-gateway/src/config/services.json (targetEnv).
+      - APPOINTMENT_SERVICE_URL=http://appointment-service:3001
+      - IDENTITY_SERVICE_URL=http://identity-service:3002
+      - PHARMACY_SERVICE_URL=http://pharmacy-service:3005
+      - BILLING_SERVICE_URL=http://billing-service:3006
+      - REPORTING_SERVICE_URL=http://reporting-service:3007
+      - NOTIFICATION_SERVICE_URL=http://notification-service:3008
+      - PATIENT_SERVICE_URL=http://patient-service:8002
+      - LABORATORY_SERVICE_URL=http://laboratory-service:3004
+      - MATERNITY_SVC_URL=http://maternity-service:8008
     depends_on:
       - appointment-service
       - identity-service
       - pharmacy-service
+      - billing-service
+      - reporting-service
+      - maternity-service
+      - patient-service
+      - notification-service
+      - laboratory-service
     networks:
       - enterprise-net
 
@@ -118,6 +131,193 @@ services:
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
     ports:
       - "127.0.0.1:3005:3005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  billing-service:
+    build: ./services/billing-service
+    environment:
+      PORT: 3006
+      NODE_ENV: production
+      # Neon: set BILLING_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${BILLING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: billing_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${BILLING_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+    ports:
+      - "127.0.0.1:3006:3006"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  reporting-service:
+    build: ./services/reporting-service
+    environment:
+      PORT: 3007
+      NODE_ENV: production
+      # Neon: set REPORTING_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: reporting_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${REPORTING_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+    ports:
+      - "127.0.0.1:3007:3007"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  maternity-service:
+    build: ./services/maternity-service
+    environment:
+      PORT: 8008
+      NODE_ENV: production
+      # Neon: set MATERNITY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${MATERNITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: maternity_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${MATERNITY_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      APPOINTMENT_SVC_URL: http://appointment-service:3001
+      PATIENT_SVC_URL: http://patient-service:8002
+      NOTIFICATION_SVC_URL: http://notification-service:3008
+      REPORTING_SVC_URL: http://reporting-service:3007
+    ports:
+      - "127.0.0.1:8008:8008"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+      appointment-service:
+        condition: service_started
+      patient-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  patient-service:
+    build: ./services/PatientService
+    environment:
+      PORT: 8002
+      NODE_ENV: production
+      # Neon: set PATIENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${PATIENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: patient_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${PATIENT_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      NOTIFICATION_SVC_URL: http://notification-service:3008
+      REPORTING_SVC_URL: http://reporting-service:3007
+      # PatientService specific
+      STAFF_JWT_SECRET: ${PATIENT_STAFF_JWT_SECRET:-}
+      PATIENT_JWT_SECRET: ${PATIENT_PATIENT_JWT_SECRET:-}
+      STAFF_JWT_AUDIENCE: ${PATIENT_STAFF_JWT_AUDIENCE:-cliniccare-staff-portal}
+      PATIENT_JWT_AUDIENCE: ${PATIENT_PATIENT_JWT_AUDIENCE:-cliniccare-patient-portal}
+      PATIENT_ACCESS_TOKEN_TTL_SECONDS: ${PATIENT_ACCESS_TOKEN_TTL_SECONDS:-900}
+      PATIENT_REFRESH_TOKEN_TTL_DAYS: ${PATIENT_REFRESH_TOKEN_TTL_DAYS:-7}
+      BCRYPT_COST: ${BCRYPT_COST:-12}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+      OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-60}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8002}
+      STAFF_LOGIN_URL: ${STAFF_LOGIN_URL:-/auth/login}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DOB_MAX_AGE_YEARS: ${DOB_MAX_AGE_YEARS:-150}
+      SEARCH_MAX_PAGE_SIZE: ${SEARCH_MAX_PAGE_SIZE:-100}
+      PHOTO_STORAGE_DIR: ${PHOTO_STORAGE_DIR:-./data/photos}
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
+      CLINIC_TIMEZONE: ${CLINIC_TIMEZONE:-Africa/Douala}
+      OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-1000}
+      OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  notification-service:
+    build: ./services/notification-service
+    environment:
+      PORT: 3008
+      NODE_ENV: production
+      API_DOCS_ENABLED: ${NOTIFICATION_API_DOCS_ENABLED:-true}
+      # Database
+      DATABASE_URL: ${NOTIFICATION_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: notification_svc
+      RUN_MIGRATIONS: "true"
+      # JWT verification
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+    ports:
+      - "127.0.0.1:3008:3008"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+    networks:
+      - enterprise-net
+
+  laboratory-service:
+    build: ./services/laboratory-service
+    environment:
+      PORT: 3004
+      NODE_ENV: production
+      # Neon: set LABORATORY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
+      DATABASE_URL: ${LABORATORY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DB_SCHEMA: laboratory_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: ${LABORATORY_API_DOCS_ENABLED:-true}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      # Required: 32 bytes (hex or base64). Encrypts PHI at rest; losing it makes stored results unreadable. Never commit it.
+      LAB_PHI_ENCRYPTION_KEY: ${LAB_PHI_ENCRYPTION_KEY:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      CLINIC_NAME: ${CLINIC_NAME:-Santé Plus Polyclinic}
+      CLINIC_ADDRESS: ${CLINIC_ADDRESS:-}
+    ports:
+      - "127.0.0.1:3004:3004"
     depends_on:
       postgres:
         condition: service_healthy

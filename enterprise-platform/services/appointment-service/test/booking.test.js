@@ -129,7 +129,9 @@ describe('POST /api/appointments (INT-APT-01)', () => {
 
   it('TC-APT-003 / TC-APT-015: Admin blocks a date, then a Nurse booking on it fails with BLOCKED_DATE', async () => {
     const cfg = await request(ctx.app).get('/api/schedule-config').set('Authorization', await bearer({ role: 'ADMIN' }));
-    const { configId, updatedBy, updatedAt, ...current } = cfg.body.data;
+    const current = Object.fromEntries(
+      Object.entries(cfg.body.data).filter(([key]) => !['configId', 'updatedBy', 'updatedAt'].includes(key)),
+    );
     const put = await request(ctx.app).put('/api/schedule-config')
       .set('Authorization', await bearer({ role: 'ADMIN' }))
       .send({ ...current, blockedDates: [MONDAY] });

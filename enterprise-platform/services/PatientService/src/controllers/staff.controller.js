@@ -37,7 +37,7 @@ export function staffController({ patientService, offlineService, historyService
       const row = await patientService.deactivate(req.params.patientId, req.body, { ...req.user, requestId: req.requestId, ip: req.ip });
       return res.success(presentPatient(row, req.user.role));
     },
-    async remove(req, res) { throw new AppError('ERR_DELETION_NOT_ALLOWED', 'Patients cannot be physically deleted.'); },
+    async remove(_req, _res) { throw new AppError('ERR_DELETION_NOT_ALLOWED', 'Patients cannot be physically deleted.'); },
     async barcode(req, res) {
       validateId(req.params.patientId);
       validateId(req.params.patientId);

@@ -1,16 +1,20 @@
-const NotificationModel = require('../models/notification.model');
-const notificationPublisher = require('../events/publishers/notification.publisher');
+const notificationsStore = [];
 
-class NotificationService {
+export class NotificationService {
   static async getAll() {
-    return await NotificationModel.findAll();
+    return [...notificationsStore];
   }
 
   static async create(payload, correlationId) {
-    const created = await NotificationModel.create(payload);
-    await notificationPublisher.publishCreated(created, correlationId);
-    return created;
+    const record = {
+      id: Date.now().toString(),
+      channel: payload?.channel || 'SMS',
+      recipientId: payload?.recipientId || null,
+      message: payload?.message || '',
+      correlationId: correlationId || null,
+      createdAt: new Date().toISOString(),
+    };
+    notificationsStore.push(record);
+    return record;
   }
 }
-
-module.exports = NotificationService;

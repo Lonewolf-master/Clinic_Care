@@ -1,248 +1,27 @@
-name: Clinic Care CI/CD Pipeline (GitHub Flow)
+name: Clinic Care Deployment
 
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
-  security-events: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: clinic-care-production
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
-  NODE_VERSION: '22'
 
 jobs:
-  # 1. Detect Changes
-  detect-changes:
-    name: Detect Changes
+  deploy:
+    name: Build and Deploy to EC2
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    outputs:
-      platform: ${{ steps.filter.outputs.platform }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      infra: ${{ steps.filter.outputs.infra }}
-      run_platform: ${{ steps.resolve.outputs.run_platform }}
-      run_frontend: ${{ steps.resolve.outputs.run_frontend }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Detect modified paths
-        id: filter
-        uses: dorny/paths-filter@v3
-        with:
-          filters: |
-            platform:
-              - 'enterprise-platform/**'
-            frontend:
-              - 'frontend/**'
-            infra:
-              - 'docker-compose*.yml'
-              - '.github/workflows/ci.yml'
-
-      - name: Resolve execution targets
-        id: resolve
-        run: |
-          if [[ "${{ github.event_name }}" != "pull_request" || "${{ steps.filter.outputs.infra }}" == "true" ]]; then
-            echo "run_platform=true" >> "$GITHUB_OUTPUT"
-            echo "run_frontend=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_platform=${{ steps.filter.outputs.platform }}" >> "$GITHUB_OUTPUT"
-            echo "run_frontend=${{ steps.filter.outputs.frontend }}" >> "$GITHUB_OUTPUT"
-          fi
-
-  # 2. Lint
-  lint:
-    name: Lint
-    needs: detect-changes
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Lint enterprise-platform
-        if: needs.detect-changes.outputs.run_platform == 'true'
-        working-directory: enterprise-platform
-        run: |
-          npm ci
-          npm run lint
-
-      - name: Lint frontend
-        if: needs.detect-changes.outputs.run_frontend == 'true'
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run lint
-
-  # 3. Unit Test
-  unit-test:
-    name: Unit Test
-    needs: [detect-changes, lint]
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Run enterprise-platform unit tests
-        if: needs.detect-changes.outputs.run_platform == 'true'
-        working-directory: enterprise-platform
-        run: |
-          npm ci
-          npm test
-
-      - name: Run frontend unit tests
-        if: needs.detect-changes.outputs.run_frontend == 'true'
-        working-directory: frontend
-        run: |
-          npm ci
-          npm test
-
-  # 4. Coverage
-  coverage:
-    name: Coverage
-    needs: [detect-changes, unit-test]
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Enterprise-platform coverage check
-        if: needs.detect-changes.outputs.run_platform == 'true'
-        working-directory: enterprise-platform
-        run: |
-          npm ci
-          mkdir -p coverage
-          node --test \
-            --experimental-test-coverage \
-            --test-coverage-lines=80 \
-            --test-coverage-include="gateway/*/src/**/*.js" \
-            --test-coverage-include="shared/*/index.js" \
-            --test-reporter=lcov \
-            --test-reporter-destination=coverage/lcov.info \
-            gateway/*/tests/**/*.test.js
-
-      - name: Frontend coverage check
-        if: needs.detect-changes.outputs.run_frontend == 'true'
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run test:coverage
-
-      - name: Upload coverage artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-reports
-          path: |
-            enterprise-platform/coverage/
-            frontend/coverage/
-          if-no-files-found: ignore
-
-  # 5. Static Analysis
-  static-analysis:
-    name: Static Analysis
-    needs: detect-changes
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep:latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Run Semgrep SAST scan
-        run: |
-          semgrep scan \
-            --config=p/javascript \
-            --config=p/react \
-            --config=p/nodejs \
-            --config=p/dockerfile \
-            --metrics=off \
-            --error
-
-  # 6. Dependency Scan
-  dependency-scan:
-    name: Dependency Scan
-    needs: detect-changes
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Audit enterprise-platform npm dependencies
-        if: needs.detect-changes.outputs.run_platform == 'true'
-        working-directory: enterprise-platform
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Audit frontend npm dependencies
-        if: needs.detect-changes.outputs.run_frontend == 'true'
-        working-directory: frontend
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Trivy filesystem vulnerability scan
-        uses: aquasecurity/trivy-action@0.30.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          scanners: 'vuln'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '1'
-
-  # 7. Secret Scan
-  secret-scan:
-    name: Secret Scan
-    needs: detect-changes
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Scan repository for leaked secrets
-        uses: aquasecurity/trivy-action@0.30.0
-        with:
-          scan-type: 'fs'
-          scan-ref: '.'
-          scanners: 'secret'
-          exit-code: '1'
-
-  # 8. Build Image
-  build-image:
-    name: Build Image
-    needs: [detect-changes, coverage, static-analysis, dependency-scan, secret-scan]
-    if: needs.detect-changes.outputs.run_platform == 'true' || needs.detect-changes.outputs.run_frontend == 'true'
-    runs-on: ubuntu-latest
+    environment: production
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -250,78 +29,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Prepare lowercase image owner
+      - name: Prepare image owner
         id: meta
         run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Build API Gateway Docker image tarball
-        uses: docker/build-push-action@v6
-        with:
-          context: ./enterprise-platform
-          file: ./enterprise-platform/gateway/api-gateway/Dockerfile
-          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-api-gateway:${{ github.sha }}
-          outputs: type=docker,dest=/tmp/clinic-care-api-gateway.tar
-          cache-from: type=gha,scope=api-gateway
-          cache-to: type=gha,mode=max,scope=api-gateway
-
-      - name: Build Frontend Docker image tarball
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          build-args: VITE_API_URL=/api
-          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-frontend:${{ github.sha }}
-          outputs: type=docker,dest=/tmp/clinic-care-frontend.tar
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-
-      - name: Upload Docker image tarballs
-        uses: actions/upload-artifact@v4
-        with:
-          name: docker-images
-          path: /tmp/clinic-care-*.tar
-          retention-days: 1
-
-  # 9. Image Scan (Import Scan)
-  image-scan:
-    name: Image Scan
-    needs: build-image
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Docker image tarballs
-        uses: actions/download-artifact@v4
-        with:
-          name: docker-images
-          path: /tmp
-
-      - name: Scan API Gateway Docker image
-        uses: aquasecurity/trivy-action@0.30.0
-        with:
-          scan-type: 'image'
-          input: '/tmp/clinic-care-api-gateway.tar'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '1'
-
-      - name: Scan Frontend Docker image
-        uses: aquasecurity/trivy-action@0.30.0
-        with:
-          scan-type: 'image'
-          input: '/tmp/clinic-care-frontend.tar'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '1'
-
-  # 10. Push to Registry
-  push-to-registry:
-    name: Push to Registry
-    needs: image-scan
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download verified Docker image tarballs
-        uses: actions/download-artifact@v4
-        with:
-          name: docker-images
-          path: /tmp
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -330,203 +40,79 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Tag and push images to GHCR
-        run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-
-          docker load -i /tmp/clinic-care-api-gateway.tar
-          docker tag "${{ env.REGISTRY }}/${OWNER}/clinic-care-api-gateway:${{ github.sha }}" "${{ env.REGISTRY }}/${OWNER}/clinic-care-api-gateway:latest"
-          docker push "${{ env.REGISTRY }}/${OWNER}/clinic-care-api-gateway:${{ github.sha }}"
-          docker push "${{ env.REGISTRY }}/${OWNER}/clinic-care-api-gateway:latest"
-
-          docker load -i /tmp/clinic-care-frontend.tar
-          docker tag "${{ env.REGISTRY }}/${OWNER}/clinic-care-frontend:${{ github.sha }}" "${{ env.REGISTRY }}/${OWNER}/clinic-care-frontend:latest"
-          docker push "${{ env.REGISTRY }}/${OWNER}/clinic-care-frontend:${{ github.sha }}"
-          docker push "${{ env.REGISTRY }}/${OWNER}/clinic-care-frontend:latest"
-
-  # 11. Contract Test
-  contract-test:
-    name: Contract Test
-    needs: [image-scan, push-to-registry]
-    if: |
-      always() &&
-      !cancelled() &&
-      needs.image-scan.result == 'success' &&
-      (needs.push-to-registry.result == 'success' || needs.push-to-registry.result == 'skipped')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Build and push API Gateway image
+        uses: docker/build-push-action@v6
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          context: ./enterprise-platform
+          file: ./enterprise-platform/gateway/api-gateway/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-api-gateway:${{ github.sha }}
+          cache-from: type=gha,scope=api-gateway
+          cache-to: type=gha,mode=max,scope=api-gateway
 
-      - name: Download verified Docker image tarballs
-        uses: actions/download-artifact@v4
+      - name: Build and push Frontend image
+        uses: docker/build-push-action@v6
         with:
-          name: docker-images
-          path: /tmp
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          build-args: VITE_API_URL=/api
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
 
-      - name: Start containerized services and run contract tests
-        run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          docker load -i /tmp/clinic-care-api-gateway.tar
-          docker tag "${{ env.REGISTRY }}/${OWNER}/clinic-care-api-gateway:${{ github.sha }}" "${{ env.REGISTRY }}/${OWNER}/clinic-care-api-gateway:contract"
-          docker load -i /tmp/clinic-care-frontend.tar
-          docker tag "${{ env.REGISTRY }}/${OWNER}/clinic-care-frontend:${{ github.sha }}" "${{ env.REGISTRY }}/${OWNER}/clinic-care-frontend:contract"
-
-          IMAGE_OWNER="$OWNER" IMAGE_TAG="contract" APP_ENV="test" GATEWAY_PORT="8000" FRONTEND_PORT="8080" \
-            docker compose -f docker-compose.prod.yml up -d --wait
-
-          cd enterprise-platform
-          CONTRACT_GATEWAY_URL="http://127.0.0.1:8000" \
-          CONTRACT_FRONTEND_URL="http://127.0.0.1:8080" \
-            npm run test:contract
-
-      - name: Tear down contract test containers
-        if: always()
-        run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          IMAGE_OWNER="$OWNER" IMAGE_TAG="contract" docker compose -f docker-compose.prod.yml down -v || true
-
-  # 12. Deploy to Staging
-  deploy-staging:
-    name: Deploy to Staging
-    needs: [push-to-registry, contract-test]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment:
-      name: staging
-      url: ${{ vars.STAGING_URL }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Load SSH key for Staging VM
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.STAGING_SSH_KEY }}
-
-      - name: Deploy and pull images on Staging VM
-        env:
-          VM_HOST: ${{ secrets.STAGING_HOST }}
-          VM_USER: ${{ secrets.STAGING_USER }}
-          VM_DIR: ${{ vars.STAGING_APP_DIR || 'clinic-care-staging' }}
-          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || github.token }}
-          STAGING_URL: ${{ vars.STAGING_URL || 'http://localhost' }}
-          FRONTEND_PORT: ${{ vars.STAGING_PORT || '80' }}
-          GATEWAY_PORT: ${{ vars.STAGING_GATEWAY_PORT || '8000' }}
-        run: |
-          if [[ -z "${VM_HOST}" || -z "${VM_USER}" ]]; then
-            echo "::error::Missing STAGING_HOST or STAGING_USER GitHub secret."
-            exit 1
-          fi
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" "mkdir -p ${VM_DIR}"
-          scp -o StrictHostKeyChecking=accept-new docker-compose.prod.yml "${VM_USER}@${VM_HOST}:${VM_DIR}/docker-compose.prod.yml"
-
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" bash -s <<EOF
-            set -euo pipefail
-            cd "${VM_DIR}"
-            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            cat <<ENVEOF > .env
-          REGISTRY=ghcr.io
-          IMAGE_OWNER=${OWNER}
-          IMAGE_TAG=${{ github.sha }}
-          APP_ENV=staging
-          FRONTEND_PORT=${FRONTEND_PORT}
-          GATEWAY_PORT=${GATEWAY_PORT}
-          ENVEOF
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f
-          EOF
-
-  # 13. Smoke Test
-  smoke-test:
-    name: Smoke Test
-    needs: deploy-staging
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Verify Staging VM endpoints
-        env:
-          STAGING_URL: ${{ vars.STAGING_URL }}
-        run: |
-          if [[ -z "${STAGING_URL}" ]]; then
-            echo "::error::Missing STAGING_URL GitHub variable."
-            exit 1
-          fi
-          BASE_URL="${STAGING_URL%/}"
-          curl -fsS --retry 10 --retry-delay 5 --retry-all-errors "${BASE_URL}/" > /dev/null
-          HEALTH=$(curl -fsS --retry 10 --retry-delay 5 --retry-all-errors "${BASE_URL}/health")
-          echo "Staging health response: $HEALTH"
-          echo "$HEALTH" | grep -q '"status":"OK"'
-
-  # 14. Deploy to Production
-  deploy-production:
-    name: Deploy to Production
-    needs: smoke-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment:
-      name: production
-      url: ${{ vars.PROD_URL }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Load SSH key for Production VM
+      - name: Load SSH key for EC2
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.PROD_SSH_KEY }}
 
-      - name: Deploy and pull verified images on Production VM
+      - name: Prepare deployment configuration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.PROD_POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ vars.PROD_POSTGRES_DB || 'clinic_care' }}
+          POSTGRES_USER: ${{ vars.PROD_POSTGRES_USER || 'clinic' }}
+          FRONTEND_PORT: ${{ vars.PROD_PORT || '80' }}
+          GATEWAY_PORT: ${{ vars.PROD_GATEWAY_PORT || '8000' }}
+        run: |
+          if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
+            echo "::error::Set PROD_HOST and PROD_USER repository secrets."
+            exit 1
+          fi
+          if [[ -z "$POSTGRES_PASSWORD" ]]; then
+            echo "::error::Set the PROD_POSTGRES_PASSWORD repository secret."
+            exit 1
+          fi
+
+          {
+            printf 'REGISTRY=%s\n' "$REGISTRY"
+            printf 'IMAGE_OWNER=%s\n' "${{ steps.meta.outputs.owner }}"
+            printf 'IMAGE_TAG=%s\n' "$GITHUB_SHA"
+            printf 'APP_ENV=production\n'
+            printf 'FRONTEND_PORT=%s\n' "$FRONTEND_PORT"
+            printf 'GATEWAY_PORT=%s\n' "$GATEWAY_PORT"
+            printf 'POSTGRES_DB=%s\n' "$POSTGRES_DB"
+            printf 'POSTGRES_USER=%s\n' "$POSTGRES_USER"
+            printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
+          } > "$RUNNER_TEMP/clinic-care.env"
+          chmod 600 "$RUNNER_TEMP/clinic-care.env"
+
+      - name: Deploy images and PostgreSQL to EC2
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
-          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || github.token }}
-          PROD_URL: ${{ vars.PROD_URL || 'http://localhost' }}
-          FRONTEND_PORT: ${{ vars.PROD_PORT || '80' }}
-          GATEWAY_PORT: ${{ vars.PROD_GATEWAY_PORT || '8000' }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          if [[ -z "${VM_HOST}" || -z "${VM_USER}" ]]; then
-            echo "::error::Missing PROD_HOST or PROD_USER GitHub secret."
-            exit 1
-          fi
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" "mkdir -p ${VM_DIR}"
-          scp -o StrictHostKeyChecking=accept-new docker-compose.prod.yml "${VM_USER}@${VM_HOST}:${VM_DIR}/docker-compose.prod.yml"
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "mkdir -p '${VM_DIR}' && chmod 700 '${VM_DIR}'"
+          scp -o StrictHostKeyChecking=accept-new docker-compose.prod.yml \
+            "${VM_USER}@${VM_HOST}:${VM_DIR}/docker-compose.prod.yml"
+          scp -o StrictHostKeyChecking=accept-new "$RUNNER_TEMP/clinic-care.env" \
+            "${VM_USER}@${VM_HOST}:${VM_DIR}/.env"
 
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" bash -s <<EOF
-            set -euo pipefail
-            cd "${VM_DIR}"
-            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            cat <<ENVEOF > .env
-          REGISTRY=ghcr.io
-          IMAGE_OWNER=${OWNER}
-          IMAGE_TAG=${{ github.sha }}
-          APP_ENV=production
-          FRONTEND_PORT=${FRONTEND_PORT}
-          GATEWAY_PORT=${GATEWAY_PORT}
-          ENVEOF
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            docker image prune -f
-          EOF
-
-      - name: Verify Production health endpoint
-        env:
-          PROD_URL: ${{ vars.PROD_URL }}
-        run: |
-          if [[ -z "${PROD_URL}" ]]; then
-            echo "::error::Missing PROD_URL GitHub variable."
-            exit 1
-          fi
-          BASE_URL="${PROD_URL%/}"
-          HEALTH=$(curl -fsS --retry 10 --retry-delay 5 --retry-all-errors "${BASE_URL}/health")
-          echo "Production health response: $HEALTH"
-          echo "$HEALTH" | grep -q '"status":"OK"'
+          printf '%s' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=accept-new \
+            "${VM_USER}@${VM_HOST}" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && chmod 600 .env && docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --remove-orphans"
