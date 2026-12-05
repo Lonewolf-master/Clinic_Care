@@ -14,11 +14,42 @@ services:
       retries: 10
     restart: unless-stopped
 
+  identity-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-identity-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      DATABASE_URL: ${IDENTITY_DATABASE_URL:?Set IDENTITY_DATABASE_URL to the Compose Postgres URL}
+      DB_SCHEMA: identity_svc
+      RUN_MIGRATIONS: "true"
+      API_DOCS_ENABLED: "false"
+      JWT_ALG: RS256
+      JWT_PRIVATE_KEY: ${IDENTITY_JWT_PRIVATE_KEY:?Set IDENTITY_JWT_PRIVATE_KEY}
+      JWT_ISSUER: identity-svc
+      BOOTSTRAP_ADMIN_USERNAME: ${IDENTITY_BOOTSTRAP_ADMIN_USERNAME:?Set IDENTITY_BOOTSTRAP_ADMIN_USERNAME}
+      BOOTSTRAP_ADMIN_PASSWORD: ${IDENTITY_BOOTSTRAP_ADMIN_PASSWORD:?Set IDENTITY_BOOTSTRAP_ADMIN_PASSWORD}
+      BOOTSTRAP_ADMIN_FULL_NAME: ${IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME:-Wisdom}
+      MFA_METHOD: NONE
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3002/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
   api-gateway:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-api-gateway:${IMAGE_TAG:-latest}
     environment:
       NODE_ENV: ${APP_ENV:-production}
       PORT: 8000
+      IDENTITY_SERVICE_URL: http://identity-service:3002
+    depends_on:
+      identity-service:
+        condition: service_healthy
     ports:
       - "${GATEWAY_PORT:-8000}:8000"
     healthcheck:

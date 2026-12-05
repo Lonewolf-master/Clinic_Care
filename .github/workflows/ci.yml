@@ -50,6 +50,16 @@ jobs:
           cache-from: type=gha,scope=api-gateway
           cache-to: type=gha,mode=max,scope=api-gateway
 
+      - name: Build and push Identity Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/identity-service
+          file: ./enterprise-platform/services/identity-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-identity-service:${{ github.sha }}
+          cache-from: type=gha,scope=identity-service
+          cache-to: type=gha,mode=max,scope=identity-service
+
       - name: Build and push Frontend image
         uses: docker/build-push-action@v6
         with:
@@ -75,6 +85,10 @@ jobs:
           POSTGRES_USER: ${{ vars.PROD_POSTGRES_USER || 'clinic' }}
           FRONTEND_PORT: ${{ vars.PROD_PORT || '80' }}
           GATEWAY_PORT: ${{ vars.PROD_GATEWAY_PORT || '8000' }}
+          IDENTITY_JWT_PRIVATE_KEY: ${{ secrets.PROD_IDENTITY_JWT_PRIVATE_KEY }}
+          IDENTITY_BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME }}
+          IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD }}
+          IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME: ${{ vars.PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME || 'Wisdom' }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -84,6 +98,26 @@ jobs:
             echo "::error::Set the PROD_POSTGRES_PASSWORD repository secret."
             exit 1
           fi
+          if [[ -z "$IDENTITY_JWT_PRIVATE_KEY" || -z "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME" || -z "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" ]]; then
+            echo "::error::Set PROD_IDENTITY_JWT_PRIVATE_KEY, PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME, and PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD repository secrets."
+            exit 1
+          fi
+          if [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME" =~ ^[a-z0-9_]{4,50}$ ]]; then
+            echo "::error::PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME must be 4-50 lowercase letters, digits, or underscores."
+            exit 1
+          fi
+          if [[ ${#IDENTITY_BOOTSTRAP_ADMIN_PASSWORD} -lt 8 ]] || \
+             [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" =~ [A-Z] ]] || \
+             [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" =~ [0-9] ]] || \
+             [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" =~ [^[:alnum:]] ]]; then
+            echo "::error::PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters and include uppercase, digit, and special characters."
+            exit 1
+          fi
+
+          identity_database_url="$(python3 -c 'import os; from urllib.parse import quote; print("postgresql://" + quote(os.environ["POSTGRES_USER"], safe="") + ":" + quote(os.environ["POSTGRES_PASSWORD"], safe="") + "@postgres:5432/" + quote(os.environ["POSTGRES_DB"], safe=""))')"
+          identity_jwt_private_key="${IDENTITY_JWT_PRIVATE_KEY//$'\n'/\\n}"
+          postgres_password_env="$(printf '%s' "$POSTGRES_PASSWORD" | sed 's/[$]/&&/g')"
+          identity_bootstrap_password="$(printf '%s' "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -94,7 +128,12 @@ jobs:
             printf 'GATEWAY_PORT=%s\n' "$GATEWAY_PORT"
             printf 'POSTGRES_DB=%s\n' "$POSTGRES_DB"
             printf 'POSTGRES_USER=%s\n' "$POSTGRES_USER"
-            printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
+            printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password_env"
+            printf 'IDENTITY_DATABASE_URL=%s\n' "$identity_database_url"
+            printf 'IDENTITY_JWT_PRIVATE_KEY=%s\n' "$identity_jwt_private_key"
+            printf 'IDENTITY_BOOTSTRAP_ADMIN_USERNAME=%s\n' "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME"
+            printf 'IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$identity_bootstrap_password"
+            printf 'IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME=%s\n' "$IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
