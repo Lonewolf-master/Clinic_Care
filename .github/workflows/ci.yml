@@ -248,7 +248,7 @@ jobs:
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
-      - name: Deploy images and PostgreSQL to EC2
+      - name: Prepare production deployment on EC2
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
@@ -265,12 +265,46 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=accept-new \
             "${VM_USER}@${VM_HOST}" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && set -e && chmod 600 .env && { docker rm -f caddy 2>/dev/null || true; } && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres"
+            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
+
+      - name: Run IdentityService migrations
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps patient-migrator"
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator"
+
+      - name: Run PatientService migrations
+        id: patient_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && docker compose -f docker-compose.prod.yml up -d --remove-orphans"
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps patient-migrator"
+
+      - name: Restore shared services after PatientService migration failure
+        if: ${{ always() && (steps.patient_migration.outcome == 'failure' || steps.patient_migration.outcome == 'cancelled') }}
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
+
+      - name: Start production stack
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --remove-orphans"

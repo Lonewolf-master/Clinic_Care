@@ -137,14 +137,20 @@ After the PatientService migration succeeds or fails, revoke it:
 REVOKE CREATE ON DATABASE clinic_care FROM patient_migrator;
 ```
 
-Do not grant database-level `CREATE` to either runtime role or leave it on `patient_migrator` between cutovers. Keep migration URLs available only to the controlled deployment workflow. The PatientService migrator cannot access other service schemas without separate schema/table grants.
+The DBA who grants this privilege owns its cleanup, including after a failed or interrupted deployment. Confirm the migration container is no longer running, revoke the grant, and verify it is gone before closing the deployment:
+
+```sql
+SELECT has_database_privilege('patient_migrator', 'clinic_care', 'CREATE') AS patient_migrator_has_create;
+```
+
+Replace `clinic_care` with the configured database name when it differs. The result must be `false`. The deployment workflow does not manage this DBA grant. Do not grant database-level `CREATE` to either runtime role or leave it on `patient_migrator` between cutovers. Keep migration URLs available only to the controlled deployment workflow. The PatientService migrator cannot access other service schemas without separate schema/table grants.
 
 ### Controlled production deployment
 
-The workflow starts PostgreSQL, stops existing PatientService and IdentityService instances, runs the Identity and PatientService migration images once with their migration-only roles, then starts the application services. Neither application service migrates on startup. Migration 005 is a schema cutover: stop or replace every PatientService version or other consumer that queries `patient_db` or `patient_auth_db` before deployment. During that step PatientService routes may be unavailable, but the Gateway and unrelated Identity routes do not wait for PatientService health.
+The workflow starts PostgreSQL, stops existing PatientService and IdentityService instances, runs the Identity and PatientService migration images once with their migration-only roles, then starts the application services. If the PatientService migration fails or is cancelled after Identity migrations succeed, a recovery step restores IdentityService, the Gateway, frontend, and Caddy while leaving PatientService stopped; resolve the migration state and explicitly deploy PatientService afterward. Neither application service migrates on startup. Migration 005 is a schema cutover: stop or replace every PatientService version or other consumer that queries `patient_db` or `patient_auth_db` before deployment. During that step PatientService routes may be unavailable, but the Gateway and unrelated Identity routes do not wait for PatientService health.
 
 The workflow derives the Identity public key from `PROD_IDENTITY_JWT_PRIVATE_KEY` and injects only the public key into PatientService. For local Compose, put the public half in `PATIENT_IDENTITY_JWT_PUBLIC_KEY` (for example, `openssl pkey -in identity-private-key.pem -pubout`) and set `IDENTITY_ACCESS_TOKEN_AUDIENCE=cliniccare-staff-apis`. Coordinate public-key rotation by deploying the matching new key before Identity starts signing with it.
 
 Identity access tokens issued before the shared audience was introduced do not contain `aud` and will be rejected by PatientService after this deployment. Allow affected staff clients to refresh or sign in again.
 
-Before production traffic, replace stub integrations, configure durable/shared photo storage, set up backups/restore tests and secret rotation, define audit retention/forwarding, configure monitoring/alerts, and verify performance on representative infrastructure. Do not treat `/health` as a readiness or dependency-health check.
+Until a real notification sender is configured, production registration, OTP request/verification, and password-recovery requests return HTTP 503; do not advertise those flows as available. Before production traffic, replace stub integrations, configure durable/shared photo storage, set up backups/restore tests and secret rotation, define audit retention/forwarding, configure monitoring/alerts, and verify performance on representative infrastructure. Do not treat `/health` as a readiness or dependency-health check.

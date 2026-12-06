@@ -36,7 +36,13 @@ Run the migration container once with `patient_migrator`; only after it succeeds
 REVOKE CREATE ON DATABASE clinic_care FROM patient_migrator;
 ```
 
-Use the same configured database name for the revoke.
+Use the same configured database name for the revoke. The DBA who granted `CREATE` owns its cleanup, including after a failed or interrupted workflow. Confirm the migrator is no longer active, revoke the privilege, and verify it before closing the deployment:
+
+```sql
+SELECT has_database_privilege('patient_migrator', 'clinic_care', 'CREATE') AS patient_migrator_has_create;
+```
+
+Replace `clinic_care` with the configured database name when it differs. The result must be `false`; the deployment workflow does not manage this DBA grant.
 
 Do not grant database-level `CREATE` to either runtime role or leave it on `patient_migrator` between cutovers. The migration and its history insert are transactional; if it fails, PostgreSQL rolls back both renames and the runner does not record 005. Resolve the cause and rerun after verifying both schemas.
 
@@ -50,7 +56,7 @@ DELETE FROM public.schema_migrations WHERE name = '005_rename_service_schemas.sq
 COMMIT;
 ```
 
-If any statement fails, issue `ROLLBACK` and leave the newer application stopped. After `COMMIT`, verify both old schemas exist, both new schemas are absent, and the 005 history row is absent before restarting an older application:
+If any statement fails, issue `ROLLBACK` and leave the newer application stopped. After `COMMIT`, verify both old schemas exist, both new schemas are absent, and the 005 history row is absent before starting an application that queries the old schema names:
 
 ```sql
 SELECT
@@ -61,7 +67,7 @@ SELECT
   EXISTS (SELECT 1 FROM public.schema_migrations WHERE name = '005_rename_service_schemas.sql') AS migration_005_recorded;
 ```
 
-The expected result is `true, true, false, false, false`. Do not reverse only one schema or delete the history row without reversing both renames. If later migrations depend on the new names, use forward recovery by restoring a compatible PatientService release or preparing a reviewed recovery migration; do not use the simple rollback above.
+The expected result is `true, true, false, false, false`. Do not reverse only one schema or delete the history row without reversing both renames. An application release predating the RS256 verifier accepts HS256 staff tokens only, so restarting it against IdentityService-issued RS256 tokens causes staff API authentication to fail. Prefer forward recovery: keep the renamed schemas and migration record, then deploy a PatientService release that supports the current schemas and IdentityService RS256 tokens. If the schema rollback already committed, reapply migration 005 through the controlled migrator before deploying that compatible release; do not restart the HS256-only image.
 
 ## Change procedure
 
