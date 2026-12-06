@@ -3,7 +3,7 @@
 | Integration | Port/adapter | Current implementation and boundary |
 |---|---|---|
 | PostgreSQL / Neon | Database adapter in `src/config/database.js` | Local default is `pg`; optional Neon driver is selected with `DB_DRIVER=neon`. Schema migrations target PostgreSQL. |
-| Identity/staff authentication | Staff JWT verifier | Production validates IdentityService RS256 access tokens against pinned public-key material and requires the configured issuer, `cliniccare-staff-apis` audience, subject, and role. Local staff tokens use a separate HS256 secret and audience. |
+| Identity/staff authentication | Staff JWT verifier | Production validates IdentityService RS256 access tokens against pinned public-key material and requires the configured issuer, subject, role, and `STAFF_API_AUDIENCE`. This must match IdentityService's `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Local staff tokens use a separate HS256 secret and audience. |
 | Patient authentication | Patient JWT and portal account service | Separate secret/audience from staff tokens; patient claims require PATIENT role and access scope. |
 | Clinical history | `HistoryProvider` port | Current adapter is a stub returning no live downstream records. Role-based categories: clinical roles receive encounter/lab/prescription/payment; cashier receives payment only. |
 | SMS/OTP | `NotificationSender` port | Stub adapter; development behavior may log a masked phone/code for testing. No production SMS provider is wired. |

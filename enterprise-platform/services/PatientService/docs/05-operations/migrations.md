@@ -22,17 +22,46 @@ The script loads database-only configuration and applies sorted files matching `
 
 ### Production cutover and recovery for migration 005
 
-Migration 005 is a coordinated database/application cutover, not an image-only deployment. Before running `npm run migrate`, back up the database and stop or replace every PatientService instance and any other consumer that queries either old schema name. Run the migration container once with `patient_migrator`; only after it succeeds should the new PatientService image start. The deploy workflow runs Identity migrations and then PatientService migrations before starting the application services. The migration and its history insert are transactional; if it fails, PostgreSQL rolls back both renames and the runner does not record 005. Resolve the cause and rerun after verifying both schemas.
-
-If the migration succeeded but the new application must be rolled back, first stop all new PatientService instances. Confirm no later migration depends on the new schema names. Then, as a database administrator, reverse both schema names and remove the recorded migration row so the runner can reapply 005:
+Migration 005 is a coordinated database/application cutover, not an image-only deployment. Before running `npm run migrate`, back up the database and stop or replace every PatientService instance and any other consumer that queries either old schema name. PostgreSQL requires database-level `CREATE` to rename a schema. Immediately before the deployment runs PatientService migrations, a DBA must temporarily grant that privilege to `patient_migrator`:
 
 ```sql
+GRANT CREATE ON DATABASE clinic_care TO patient_migrator;
+```
+
+Use the configured production database name in place of `clinic_care` when it differs.
+
+Run the migration container once with `patient_migrator`; only after it succeeds should the new PatientService image start. The deploy workflow runs Identity migrations and then PatientService migrations before starting the application services. As soon as the cutover succeeds (or the migration fails and rolls back), revoke the temporary privilege:
+
+```sql
+REVOKE CREATE ON DATABASE clinic_care FROM patient_migrator;
+```
+
+Use the same configured database name for the revoke.
+
+Do not grant database-level `CREATE` to either runtime role or leave it on `patient_migrator` between cutovers. The migration and its history insert are transactional; if it fails, PostgreSQL rolls back both renames and the runner does not record 005. Resolve the cause and rerun after verifying both schemas.
+
+If the migration succeeded but the new application must be rolled back, first stop all new PatientService instances. Confirm no later migration depends on the new schema names. Then, as a database administrator, reverse both schema names and remove the recorded migration row in one transaction so the runner can reapply 005:
+
+```sql
+BEGIN;
 ALTER SCHEMA patient_svc RENAME TO patient_db;
 ALTER SCHEMA patient_auth_svc RENAME TO patient_auth_db;
 DELETE FROM public.schema_migrations WHERE name = '005_rename_service_schemas.sql';
+COMMIT;
 ```
 
-Do not reverse only one schema or delete the history row without reversing both renames. If later migrations depend on the new names, use forward recovery by restoring a compatible PatientService release or preparing a reviewed recovery migration; do not use the simple rollback above.
+If any statement fails, issue `ROLLBACK` and leave the newer application stopped. After `COMMIT`, verify both old schemas exist, both new schemas are absent, and the 005 history row is absent before restarting an older application:
+
+```sql
+SELECT
+  EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'patient_db') AS patient_db_exists,
+  EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'patient_auth_db') AS patient_auth_db_exists,
+  EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'patient_svc') AS patient_svc_exists,
+  EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'patient_auth_svc') AS patient_auth_svc_exists,
+  EXISTS (SELECT 1 FROM public.schema_migrations WHERE name = '005_rename_service_schemas.sql') AS migration_005_recorded;
+```
+
+The expected result is `true, true, false, false, false`. Do not reverse only one schema or delete the history row without reversing both renames. If later migrations depend on the new names, use forward recovery by restoring a compatible PatientService release or preparing a reviewed recovery migration; do not use the simple rollback above.
 
 ## Change procedure
 

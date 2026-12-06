@@ -109,7 +109,7 @@ services:
   patient-migrator:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-patient-service:${IMAGE_TAG:-latest}
     profiles: [migrations]
-    command: ["npm", "run", "migrate"]
+    command: ["node", "scripts/migrate.js"]
     environment:
       NODE_ENV: production
       DATABASE_URL: ${PATIENT_MIGRATION_DATABASE_URL:?Set PATIENT_MIGRATION_DATABASE_URL}

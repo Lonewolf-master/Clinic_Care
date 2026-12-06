@@ -31,7 +31,7 @@
 
 ## Identity Service (M9, identity-svc) — implemented contract
 
-- **Tokens:** RS256 JWTs from `POST /api/v1/auth/login` on identity-svc. Claims used here: `sub` (user UUID = doctorId for doctors), `role`, `username` (shown as name), `iss = identity-svc`. Verified locally with `JWKS_URL` → `/api/v1/auth/jwks`; no call per request.
+- **Tokens:** RS256 JWTs from `POST /api/v1/auth/login` on identity-svc. Claims used here: `sub` (user UUID = doctorId for doctors), `role`, `username` (shown as name), `iss = identity-svc`, and `aud`. The verifier checks `aud` against `STAFF_API_AUDIENCE`, which must match Identity's `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Compose supplies pinned `IDENTITY_JWT_PUBLIC_KEY` material; `JWKS_URL` is an alternative. No per-request Identity call is made.
 - **Role names** are identity-svc's: `DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN`. A password-change token has no `role` and is refused (401).
 - **Doctor lookup:** `GET /api/v1/users/{id}` (operationId `getUser`) with `X-Internal-Token: <IDENTITY_INTERNAL_TOKEN>` and `X-Service-Name: appointment-svc`. 404, a non-DOCTOR role or `isActive: false` → `404 DOCTOR_NOT_FOUND`; unreachable / 5xx → `503`.
 - **Known limit:** a role change or deactivation in identity-svc takes effect here when the access token expires (≤ 15 min), because tokens are verified locally. identity-svc offers `POST /api/v1/internal/auth/validate` if immediate revocation becomes a requirement.

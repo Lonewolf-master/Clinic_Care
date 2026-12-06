@@ -269,6 +269,8 @@ jobs:
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps patient-migrator"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose -f docker-compose.prod.yml up -d --remove-orphans"

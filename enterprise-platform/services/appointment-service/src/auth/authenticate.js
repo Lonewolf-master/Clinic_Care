@@ -1,3 +1,4 @@
+import { createPublicKey } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { forbidden, unauthorized } from '../http/errors.js';
 import { ALL_ROLES, isAllowed } from './permissions.js';
@@ -5,16 +6,24 @@ import { ALL_ROLES, isAllowed } from './permissions.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Builds a token verifier from config. Proposed JWT contract (pending Identity
- * Service / Tech Lead confirmation): `sub` = user UUID (equal to doctorId for
- * doctors), `role` = one of ALL_ROLES, optional `name` and `lang`.
+ * Builds a token verifier from config. Identity tokens require the configured
+ * issuer and staff API audience; local HS256 tokens remain available for tests.
  */
-export function createTokenVerifier({ jwtSecret, jwksUrl, jwtIssuer = '' }) {
+export function createTokenVerifier({
+  jwtSecret, jwksUrl, identityJwtPublicKey, jwtIssuer = '',
+  staffApiAudience = 'cliniccare-staff-apis',
+}) {
   let key;
   let algorithms;
-  if (jwksUrl) {
+  let audience;
+  if (identityJwtPublicKey) {
+    key = createPublicKey(identityJwtPublicKey);
+    algorithms = ['RS256'];
+    audience = staffApiAudience;
+  } else if (jwksUrl) {
     key = createRemoteJWKSet(new URL(jwksUrl));
     algorithms = ['RS256', 'ES256'];
+    audience = staffApiAudience;
   } else if (jwtSecret) {
     key = new TextEncoder().encode(jwtSecret);
     algorithms = ['HS256'];
@@ -23,8 +32,11 @@ export function createTokenVerifier({ jwtSecret, jwksUrl, jwtIssuer = '' }) {
   }
 
   return async function verify(token) {
-    // identity-svc signs with iss = "identity-svc"; when JWT_ISSUER is set, tokens from anyone else are refused.
-    const { payload } = await jwtVerify(token, key, { algorithms, ...(jwtIssuer ? { issuer: jwtIssuer } : {}) });
+    const { payload } = await jwtVerify(token, key, {
+      algorithms,
+      ...(jwtIssuer ? { issuer: jwtIssuer } : {}),
+      ...(audience ? { audience } : {}),
+    });
     const role = payload.role;
     if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)) {
       throw new Error('token sub is not a UUID');

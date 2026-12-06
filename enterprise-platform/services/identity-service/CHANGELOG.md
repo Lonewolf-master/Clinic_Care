@@ -3,6 +3,8 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Security
+- Identity access-token verification now requires the configured `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Full access tokens issued at login, refresh, role switch, and after password change, as well as restricted password-change and MFA-challenge JWTs, carry that audience. Previously issued tokens without `aud` are rejected, including still-unexpired challenges. A valid refresh token can obtain a replacement access token for a regular session; users in restricted password-change or MFA-challenge flows must restart authentication.
 ### Added
 - clinical-svc action codes in the permission catalogue (`CREATE_ENCOUNTER`, `VIEW_ENCOUNTER`, `WRITE_SOAP`, `RECORD_VITALS`,
   `MANAGE_DIAGNOSES`, `SEARCH_ICD10`, `CREATE_PRESCRIPTION`, `CREATE_LAB_REQUEST`, `CREATE_REFERRAL`, `FINALISE_ENCOUNTER`,

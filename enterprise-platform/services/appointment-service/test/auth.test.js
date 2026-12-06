@@ -1,7 +1,8 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import { createApp } from '../src/app.js';
-import { authorize } from '../src/auth/authenticate.js';
+import { authorize, createTokenVerifier } from '../src/auth/authenticate.js';
 import { ALL_ROLES, PERMISSIONS } from '../src/auth/permissions.js';
 import { loadConfig } from '../src/config.js';
 import { sendSuccess } from '../src/http/envelope.js';
@@ -67,6 +68,32 @@ describe('role access matrix (§1.4)', () => {
 
 describe('authentication', () => {
   const app = buildApp();
+
+  it('verifies pinned Identity keys and requires the configured issuer and staff audience', async () => {
+    const { privateKey, publicKey } = await generateKeyPair('RS256');
+    const pem = await exportSPKI(publicKey);
+    const verifier = createTokenVerifier({
+      ...loadConfig({
+        IDENTITY_JWT_PUBLIC_KEY: pem.replace(/\n/g, '\\n'),
+        JWT_ISSUER: 'identity-svc',
+        STAFF_API_AUDIENCE: 'cliniccare-staff-apis',
+      }),
+    });
+    const sign = async (audience) => {
+      const token = new SignJWT({ role: 'NURSE' })
+        .setProtectedHeader({ alg: 'RS256' })
+        .setIssuer('identity-svc')
+        .setSubject('00000000-0000-4000-8000-000000000001')
+        .setIssuedAt()
+        .setExpirationTime('5m');
+      if (audience) token.setAudience(audience);
+      return token.sign(privateKey);
+    };
+
+    await expect(verifier(await sign('cliniccare-staff-apis'))).resolves.toMatchObject({ role: 'NURSE' });
+    await expect(verifier(await sign('other-service'))).rejects.toThrow();
+    await expect(verifier(await sign(''))).rejects.toThrow();
+  });
 
   it('vetoes a denied action for an otherwise permitted role while allowing other actions', async () => {
     const token = await bearer({ role: 'NURSE', deniedPermissions: ['CHECK_IN'] });

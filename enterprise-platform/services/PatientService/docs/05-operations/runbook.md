@@ -123,13 +123,25 @@ ALTER DEFAULT PRIVILEGES FOR ROLE patient_migrator IN SCHEMA patient_auth_db
   GRANT USAGE, SELECT ON SEQUENCES TO patient_runtime;
 ```
 
-For databases other than `clinic_care`, change the database name in the `GRANT CONNECT` statement. Configure these GitHub `production` environment secrets with URL-encoded credentials and Compose host `postgres`: `PROD_IDENTITY_DATABASE_URL`, `PROD_IDENTITY_MIGRATION_DATABASE_URL`, `PROD_PATIENT_DATABASE_URL`, and `PROD_PATIENT_MIGRATION_DATABASE_URL`. Each URL must use its corresponding role; the deployment workflow rejects duplicate roles and bootstrap credentials. Also set distinct 64-character hexadecimal secrets `PROD_PATIENT_STAFF_JWT_SECRET`, `PROD_PATIENT_PATIENT_JWT_SECRET`, and `PROD_PATIENT_OTP_HMAC_SECRET`. Never put secret values in source control.
+For databases other than `clinic_care`, change the database name in the `GRANT CONNECT` statement and in the temporary `GRANT CREATE` / `REVOKE CREATE` commands below. Configure these GitHub `production` environment secrets with URL-encoded credentials and Compose host `postgres`: `PROD_IDENTITY_DATABASE_URL`, `PROD_IDENTITY_MIGRATION_DATABASE_URL`, `PROD_PATIENT_DATABASE_URL`, and `PROD_PATIENT_MIGRATION_DATABASE_URL`. Each URL must use its corresponding role; the deployment workflow rejects duplicate roles and bootstrap credentials. Also set distinct 64-character hexadecimal secrets `PROD_PATIENT_STAFF_JWT_SECRET`, `PROD_PATIENT_PATIENT_JWT_SECRET`, and `PROD_PATIENT_OTP_HMAC_SECRET`. Never put secret values in source control.
 
-The migration role owns only the PatientService schemas and is not granted database-level `CREATE`; the schemas and `pg_trgm` extension are provisioned above before migrations run. Neither runtime role can change schemas. Keep migration URLs available only to the controlled deployment workflow. The PatientService migrator cannot access other service schemas without separate schema/table grants.
+The migration role owns only the PatientService schemas. Neither runtime role can change schemas. Migration 005 additionally needs database-level `CREATE` for schema renames. Immediately before the approved deployment, a DBA must grant it temporarily:
+
+```sql
+GRANT CREATE ON DATABASE clinic_care TO patient_migrator;
+```
+
+After the PatientService migration succeeds or fails, revoke it:
+
+```sql
+REVOKE CREATE ON DATABASE clinic_care FROM patient_migrator;
+```
+
+Do not grant database-level `CREATE` to either runtime role or leave it on `patient_migrator` between cutovers. Keep migration URLs available only to the controlled deployment workflow. The PatientService migrator cannot access other service schemas without separate schema/table grants.
 
 ### Controlled production deployment
 
-The workflow starts PostgreSQL, stops existing PatientService instances, runs the Identity and PatientService migration images once with their migration-only roles, then starts the application services. Neither application service migrates on startup. Migration 005 is a schema cutover: stop or replace every PatientService version or other consumer that queries `patient_db` or `patient_auth_db` before deployment. During that step PatientService routes may be unavailable, but the Gateway and unrelated Identity routes do not wait for PatientService health.
+The workflow starts PostgreSQL, stops existing PatientService and IdentityService instances, runs the Identity and PatientService migration images once with their migration-only roles, then starts the application services. Neither application service migrates on startup. Migration 005 is a schema cutover: stop or replace every PatientService version or other consumer that queries `patient_db` or `patient_auth_db` before deployment. During that step PatientService routes may be unavailable, but the Gateway and unrelated Identity routes do not wait for PatientService health.
 
 The workflow derives the Identity public key from `PROD_IDENTITY_JWT_PRIVATE_KEY` and injects only the public key into PatientService. For local Compose, put the public half in `PATIENT_IDENTITY_JWT_PUBLIC_KEY` (for example, `openssl pkey -in identity-private-key.pem -pubout`) and set `IDENTITY_ACCESS_TOKEN_AUDIENCE=cliniccare-staff-apis`. Coordinate public-key rotation by deploying the matching new key before Identity starts signing with it.
 

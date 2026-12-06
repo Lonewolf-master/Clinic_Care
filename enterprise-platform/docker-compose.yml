@@ -102,9 +102,9 @@ services:
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "true"
       # Tokens come from identity-service (RS256); verified locally against its public keys.
-      IDENTITY_JWT_PUBLIC_KEY: ${PATIENT_IDENTITY_JWT_PUBLIC_KEY:-}
+      IDENTITY_JWT_PUBLIC_KEY: ${APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY:-}
       JWT_ISSUER: identity-svc
-      STAFF_API_AUDIENCE: ${PATIENT_STAFF_API_AUDIENCE:-cliniccare-staff-apis}
+      STAFF_API_AUDIENCE: ${APPOINTMENT_STAFF_API_AUDIENCE:-cliniccare-staff-apis}
       PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       IDENTITY_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
