@@ -3,6 +3,8 @@
 All notable changes to Reporting Service are documented here.
 
 ## [Unreleased]
+### Fixed
+- Added a standalone `package-lock.json` so Docker builds install the same dependency versions every time; the Dockerfile now copies it and installs with `npm ci --omit=dev --ignore-scripts` instead of `npm install`. No API, schema or runtime configuration change.
 ### Security
 - Existing `GET /api/v1/reports/dashboard` (`getRoleScopedDashboard`), `/clinical/attendance` (`getClinicalAttendance`), `/clinical/morbidity` (`getClinicalMorbidity`), `/financial/revenue` (`getFinancialRevenue`), `/operations/lab-tat` (`getLaboratoryTat`), `/operations/pharmacy` (`getPharmacyDispensing`), `/operations/wait-times` (`getQueueAndConsultationWaitTimes`), and `POST /api/v1/reports/export` (`exportReport`) now veto matching `REPORT_*` signed action codes before unchanged role checks. Missing claims default to empty; role mappings and report data scopes are unchanged (NFR-SEC-02).
 - When present, signed `permissions` must include the same mapped `REPORT_*` action before role checks; absence preserves legacy role-based access.

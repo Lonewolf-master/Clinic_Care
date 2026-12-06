@@ -4,6 +4,7 @@ All notable changes to **notification-service** will be documented in this file.
 
 ## [Unreleased]
 ### Fixed
+- Added a standalone `package-lock.json` so Docker builds install the same dependency versions every time; the Dockerfile now installs with `npm ci --omit=dev` instead of the deprecated `npm install --production`. No API, schema or runtime configuration change.
 - Converted `package.json`, `app.js`, `server.js`, `routes/`, `controllers/`, and `services/` to ESM and wired existing `middleware/correlation.js`, `middleware/error-handler.js`, and `utils/async-handler.js` to resolve startup `MODULE_NOT_FOUND` errors.
 - Fixed OpenAPI YAML syntax: quoted `exampleMessage` strings containing `{{...}}` to prevent YAML parsing errors (line 440).
 ### Added
