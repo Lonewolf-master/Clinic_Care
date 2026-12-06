@@ -32,14 +32,14 @@ export function createPatientModel(db) {
       const names = entries.map(([key]) => fields[key]);
       const values = entries.map(([, value]) => value);
       const placeholders = values.map((_, index) => `$${index + 1}`);
-      const result = await db.query(`INSERT INTO patient_svc.patients (${names.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING ${columns}`, values.map((v, i) => toDatabase(entries[i][0], v, row)));
+      const result = await db.query(`INSERT INTO patient_db.patients (${names.join(', ')}) VALUES (${placeholders.join(', ')}) RETURNING ${columns}`, values.map((v, i) => toDatabase(entries[i][0], v, row)));
       return result.rows[0];
     },
-    async getById(id) { return (await db.query(`SELECT ${columns} FROM patient_svc.patients WHERE patient_id = $1`, [id])).rows[0] ?? null; },
-    async getByClinicId(id) { return (await db.query(`SELECT ${columns} FROM patient_svc.patients WHERE clinic_id = $1`, [id])).rows[0] ?? null; },
-    async findAll() { return (await db.query(`SELECT ${columns} FROM patient_svc.patients`)).rows; },
+    async getById(id) { return (await db.query(`SELECT ${columns} FROM patient_db.patients WHERE patient_id = $1`, [id])).rows[0] ?? null; },
+    async getByClinicId(id) { return (await db.query(`SELECT ${columns} FROM patient_db.patients WHERE clinic_id = $1`, [id])).rows[0] ?? null; },
+    async findAll() { return (await db.query(`SELECT ${columns} FROM patient_db.patients`)).rows; },
     async findDuplicates(row) {
-      return (await db.query(`SELECT ${columns} FROM patient_svc.patients
+      return (await db.query(`SELECT ${columns} FROM patient_db.patients
         WHERE (name_normalized = lower($1) AND date_of_birth = $2) OR phone_number = $3`,
       [normalizeNameText(row.firstName, row.lastName), row.dateOfBirth, row.phoneNumber])).rows;
     },
@@ -53,9 +53,9 @@ export function createPatientModel(db) {
       if (criteria.name) add('name_normalized', `%${criteria.name.replace(/[\\%_]/g, '\\$&')}%`, 'LIKE');
       values.push(criteria.pageSize); values.push((criteria.page - 1) * criteria.pageSize);
       const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-      const rows = await db.query(`SELECT ${columns} FROM patient_svc.patients ${where}
+      const rows = await db.query(`SELECT ${columns} FROM patient_db.patients ${where}
         ORDER BY last_name, first_name, clinic_id LIMIT $${values.length - 1} OFFSET $${values.length}`, values);
-      const count = await db.query(`SELECT count(*)::int AS total FROM patient_svc.patients ${where}`, values.slice(0, -2));
+      const count = await db.query(`SELECT count(*)::int AS total FROM patient_db.patients ${where}`, values.slice(0, -2));
       return { rows: rows.rows, total: count.rows[0].total };
     },
     async update(id, values) {
@@ -67,7 +67,7 @@ export function createPatientModel(db) {
       const setters = entries.map(([key], index) => `${fields[key]} = $${index + 1}`);
       const vals = entries.map(([, value]) => value);
       vals.push(id);
-      const result = await db.query(`UPDATE patient_svc.patients SET ${setters.join(', ')} WHERE patient_id = $${vals.length} RETURNING ${columns}`, vals);
+      const result = await db.query(`UPDATE patient_db.patients SET ${setters.join(', ')} WHERE patient_id = $${vals.length} RETURNING ${columns}`, vals);
       return result.rows[0] ?? null;
     },
     async setPhoto(id, photoUrl) { return this.update(id, { photoUrl }); }

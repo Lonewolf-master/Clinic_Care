@@ -5,7 +5,7 @@
 1. Staff submits JSON or an HTML form as an ADMIN or NURSE.
 2. Middleware verifies staff credentials; page routes additionally validate request origin.
 3. The service validates fields and searches for potential duplicate patients.
-4. If candidates exist, the caller must select an existing record, explicitly confirm a distinct new person, or receive a conflict. A selected existing record is checked against the submitted fields again; if it is no longer a candidate, the request returns `ERR_STALE_DUPLICATE_SELECTION` without creating a patient. Merge/link is unavailable.
+4. If candidates exist, the caller must select an existing record, explicitly confirm a distinct new person, or receive a conflict. Merge/link is unavailable.
 5. In a transaction, PatientService allocates the yearly ClinicCare ID, inserts the patient, writes a `patient.registered` outbox event, and records the applicable access audit.
 6. The controller returns a role-filtered patient projection or redirects the browser to the patient detail page.
 

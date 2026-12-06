@@ -27,13 +27,13 @@ The JSON API follows the same path but uses a staff Bearer token and returns a J
 | Staff pages | Same patient models | Same patient service | `staffViews.controller.js`, `staffViews.routes.js` | `src/views/staff/patients/` |
 | Offline sync | `offlineRegistration` model in `src/models/index.js` | `offlineRegistration.service.js` | Staff controller and route | JSON |
 | History | Downstream `HistoryProvider` port | `history.service.js` | Staff controller and route | `history.ejs` |
-| Portal | `patient_auth_svc` models in `src/models/index.js` | `patientPortal.service.js` | Portal controllers and routes | `src/views/portal/` |
+| Portal | `patient_auth_db` models in `src/models/index.js` | `patientPortal.service.js` | Portal controllers and routes | `src/views/portal/` |
 
 Models contain SQL, services contain business rules, controllers translate HTTP requests and responses, and templates only render escaped values.
 
 ## Dependencies
 
-Dependency versions and ranges are recorded in `package.json`:
+Versions are exact-pinned in `package.json`:
 
 | Package | Version | Purpose |
 |---|---:|---|
@@ -42,7 +42,6 @@ Dependency versions and ranges are recorded in `package.json`:
 | `@neondatabase/serverless` | 1.2.2 | Optional Neon database driver |
 | `zod` | 4.6.7 | Input validation |
 | `jsonwebtoken` | 9.0.3 | Staff and patient JWTs |
-| `jose` | ^6.3.0 | Production IdentityService RS256/JWKS token verification |
 | `bcryptjs` | 3.0.3 | Patient password hashing |
 | `ejs` | 7.0.2 | Server-rendered views |
 | `helmet` | 7.2.0 | HTTP security headers |

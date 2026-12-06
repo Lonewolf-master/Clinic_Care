@@ -53,7 +53,7 @@ The Laboratory Service is a standalone Node.js microservice deployed on the clin
 ## 4. Key Architectural Decisions
 
 ### 4.1 No Direct Cross-Service DB Access
-Per SRS-INT-23, the Laboratory Service does not hold a connection to `patient_svc`, `clinical_db`, or any other service's schema. Patient demographics are looked up via the API Gateway if needed for report generation.
+Per SRS-INT-23, the Laboratory Service does not hold a connection to `patient_db`, `clinical_db`, or any other service's schema. Patient demographics are looked up via the API Gateway if needed for report generation.
 
 ### 4.2 Event-Driven Lab Request Intake
 Lab requests originate in the Clinical Service. The Clinical Service publishes `lab.request.created.v1`; the Laboratory Service consumes it and creates its own `LabRequest` record. This decouples the two services while ensuring the lab worklist is always populated.

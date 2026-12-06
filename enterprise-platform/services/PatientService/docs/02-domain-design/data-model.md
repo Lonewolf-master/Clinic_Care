@@ -27,10 +27,10 @@
 ## Relationships
 
 ```text
-patient_svc.patients 1 --- 0..1 patient_auth_svc.patient_portal_accounts
-patient_svc.patients 1 --- many patient_svc.patient_audit_history
-patient_auth_svc.patient_portal_accounts 1 --- many refresh tokens
-patient_auth_svc.patient_portal_accounts 1 --- many OTP challenges
+patient_db.patients 1 --- 0..1 patient_auth_db.patient_portal_accounts
+patient_db.patients 1 --- many patient_db.patient_audit_history
+patient_auth_db.patient_portal_accounts 1 --- many refresh tokens
+patient_auth_db.patient_portal_accounts 1 --- many OTP challenges
 ```
 
-Portal account rows use `patient_id` but are in a separate schema and do not declare a cross-schema foreign key to `patient_svc.patients`. Downstream clinical services reference patient IDs without owning this aggregate.
+Portal account rows use `patient_id` but are in a separate schema and do not declare a cross-schema foreign key to `patient_db.patients`. Downstream clinical services reference patient IDs without owning this aggregate.

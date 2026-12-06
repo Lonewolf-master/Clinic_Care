@@ -19,7 +19,7 @@ describe('50k patient search performance', () => {
     requireTestDatabase(databaseUrl);
     db = await createDatabase(config);
     await seedPatients(db, 50000);
-    await db.query('ANALYZE patient_svc.patients');
+    await db.query('ANALYZE patient_db.patients');
     patientService = createPatientService({ models: createModels(db), config, logger: { error() {} } });
   }, 180000);
   afterAll(async () => { if (db) await db.close(); });

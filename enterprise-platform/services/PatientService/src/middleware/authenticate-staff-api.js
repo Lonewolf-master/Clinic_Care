@@ -4,11 +4,11 @@
 import { AppError } from '../domain/errors.js';
 
 export function authenticateStaffApi(tokens) {
-  return async (req, res, next) => {
+  return (req, res, next) => {
     try {
       const header = req.get('authorization') ?? '';
       if (!/^Bearer .+$/i.test(header)) throw new AppError('ERR_UNAUTHENTICATED', 'Authentication is required.');
-      req.user = await tokens.verifyStaffApi(header.slice(7));
+      req.user = tokens.verifyStaff(header.slice(7));
       next();
     } catch (error) { next(error); }
   };

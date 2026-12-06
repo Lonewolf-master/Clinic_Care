@@ -13,7 +13,6 @@
 - UUID patient IDs are generated uniquely; `clinic_id` has a unique constraint.
 - Clinic ID sequence allocation is atomic per year via the counter model and transaction.
 - Patient phone numbers are deliberately not unique; duplicate detection is advisory and concurrent registrations may both pass it.
-- A `USE_EXISTING` registration decision is checked against the fresh duplicate lookup. If the selected candidate is no longer a match, the service rejects the request before patient or outbox insertion.
 - Portal account phone and ClinicCare ID are unique, as are account patient references and refresh-token hashes.
 - Offline idempotency keys and provisional patient IDs are unique in their table.
 

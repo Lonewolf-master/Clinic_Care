@@ -60,16 +60,6 @@ jobs:
           cache-from: type=gha,scope=identity-service
           cache-to: type=gha,mode=max,scope=identity-service
 
-      - name: Build and push Patient Service image
-        uses: docker/build-push-action@v6
-        with:
-          context: ./enterprise-platform/services/PatientService
-          file: ./enterprise-platform/services/PatientService/Dockerfile
-          push: true
-          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-patient-service:${{ github.sha }}
-          cache-from: type=gha,scope=patient-service
-          cache-to: type=gha,mode=max,scope=patient-service
-
       - name: Build and push Frontend image
         uses: docker/build-push-action@v6
         with:
@@ -102,9 +92,6 @@ jobs:
           IDENTITY_BREVO_SENDER_EMAIL: ${{ vars.PROD_IDENTITY_BREVO_SENDER_EMAIL }}
           IDENTITY_BREVO_SENDER_NAME: ${{ vars.PROD_IDENTITY_BREVO_SENDER_NAME || 'ClinicCare' }}
           IDENTITY_INVITATION_BASE_URL: ${{ vars.PROD_IDENTITY_INVITATION_BASE_URL }}
-          PATIENT_STAFF_JWT_SECRET: ${{ secrets.PROD_PATIENT_STAFF_JWT_SECRET }}
-          PATIENT_PATIENT_JWT_SECRET: ${{ secrets.PROD_PATIENT_PATIENT_JWT_SECRET }}
-          PATIENT_OTP_HMAC_SECRET: ${{ secrets.PROD_PATIENT_OTP_HMAC_SECRET }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -131,22 +118,6 @@ jobs:
           fi
           if [[ -z "$IDENTITY_BREVO_API_KEY" || -z "$IDENTITY_BREVO_SENDER_EMAIL" ]]; then
             echo "::error::Set PROD_IDENTITY_BREVO_API_KEY and PROD_IDENTITY_BREVO_SENDER_EMAIL in the production environment."
-            exit 1
-          fi
-          if [[ -z "$PATIENT_STAFF_JWT_SECRET" || -z "$PATIENT_PATIENT_JWT_SECRET" || -z "$PATIENT_OTP_HMAC_SECRET" ]]; then
-            echo "::error::Set PROD_PATIENT_STAFF_JWT_SECRET, PROD_PATIENT_PATIENT_JWT_SECRET, and PROD_PATIENT_OTP_HMAC_SECRET in the production environment."
-            exit 1
-          fi
-          if [[ ! "$PATIENT_STAFF_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
-                ! "$PATIENT_PATIENT_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
-                ! "$PATIENT_OTP_HMAC_SECRET" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "::error::PatientService secrets must each be 64 hexadecimal characters (32 random bytes)."
-            exit 1
-          fi
-          if [[ "$PATIENT_STAFF_JWT_SECRET" == "$PATIENT_PATIENT_JWT_SECRET" || \
-                "$PATIENT_STAFF_JWT_SECRET" == "$PATIENT_OTP_HMAC_SECRET" || \
-                "$PATIENT_PATIENT_JWT_SECRET" == "$PATIENT_OTP_HMAC_SECRET" ]]; then
-            echo "::error::PatientService secrets must be distinct."
             exit 1
           fi
 
@@ -193,10 +164,6 @@ jobs:
             printf 'IDENTITY_BREVO_SENDER_EMAIL=%s\n' "$identity_brevo_sender_email"
             printf 'IDENTITY_BREVO_SENDER_NAME=%s\n' "$identity_brevo_sender_name"
             printf 'IDENTITY_INVITATION_BASE_URL=%s\n' "$identity_invitation_base_url"
-            printf 'PATIENT_DATABASE_URL=%s\n' "$identity_database_url"
-            printf 'PATIENT_STAFF_JWT_SECRET=%s\n' "$PATIENT_STAFF_JWT_SECRET"
-            printf 'PATIENT_PATIENT_JWT_SECRET=%s\n' "$PATIENT_PATIENT_JWT_SECRET"
-            printf 'PATIENT_OTP_HMAC_SECRET=%s\n' "$PATIENT_OTP_HMAC_SECRET"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 

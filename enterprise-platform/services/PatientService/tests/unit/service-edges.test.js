@@ -21,7 +21,7 @@ describe('patient service edge cases', () => {
     await expect(deps.patientService.register({ ...input, duplicateResolution: { decision: 'MERGE' } }, actor))
       .rejects.toMatchObject({ code: 'ERR_NOT_IMPLEMENTED' });
     await expect(deps.patientService.register({ ...input, duplicateResolution: { decision: 'USE_EXISTING', existingPatientId: 'missing' } }, actor))
-      .rejects.toMatchObject({ code: 'ERR_STALE_DUPLICATE_SELECTION', status: 409 });
+      .rejects.toMatchObject({ code: 'ERR_VALIDATION' });
     await expect(deps.patientService.register({ ...input, duplicateResolution: { decision: 'PROCEED_AS_NEW' } }, actor))
       .rejects.toMatchObject({ code: 'ERR_VALIDATION' });
     const selected = await deps.patientService.register({

@@ -4,11 +4,11 @@ All JSON success responses use `{ "status": "success", "data": ..., "meta": ... 
 
 ## Staff API
 
-Base path: `/api/v1/patients`. All routes require a staff-realm Bearer token unless noted. In production, staff API tokens are verified as RS256 IdentityService tokens via `JWKS_URL` and `JWT_ISSUER`; roles are specified in `src/config/role-policy.js`.
+Base path: `/api/v1/patients`. All routes require a staff-realm Bearer token unless noted. Roles are specified in `src/config/role-policy.js`.
 
 | Method and path | Access | Purpose |
 |---|---|---|
-| `POST /` | ADMIN, NURSE | Register patient. Returns 201 for a new record or 200 for a currently matching selected record; duplicate candidates and stale selections return 409. |
+| `POST /` | ADMIN, NURSE | Register patient. Returns 201 for new record; duplicate candidate conflict may include candidates. |
 | `GET /` | All staff roles | Search by `q`, `clinicId`, `phone`, and/or `dob`; supports `page` and `pageSize`. |
 | `GET /:patientId` | All staff roles | Fetch role-appropriate patient projection. |
 | `PUT /:patientId` | ADMIN, NURSE | Update permitted patient fields. |
@@ -21,10 +21,6 @@ Base path: `/api/v1/patients`. All routes require a staff-realm Bearer token unl
 | `POST /offline-registrations` | ADMIN, NURSE | Sync 1–100 offline registration operations. |
 
 The staff API requires JSON request bodies for JSON writes; photo upload is `image/jpeg`. Search defaults to page 1 and page size 20, capped by `SEARCH_MAX_PAGE_SIZE` (default 100). UUID search is additionally restricted to ADMIN/NURSE/DOCTOR.
-
-Registration returns `ERR_DUPLICATE_CANDIDATES` with candidate details when a decision is needed. A `USE_EXISTING` decision is rechecked against the submitted fields and returns `ERR_STALE_DUPLICATE_SELECTION` if the selected record no longer matches; this failure does not create a patient or registration event.
-
-The registration request requires `firstName`, `lastName`, `dateOfBirth`, `sex`, `phoneNumber`, `nextOfKinName`, `nextOfKinPhone`, and `villageNeighbourhood`. Optional demographic/contact fields and the `duplicateResolution` shape are specified in `openapi/openapi.yaml`.
 
 For staff routes, if the verified JWT contains `permissions`, the action must be listed; matching codes in `deniedPermissions` are denied. Both veto before role authorization. Old tokens without `permissions` retain role behavior; role mappings and object-level access remain unchanged.
 

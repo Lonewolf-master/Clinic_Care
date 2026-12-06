@@ -2,7 +2,7 @@
 
 ## Event envelope
 
-Events written to `patient_svc.outbox_events` include an `eventId`, `eventName`, version, occurrence timestamp, and resource identifiers. Publishers should treat delivery as at least once and consumers should deduplicate using `eventId`.
+Events written to `patient_db.outbox_events` include an `eventId`, `eventName`, version, occurrence timestamp, and resource identifiers. Publishers should treat delivery as at least once and consumers should deduplicate using `eventId`.
 
 ## Current event types
 

@@ -4,7 +4,7 @@
 |---|---|
 | CMP-PAT-001, 002, 005, 006, 008, 010, 011, 013, 017 | `tests/api/patients.api.test.js` (API behavior and envelope; partial workflow coverage) |
 | CMP-PAT-003, 004, 014 | `tests/unit/domain.test.js` (required input, phone, and system-field validation) |
-| CMP-PAT-007, 018 | `tests/unit/services.test.js` verifies stale `USE_EXISTING` decisions return 409 without a patient insert or registration event; candidate matching is implemented in `src/domain/duplicate-detector.js` |
+| CMP-PAT-007, 018 | duplicate detection is implemented in `src/domain/duplicate-detector.js`; focused unit case not yet included |
 | CMP-PAT-009, 020 | lifecycle implementation in `src/domain/patient.js`; focused API coverage partial |
 | CMP-PAT-012 | offline service implementation; dedicated batch tests not yet included |
 | CMP-PAT-015 | JPEG validation implemented; endpoint test not yet included |

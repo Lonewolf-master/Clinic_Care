@@ -32,9 +32,6 @@ export function createPatientService({ models, config, clock = systemClock, logg
     const fields = validateRegistration(input, { now: clock.now(), maxAge: config.dobMaxAgeYears, timeZone: config.clinicTimezone });
     const candidates = await models.patient.findDuplicates(fields);
     const resolution = input.duplicateResolution;
-    if (resolution?.decision === 'USE_EXISTING' && !candidates.length) {
-      throw new AppError('ERR_STALE_DUPLICATE_SELECTION', 'The selected patient is no longer a matching candidate.');
-    }
     if (candidates.length) {
       if (!resolution) throw new AppError('ERR_DUPLICATE_CANDIDATES', 'Possible matching records exist.', {
         details: { candidates: detectDuplicates(fields, candidates).map((candidate) => ({
@@ -47,7 +44,7 @@ export function createPatientService({ models, config, clock = systemClock, logg
       if (['MERGE', 'LINK'].includes(resolution.decision)) throw new AppError('ERR_NOT_IMPLEMENTED', 'This operation is not available.');
       if (resolution.decision === 'USE_EXISTING') {
         const found = candidates.find((row) => row.patientId === resolution.existingPatientId);
-        if (!found) throw new AppError('ERR_STALE_DUPLICATE_SELECTION', 'The selected patient is no longer a matching candidate.');
+        if (!found) throw new AppError('ERR_VALIDATION', 'Selected record is not a candidate.');
         return { patient: found, existing: true };
       }
       if (resolution.decision !== 'PROCEED_AS_NEW' || resolution.confirmedDistinctPerson !== true) {

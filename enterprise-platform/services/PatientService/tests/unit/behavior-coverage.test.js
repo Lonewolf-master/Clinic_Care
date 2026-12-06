@@ -145,10 +145,6 @@ describe('configuration and in-memory adapter behavior', () => {
     expect(readConfig(validEnv())).toMatchObject({ nodeEnv: 'test', dbDriver: 'pg', defaultLanguage: 'en', port: 8002 });
     expect(readConfig({ ...validEnv(), DB_DRIVER: 'neon', DEFAULT_LANGUAGE: 'fr', ALLOWED_ORIGINS: ' https://a.example, ,https://b.example ' }))
       .toMatchObject({ dbDriver: 'neon', defaultLanguage: 'fr', allowedOrigins: ['https://a.example', 'https://b.example'] });
-    expect(readConfig({
-      ...validEnv(), NODE_ENV: 'production',
-      JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks', JWT_ISSUER: 'identity-svc'
-    })).toMatchObject({ jwksUrl: 'http://identity-service:3002/api/v1/auth/jwks', jwtIssuer: 'identity-svc' });
     const invalid = [
       [{ ...validEnv(), NODE_ENV: 'staging' }, 'NODE_ENV'],
       [{ ...validEnv(), STAFF_JWT_SECRET: 'short' }, 'STAFF_JWT_SECRET'],
@@ -157,13 +153,7 @@ describe('configuration and in-memory adapter behavior', () => {
       [{ ...validEnv(), DB_DRIVER: 'sqlite' }, 'DB_DRIVER'],
       [{ ...validEnv(), DEFAULT_LANGUAGE: 'es' }, 'DEFAULT_LANGUAGE'],
       [{ ...validEnv(), CLINIC_TIMEZONE: 'Invalid/Zone' }, 'CLINIC_TIMEZONE'],
-      [{
-        ...validEnv(), NODE_ENV: 'production', BCRYPT_COST: '4',
-        JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks', JWT_ISSUER: 'identity-svc'
-      }, 'BCRYPT_COST'],
-      [{ ...validEnv(), NODE_ENV: 'production' }, 'JWKS_URL'],
-      [{ ...validEnv(), NODE_ENV: 'production', JWKS_URL: 'file:///etc/passwd', JWT_ISSUER: 'identity-svc' }, 'JWKS_URL'],
-      [{ ...validEnv(), NODE_ENV: 'production', JWKS_URL: 'http://identity-service:3002/jwks' }, 'JWT_ISSUER']
+      [{ ...validEnv(), NODE_ENV: 'production', BCRYPT_COST: '4' }, 'BCRYPT_COST']
     ];
     for (const [env, message] of invalid) expect(() => readConfig(env)).toThrow(message);
   });

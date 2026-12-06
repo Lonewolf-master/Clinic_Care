@@ -2,8 +2,8 @@
 
 ## Authentication and authorization
 
-- Production staff API Bearer tokens are verified as RS256 IdentityService tokens using `JWKS_URL` and the required `JWT_ISSUER`; restricted-scope tokens are rejected. Local staff API fallback and staff-view cookie tokens use the separate `STAFF_JWT_SECRET`.
-- Patient API tokens use their own HS256 secret and audience; patient routes require patient access-scope tokens.
+- Staff and patient API tokens use distinct secrets and audiences. Staff routes require Bearer credentials; patient routes require patient access-scope tokens.
+- Only HS256 tokens are accepted; optional issuer validation is enabled when `JWT_ISSUER` is configured.
 - Authorization is centralized in `src/config/role-policy.js`; patient responses use audience-specific field projections.
 - Verified staff JWTs may include a signed `permissions` allow-list and `deniedPermissions` veto list. When `permissions` exists, an action must be included; matching denials or omitted actions return 403 before the existing role policy. Missing `permissions` preserves legacy role behavior and missing `deniedPermissions` defaults to an empty list. Patient-realm tokens, role permissions, and patient data projections are unchanged.
 - Existing staff action codes are `register`, `update`, `photoUpload`, `barcode`, `offlineSync`, `deactivate`, `get`, `search`, `uuidSearch`, `photoDownload`, `history`, `historyAll`, `fullProjection`, and `showDeactivationReason`; route-level vetoes use the existing action named by each route.
@@ -12,7 +12,7 @@
 
 ## Credentials and OTP
 
-- Staff JWT, patient JWT, and OTP HMAC secrets must each be at least 32 bytes, with distinct JWT secrets. Production API staff authentication uses IdentityService's public JWKS; the staff secret remains required for the staff-view session realm.
+- Staff JWT, patient JWT, and OTP HMAC secrets must each be at least 32 bytes, with distinct JWT secrets.
 - Passwords are bcrypt-hashed; production bcrypt cost cannot be configured below 12.
 - OTP values are stored as HMACs, time-limited, attempt-limited, and consumed after verification.
 - Refresh tokens are stored as hashes, rotated on refresh, and revoked on logout/reset.

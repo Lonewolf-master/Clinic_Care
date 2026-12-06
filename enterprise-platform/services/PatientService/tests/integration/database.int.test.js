@@ -31,16 +31,9 @@ describe('PostgreSQL integration (dedicated test database only)', () => {
     if (!databaseUrl) return;
     requireTestDatabase(databaseUrl);
     db = await createDatabase(config);
-    await db.query(`DROP SCHEMA IF EXISTS patient_auth_svc CASCADE;
-      DROP SCHEMA IF EXISTS patient_svc CASCADE;
-      DROP SCHEMA IF EXISTS patient_auth_db CASCADE;
-      DROP SCHEMA IF EXISTS patient_db CASCADE;
-      DROP TABLE IF EXISTS public.schema_migrations`);
+    await db.query('DROP SCHEMA IF EXISTS patient_auth_db CASCADE; DROP SCHEMA IF EXISTS patient_db CASCADE; DROP TABLE IF EXISTS public.schema_migrations');
     await db.query('CREATE TABLE public.schema_migrations(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     for (const name of (await readdir(migrationsDirectory)).filter((file) => /^\d+_.+\.sql$/.test(file)).sort()) {
-      if (name === '005_rename_service_schemas.sql') {
-        await db.query('INSERT INTO patient_db.clinic_id_counters(year,last_value) VALUES(2025,7)');
-      }
       const sql = await readFile(path.join(migrationsDirectory, name), 'utf8');
       await db.withTransaction(async (tx) => {
         await tx.query(sql);
@@ -57,18 +50,16 @@ describe('PostgreSQL integration (dedicated test database only)', () => {
     if (!databaseUrl) expect(() => requireTestDatabase(undefined)).toThrow(/dedicated test database/);
     else expect(() => requireTestDatabase(databaseUrl)).not.toThrow();
   });
-  it('applies all five numbered migrations and exposes tables in isolated service schemas', async () => {
+  it('applies all four numbered migrations and exposes portal tables', async () => {
     if (!databaseUrl) return;
     const migrations = await db.query('SELECT name FROM public.schema_migrations ORDER BY name');
-    expect(migrations.rows.map((row) => row.name)).toHaveLength(5);
+    expect(migrations.rows.map((row) => row.name)).toHaveLength(4);
     const tables = await db.query(`SELECT table_schema,table_name FROM information_schema.tables
-      WHERE table_schema IN ('patient_svc','patient_auth_svc')`);
-    expect(tables.rows.map((row) => `${row.table_schema}.${row.table_name}`)).toContain('patient_auth_svc.patient_otp_codes');
+      WHERE table_schema IN ('patient_db','patient_auth_db')`);
+    expect(tables.rows.map((row) => `${row.table_schema}.${row.table_name}`)).toContain('patient_auth_db.patient_otp_codes');
     const patientTables = tables.rows.map((row) => `${row.table_schema}.${row.table_name}`);
-    expect(patientTables).toContain('patient_svc.patients');
-    expect(patientTables).toContain('patient_svc.outbox_events');
-    const preserved = await db.query('SELECT last_value FROM patient_svc.clinic_id_counters WHERE year=2025');
-    expect(preserved.rows[0].last_value).toBe(7);
+    expect(patientTables).toContain('patient_db.patients');
+    expect(patientTables).toContain('patient_db.outbox_events');
   });
   it('keeps audit history append-only', async () => {
     if (!databaseUrl) return;
@@ -77,17 +68,17 @@ describe('PostgreSQL integration (dedicated test database only)', () => {
       phoneNumber: '671234501', nextOfKinName: 'Test Kin', nextOfKinPhone: '221234567',
       villageNeighbourhood: 'Test Quarter'
     }, actor);
-    await expect(db.query('UPDATE patient_svc.access_audit_log SET action=$1', ['changed'])).rejects.toThrow();
-    await expect(db.query('DELETE FROM patient_svc.access_audit_log')).rejects.toThrow();
-    await expect(db.query('TRUNCATE patient_svc.access_audit_log')).rejects.toThrow();
+    await expect(db.query('UPDATE patient_db.access_audit_log SET action=$1', ['changed'])).rejects.toThrow();
+    await expect(db.query('DELETE FROM patient_db.access_audit_log')).rejects.toThrow();
+    await expect(db.query('TRUNCATE patient_db.access_audit_log')).rejects.toThrow();
     expect(registration.patient.patientId).toBeTruthy();
   });
   it('uses parameterized search and does not execute SQL-like user input', async () => {
     if (!databaseUrl) return;
     const result = await patientService.search({ q: "' OR '1'='1" }, actor);
     expect(result.rows).toEqual([]);
-    const tables = await db.query(`SELECT to_regclass('patient_svc.patients') AS table_name`);
-    expect(tables.rows[0].table_name).toBe('patient_svc.patients');
+    const tables = await db.query(`SELECT to_regclass('patient_db.patients') AS table_name`);
+    expect(tables.rows[0].table_name).toBe('patient_db.patients');
   });
   it('allocates distinct annual clinic IDs for concurrent registrations', async () => {
     if (!databaseUrl) return;

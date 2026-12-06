@@ -4,10 +4,8 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --chown=node:node src ./src
 COPY --chown=node:node migrations ./migrations
-COPY --chown=node:node openapi ./openapi
 COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node public ./public
-RUN mkdir -p /app/data/photos && chown node:node /app/data/photos
 ENV NODE_ENV=production
 EXPOSE 8002
 USER node

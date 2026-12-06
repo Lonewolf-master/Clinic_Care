@@ -2,7 +2,7 @@
 
 Numbered SQL migrations in `migrations/` create and evolve the PostgreSQL schema. Names below reflect the current migrations.
 
-## `patient_svc`
+## `patient_db`
 
 | Table | Purpose | Important constraints/indexes |
 |---|---|---|
@@ -13,7 +13,7 @@ Numbered SQL migrations in `migrations/` create and evolve the PostgreSQL schema
 | `outbox_events` | Transactional event delivery queue. | Status constrained to PENDING/PUBLISHED/DEAD; index on status and creation time. |
 | `offline_registrations` | Idempotency mapping and previous sync result. | Provisional patient ID primary key; idempotency key unique. |
 
-## `patient_auth_svc`
+## `patient_auth_db`
 
 | Table | Purpose | Important constraints/indexes |
 |---|---|---|
@@ -23,10 +23,9 @@ Numbered SQL migrations in `migrations/` create and evolve the PostgreSQL schema
 
 ## Operational notes
 
-- `001_init_schema.sql` enables `pg_trgm`, creates the legacy schemas, patient table, and search indexes.
+- `001_init_schema.sql` enables `pg_trgm`, creates schemas, patient table, and search indexes.
 - `002_audit_and_outbox.sql` adds audit tables/triggers and outbox.
 - `003_offline_registrations.sql` adds offline sync persistence.
 - `004_patient_portal_auth.sql` adds portal accounts, refresh tokens, and OTPs.
-- `005_rename_service_schemas.sql` renames the legacy schemas to `patient_svc` and `patient_auth_svc`.
 - The migration runner records applied filenames in `public.schema_migrations` and applies each migration transactionally.
 - The migration set does not establish production role grants or external audit forwarding.

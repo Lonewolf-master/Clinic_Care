@@ -47,62 +47,15 @@ services:
     restart: unless-stopped
     networks: [clinic-internal]
 
-  patient-service:
-    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-patient-service:${IMAGE_TAG:-latest}
-    command: ["sh", "-c", "npm run migrate && exec node src/server.js"]
-    environment:
-      NODE_ENV: production
-      PORT: 8002
-      DATABASE_URL: ${PATIENT_DATABASE_URL:?Set PATIENT_DATABASE_URL to the shared Compose Postgres URL}
-      DB_DRIVER: pg
-      API_DOCS_ENABLED: "false"
-      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
-      JWT_ISSUER: identity-svc
-      STAFF_JWT_SECRET: ${PATIENT_STAFF_JWT_SECRET:?Set PATIENT_STAFF_JWT_SECRET}
-      PATIENT_JWT_SECRET: ${PATIENT_PATIENT_JWT_SECRET:?Set PATIENT_PATIENT_JWT_SECRET}
-      OTP_HMAC_SECRET: ${PATIENT_OTP_HMAC_SECRET:?Set PATIENT_OTP_HMAC_SECRET}
-      STAFF_JWT_AUDIENCE: cliniccare-staff-portal
-      PATIENT_JWT_AUDIENCE: cliniccare-patient-portal
-      BCRYPT_COST: "12"
-      ALLOWED_ORIGINS: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN}
-      STAFF_LOGIN_URL: /auth/login
-      TRUST_PROXY: "1"
-      PHOTO_STORAGE_DIR: /app/data/photos
-      DOB_MAX_AGE_YEARS: "150"
-      SEARCH_MAX_PAGE_SIZE: "100"
-      DEFAULT_LANGUAGE: en
-      CLINIC_TIMEZONE: Africa/Douala
-      OUTBOX_POLL_MS: "1000"
-      OUTBOX_MAX_ATTEMPTS: "5"
-      LOG_LEVEL: info
-    depends_on:
-      postgres:
-        condition: service_healthy
-      identity-service:
-        condition: service_healthy
-    volumes:
-      - patient_photos:/app/data/photos
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8002/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-    networks: [clinic-internal]
-
   api-gateway:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-api-gateway:${IMAGE_TAG:-latest}
     environment:
       NODE_ENV: ${APP_ENV:-production}
       PORT: 8000
       IDENTITY_SERVICE_URL: http://identity-service:3002
-      PATIENT_SERVICE_URL: http://patient-service:8002
       TRUST_PROXY: 172.30.240.0/24
     depends_on:
       identity-service:
-        condition: service_healthy
-      patient-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
@@ -145,7 +98,6 @@ services:
 
 volumes:
   pgdata:
-  patient_photos:
   caddy_data:
   caddy_config:
 
