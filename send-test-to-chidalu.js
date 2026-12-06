@@ -13,7 +13,7 @@ const req = https.request({
   path: '/v3/smtp/email',
   method: 'POST',
   headers: {
-    'api-key': 'YOUR_SENDINBLUE_API_KEY_HERE',
+'api-key': 'YOUR_SENDINBLUE_API_KEY_HERE',
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(data)
   }
