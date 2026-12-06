@@ -225,6 +225,8 @@ function Icon({
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
     close: <><path d="m6 6 12 12M18 6 6 18" /></>,
     lock: <><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" /></>,
+    eye: <><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /></>,
+    'eye-off': <><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-7-11-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 7 11 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></>,
     arrowUp: <><path d="M12 19V5M6 11l6-6 6 6" /></>,
     external: <><path d="M14 3h7v7M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></>,
     check: <path d="m5 12 4 4L19 6" />,
@@ -1190,8 +1192,8 @@ export default function App() {
     setIdentityUser(null);
   }
 
-  if (location.pathname === '/activate') return <IdentityEntry onAuthenticated={setIdentityUser} />;
+  if (location.pathname === '/activate') return <IdentityEntry onAuthenticated={setIdentityUser} language={language} />;
   if (checkingSession) return <main className="identity-loading" role="status">Loading your secure workspace…</main>;
-  if (!identityUser) return <IdentityEntry onAuthenticated={setIdentityUser} />;
+  if (!identityUser) return <IdentityEntry onAuthenticated={setIdentityUser} language={language} />;
   return <AuthenticatedApp identityUser={identityUser} onLogout={logout} />;
 }

@@ -4,6 +4,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ## [Unreleased]
 ### Added
+- Forgot-password and OTP verification flow (identity-service): new endpoints `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code` for password reset via 6-digit OTP (Email/SMS only per OD-11).
 - Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
 ### Fixed
 - Removed the hardcoded `ipv4_address: 172.30.240.2` from `frontend` in `docker-compose.prod.yml` (`api-gateway` already trusts `172.30.240.0/24`), resolving Docker IPAM `Address already in use` collisions with the long-running `postgres` container on `clinic-internal`.
@@ -15,6 +16,9 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ### Added
 - Identity invitation delivery supports direct Brevo transactional email; production deployment sources the API key from a GitHub Actions secret and sender identity/activation base URL from production variables.
+
+### Changed
+- Brevo sender email updated from `noreply@divinewisdomorima.com` to `divinewisdomorima@gmail.com` (verified single sender in Brevo) across `.env`, `.env.example`, `docker-compose.yml`, `test-brevo-delivery.js`, and documentation; production GitHub Actions variable `PROD_IDENTITY_BREVO_SENDER_EMAIL` must be updated to `divinewisdomorima@gmail.com` in the `production` environment.
 
 ### Fixed
 - docker-compose: the gateway gets `APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL` (the names `services.json` reads); with the old `*_SVC_URL` names it fell back to `localhost` inside Docker and could not reach any service.
