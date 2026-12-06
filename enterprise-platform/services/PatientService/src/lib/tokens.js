@@ -1,8 +1,9 @@
 // WHAT: Issues and verifies isolated staff and patient JWT realms.
 // COVERS: SRS-SEC-03, realm separation, OPEN(STAFF-TOKEN-SHAPE), OPEN(PORTAL-API)
 // USES: jsonwebtoken
+import { createPublicKey } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { jwtVerify } from 'jose';
 import { STAFF_ROLES } from '../config/role-policy.js';
 import { AppError } from '../domain/errors.js';
 
@@ -10,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createTokenService(config) {
   const common = config.jwtIssuer ? { issuer: config.jwtIssuer } : {};
-  const staffJwks = config.jwksUrl ? createRemoteJWKSet(new URL(config.jwksUrl), { timeoutDuration: 5000 }) : undefined;
+  const identityPublicKey = config.identityJwtPublicKey ? createPublicKey(config.identityJwtPublicKey) : undefined;
   function verify(token, realm, scope) {
     try {
       const staff = realm === 'staff';
@@ -33,11 +34,12 @@ export function createTokenService(config) {
   return {
     verifyStaff: (token) => verify(token, 'staff'),
     async verifyStaffApi(token) {
-      if (!staffJwks) return verify(token, 'staff');
+      if (!identityPublicKey) return verify(token, 'staff');
       try {
-        const { payload } = await jwtVerify(token, staffJwks, {
+        const { payload } = await jwtVerify(token, identityPublicKey, {
           algorithms: ['RS256'],
-          ...(config.jwtIssuer ? { issuer: config.jwtIssuer } : {})
+          issuer: config.jwtIssuer,
+          audience: config.staffApiAudience
         });
         if (typeof payload.sub !== 'string' || !UUID.test(payload.sub)
           || !STAFF_ROLES.includes(payload.role) || payload.scope !== undefined) {

@@ -30,7 +30,8 @@ export async function migrate(pool, { dbSchema, log = () => {}, until = null }) 
   const client = await pool.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
-    await client.query(`CREATE SCHEMA IF NOT EXISTS ${dbSchema}`);
+    const schema = await client.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [dbSchema]);
+    if (!schema.rowCount) await client.query(`CREATE SCHEMA ${dbSchema}`);
     await client.query(`SET search_path TO ${dbSchema}`);
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (

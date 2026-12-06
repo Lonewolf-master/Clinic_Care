@@ -3,8 +3,12 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Security
+- Replaced the shared PostgreSQL bootstrap credential with separate IdentityService and PatientService runtime/migration roles, injected Identity's pinned public signing key into PatientService, and aligned staff JWTs on the `cliniccare-staff-apis` audience.
+### Changed
+- Production migrations now run as controlled one-off deployment steps before application services start; PatientService's schema rename requires stopping old schema consumers first.
 ### Added
-- Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and uses IdentityService JWKS for staff API tokens; portal JWTs and PatientService secrets remain separate.
+- Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and verifies staff API tokens with pinned IdentityService key material; portal JWTs and PatientService secrets remain separate.
 - Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
 ### Fixed
 - Removed the hardcoded `ipv4_address: 172.30.240.2` from `frontend` in `docker-compose.prod.yml` (`api-gateway` already trusts `172.30.240.0/24`), resolving Docker IPAM `Address already in use` collisions with the long-running `postgres` container on `clinic-internal`.

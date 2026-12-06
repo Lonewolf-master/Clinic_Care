@@ -2,7 +2,7 @@
 
 | System | Intended relationship | Current status |
 |---|---|---|
-| Identity Service | Issuer/audience/JWKS-backed JWT and role claim | JWT verification implemented from environment configuration; no Identity contract/test environment supplied |
+| Identity Service | Issuer/audience/JWKS-backed JWT and role claim | Staff-token audience is `cliniccare-staff-apis`; role claim remains environment-configured |
 | API Gateway | Client routing and edge controls | Not wired; direct service routes remain independently authenticated/authorized |
 | PostgreSQL / Neon | Billing-owned financial persistence | `pg` pool uses `sslmode=require`, TLS certificate verification, bounded pool; migration is proposed and unexecuted |
 | Clinical Service | `consultation.completed.v1` charge event | Internal consumer logic only; no event transport or approved payload schema |

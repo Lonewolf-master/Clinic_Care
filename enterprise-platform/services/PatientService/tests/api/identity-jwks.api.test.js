@@ -1,6 +1,5 @@
-import { createServer } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { buildTestApp } from '../helpers/build-test-app.js';
 import { makeValidRegistration } from '../helpers/factories.js';
@@ -8,13 +7,13 @@ import { makeValidRegistration } from '../helpers/factories.js';
 const issuer = 'identity-svc';
 const subject = '00000000-0000-4000-8000-000000000002';
 const keyId = 'patient-service-test-key';
+const audience = 'cliniccare-staff-apis';
 let app;
 let privateKey;
-let jwksServer;
-let jwksUrl;
+let publicKey;
 
-async function identityToken(claims = {}, tokenIssuer = issuer) {
-  return new SignJWT({
+async function identityToken(claims = {}, tokenIssuer = issuer, tokenAudience = audience) {
+  const token = new SignJWT({
     role: 'NURSE',
     permissions: ['register', 'search'],
     deniedPermissions: [],
@@ -24,39 +23,19 @@ async function identityToken(claims = {}, tokenIssuer = issuer) {
     .setIssuer(tokenIssuer)
     .setSubject(subject)
     .setIssuedAt()
-    .setExpirationTime('5m')
-    .sign(privateKey);
+    .setExpirationTime('5m');
+  if (tokenAudience) token.setAudience(tokenAudience);
+  return token.sign(privateKey);
 }
 
-describe('IdentityService JWKS staff authentication', () => {
+describe('IdentityService pinned-key staff authentication', () => {
   beforeAll(async () => {
     const keys = await generateKeyPair('RS256');
     privateKey = keys.privateKey;
-    const publicJwk = await exportJWK(keys.publicKey);
-    const publishedKey = { ...publicJwk, kid: keyId, alg: 'RS256', use: 'sig' };
-    jwksServer = createServer((req, res) => {
-      if (req.url !== '/jwks') {
-        res.writeHead(404).end();
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' });
-      res.end(JSON.stringify({ keys: [publishedKey] }));
-    });
-    await new Promise((resolve, reject) => {
-      jwksServer.once('error', reject);
-      jwksServer.listen(0, '127.0.0.1', resolve);
-    });
-    const address = jwksServer.address();
-    jwksUrl = `http://127.0.0.1:${address.port}/jwks`;
-    ({ app } = await buildTestApp({ config: { jwksUrl, jwtIssuer: issuer } }));
-  });
-
-  afterAll(async () => {
-    if (jwksServer?.listening) {
-      await new Promise((resolve, reject) => {
-        jwksServer.close((error) => error ? reject(error) : resolve());
-      });
-    }
+    publicKey = await exportSPKI(keys.publicKey);
+    ({ app } = await buildTestApp({
+      config: { identityJwtPublicKey: publicKey, jwtIssuer: issuer, staffApiAudience: audience }
+    }));
   });
 
   it('accepts IdentityService staff tokens and enforces their signed permissions', async () => {
@@ -75,11 +54,13 @@ describe('IdentityService JWKS staff authentication', () => {
     expect(denied.status).toBe(403);
   });
 
-  it('rejects restricted-scope and wrong-issuer tokens', async () => {
+  it('rejects restricted-scope, wrong-issuer, missing-audience, and wrong-audience tokens', async () => {
     const restricted = await identityToken({ scope: 'password-change' });
     const wrongIssuer = await identityToken({}, 'untrusted-issuer');
+    const noAudience = await identityToken({}, issuer, '');
+    const wrongAudience = await identityToken({}, issuer, 'another-service');
 
-    for (const token of [restricted, wrongIssuer]) {
+    for (const token of [restricted, wrongIssuer, noAudience, wrongAudience]) {
       const response = await request(app).get('/api/v1/patients?q=Test')
         .set('Authorization', `Bearer ${token}`);
       expect(response.status).toBe(401);

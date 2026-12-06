@@ -44,7 +44,7 @@ export async function createKeyStore(jwtConfig, { nodeEnv, logger }) {
  * Access token claims (integrations.md §2): sub, username, role, iat, exp, plus iss and jti.
  * A password-change token carries `scope` and NO role, so every other service rejects it.
  */
-export async function signAccessToken(keys, { issuer, ttlSec }, user, { restricted = false, scope = null, activeRole = null } = {}) {
+export async function signAccessToken(keys, { issuer, audience, ttlSec }, user, { restricted = false, scope = null, activeRole = null } = {}) {
   const claims = { username: user.username };
   if (scope) claims.scope = scope;
   else if (restricted) claims.scope = PASSWORD_CHANGE_SCOPE;
@@ -58,14 +58,15 @@ export async function signAccessToken(keys, { issuer, ttlSec }, user, { restrict
     .setProtectedHeader({ alg: keys.alg, ...(keys.kid ? { kid: keys.kid } : {}), typ: 'JWT' })
     .setSubject(user.user_id)
     .setIssuer(issuer)
+    .setAudience(audience)
     .setIssuedAt()
     .setExpirationTime(`${ttlSec}s`)
     .setJti(randomUUID())
     .sign(keys.signKey);
 }
 
-export async function verifyAccessToken(keys, { issuer }, token) {
-  const { payload } = await jwtVerify(token, keys.verifyKey, { algorithms: [keys.alg], issuer });
+export async function verifyAccessToken(keys, { issuer, audience }, token) {
+  const { payload } = await jwtVerify(token, keys.verifyKey, { algorithms: [keys.alg], issuer, audience });
   return payload;
 }
 

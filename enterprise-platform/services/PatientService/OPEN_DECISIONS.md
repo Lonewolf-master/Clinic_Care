@@ -17,7 +17,7 @@
 | `OPEN(PORTAL-SHARED-PHONE)` | Account phone numbers remain unique; relatives sharing a phone cannot each create an account. |
 | `OPEN(OD-08)` | Choose a production broker. The current EventPublisher adapter uses Node's in-process emitter. |
 | `OPEN(PORTAL-API)` | Confirm the proposed password-reset and refresh API routes absent from TechStack v2. |
-| `OPEN(STAFF-TOKEN-SHAPE)` | Confirm the staff JWT claims supplied by the unbuilt Identity Service. |
+| `OPEN(STAFF-TOKEN-SHAPE)` | Resolved with Identity Service: production staff tokens are RS256 and include issuer, UUID subject, role, and the `cliniccare-staff-apis` audience; PatientService validates those claims using pinned public-key material. |
 | `OPEN(OD-PRINTER)` | Confirm barcode printer output requirements; the service returns CODE_128 data only. |
 | `OPEN(VIEWS-IN-SERVICE)` | This implementation keeps EJS Views inside PatientService as requested, deviating from the separated React apps described by the broader TechStack material. |
 | `OPEN(OFFLINE-PAGES)` | Offline pages and client-side storage are explicitly not part of this server-only service. |

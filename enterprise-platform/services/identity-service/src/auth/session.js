@@ -20,7 +20,7 @@ async function issueSession(client, { keys, config }, user, { expiresAt = null, 
     [user.user_id, hashRefreshToken(refreshToken), activeRole, expiresAt, config.refreshTokenTtlSec],
   );
   const accessToken = await signAccessToken(
-    keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, user, { activeRole },
+    keys, { issuer: config.jwt.issuer, audience: config.jwt.audience, ttlSec: config.accessTokenTtlSec }, user, { activeRole },
   );
   return { tokenId: row.token_id, accessToken, refreshToken, activeRole, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer' };
 }
@@ -43,7 +43,7 @@ async function completeLogin(deps, client, userId, audit, extraDetails = {}) {
   // SRS-SEC-09: after an Admin reset, only a restricted token that can change the password.
   if (fresh.must_change_password) {
     const accessToken = await signAccessToken(
-      deps.keys, { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec }, fresh, { restricted: true },
+      deps.keys, { issuer: config.jwt.issuer, audience: config.jwt.audience, ttlSec: config.accessTokenTtlSec }, fresh, { restricted: true },
     );
     return { accessToken, refreshToken: null, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer', user: publicUser(fresh) };
   }
@@ -118,7 +118,7 @@ export async function login(deps, body, audit) {
       resourceId: user.user_id, details: { enrolled: user.mfa_enrolled_at !== null },
     });
     const challengeToken = await signAccessToken(
-      deps.keys, { issuer: config.jwt.issuer, ttlSec: config.mfaChallengeTtlSec }, user, { scope: MFA_CHALLENGE_SCOPE },
+      deps.keys, { issuer: config.jwt.issuer, audience: config.jwt.audience, ttlSec: config.mfaChallengeTtlSec }, user, { scope: MFA_CHALLENGE_SCOPE },
     );
     return { mfaRequired: true, mfaEnrolled: user.mfa_enrolled_at !== null, challengeToken, expiresIn: config.mfaChallengeTtlSec };
   }
@@ -276,7 +276,7 @@ export async function switchRole({ pool, keys, config }, body, user) {
 
   const accessToken = await signAccessToken(
     keys,
-    { issuer: config.jwt.issuer, ttlSec: config.accessTokenTtlSec },
+    { issuer: config.jwt.issuer, audience: config.jwt.audience, ttlSec: config.accessTokenTtlSec },
     {
       user_id: user.userId,
       username: user.username,
@@ -369,7 +369,7 @@ export async function changePassword(deps, body, user, audit) {
     // FR-IDN-04: an Admin with MFA still has to pass the code step before getting a session.
     if (mfaRequired(config, updated)) {
       const challengeToken = await signAccessToken(
-        deps.keys, { issuer: config.jwt.issuer, ttlSec: config.mfaChallengeTtlSec }, updated, { scope: MFA_CHALLENGE_SCOPE },
+        deps.keys, { issuer: config.jwt.issuer, audience: config.jwt.audience, ttlSec: config.mfaChallengeTtlSec }, updated, { scope: MFA_CHALLENGE_SCOPE },
       );
       return { mfaRequired: true, mfaEnrolled: updated.mfa_enrolled_at !== null, challengeToken, expiresIn: config.mfaChallengeTtlSec };
     }
