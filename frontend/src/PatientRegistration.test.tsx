@@ -235,6 +235,9 @@ describe('patient registration', () => {
 
     expect(await screen.findByText('The selected patient is no longer a matching candidate.')).toBeTruthy();
     expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('Existing patient selected. No new patient record was created.')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('shows the new-record outcome for HTTP 201 even after a candidate was selected', async () => {
