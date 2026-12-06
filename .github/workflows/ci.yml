@@ -91,6 +91,12 @@ jobs:
           IDENTITY_BREVO_API_KEY: ${{ secrets.PROD_IDENTITY_BREVO_API_KEY }}
           IDENTITY_BREVO_SENDER_EMAIL: ${{ vars.PROD_IDENTITY_BREVO_SENDER_EMAIL }}
           IDENTITY_BREVO_SENDER_NAME: ${{ vars.PROD_IDENTITY_BREVO_SENDER_NAME || 'ClinicCare' }}
+          # WhatsSMS.io (SMS/WhatsApp/OTP)
+          IDENTITY_WHATSSMS_API_SECRET: ${{ secrets.PROD_IDENTITY_WHATSSMS_API_SECRET }}
+          IDENTITY_WHATSSMS_API_URL: ${{ vars.PROD_IDENTITY_WHATSSMS_API_URL || 'https://app.whatssms.io/api' }}
+          IDENTITY_WHATSSMS_SMS_MODE: ${{ vars.PROD_IDENTITY_WHATSSMS_SMS_MODE || 'devices' }}
+          IDENTITY_WHATSSMS_SIM: ${{ vars.PROD_IDENTITY_WHATSSMS_SIM || '1' }}
+          IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID: ${{ vars.PROD_IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID }}
           IDENTITY_INVITATION_BASE_URL: ${{ vars.PROD_IDENTITY_INVITATION_BASE_URL }}
           IDENTITY_CLOUDINARY_CLOUD_NAME: ${{ vars.PROD_IDENTITY_CLOUDINARY_CLOUD_NAME }}
           IDENTITY_CLOUDINARY_API_KEY: ${{ secrets.PROD_IDENTITY_CLOUDINARY_API_KEY }}
@@ -148,6 +154,12 @@ jobs:
           identity_brevo_api_key="$(printf '%s' "$IDENTITY_BREVO_API_KEY" | sed 's/[$]/&&/g')"
           identity_brevo_sender_email="$(printf '%s' "$IDENTITY_BREVO_SENDER_EMAIL" | sed 's/[$]/&&/g')"
           identity_brevo_sender_name="$(printf '%s' "$IDENTITY_BREVO_SENDER_NAME" | sed 's/[$]/&&/g')"
+          # WhatsSMS.io
+          identity_whatssms_api_secret="$(printf '%s' "$IDENTITY_WHATSSMS_API_SECRET" | sed 's/[$]/&&/g')"
+          identity_whatssms_api_url="$(printf '%s' "$IDENTITY_WHATSSMS_API_URL" | sed 's/[$]/&&/g')"
+          identity_whatssms_sms_mode="$(printf '%s' "$IDENTITY_WHATSSMS_SMS_MODE" | sed 's/[$]/&&/g')"
+          identity_whatssms_sim="$(printf '%s' "$IDENTITY_WHATSSMS_SIM" | sed 's/[$]/&&/g')"
+          identity_whatssms_whatsapp_account_id="$(printf '%s' "$IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID" | sed 's/[$]/&&/g')"
           identity_invitation_base_url="$(printf '%s' "$IDENTITY_INVITATION_BASE_URL" | sed 's/[$]/&&/g')"
           identity_cloudinary_cloud_name="$(printf '%s' "$IDENTITY_CLOUDINARY_CLOUD_NAME" | sed 's/[$]/&&/g')"
           identity_cloudinary_api_key="$(printf '%s' "$IDENTITY_CLOUDINARY_API_KEY" | sed 's/[$]/&&/g')"
@@ -171,6 +183,12 @@ jobs:
             printf 'IDENTITY_BREVO_API_KEY=%s\n' "$identity_brevo_api_key"
             printf 'IDENTITY_BREVO_SENDER_EMAIL=%s\n' "$identity_brevo_sender_email"
             printf 'IDENTITY_BREVO_SENDER_NAME=%s\n' "$identity_brevo_sender_name"
+            # WhatsSMS.io
+            printf 'IDENTITY_WHATSSMS_API_SECRET=%s\n' "$identity_whatssms_api_secret"
+            printf 'IDENTITY_WHATSSMS_API_URL=%s\n' "$identity_whatssms_api_url"
+            printf 'IDENTITY_WHATSSMS_SMS_MODE=%s\n' "$identity_whatssms_sms_mode"
+            printf 'IDENTITY_WHATSSMS_SIM=%s\n' "$identity_whatssms_sim"
+            printf 'IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID=%s\n' "$identity_whatssms_whatsapp_account_id"
             printf 'IDENTITY_INVITATION_BASE_URL=%s\n' "$identity_invitation_base_url"
             printf 'IDENTITY_CLOUDINARY_CLOUD_NAME=%s\n' "$identity_cloudinary_cloud_name"
             printf 'IDENTITY_CLOUDINARY_API_KEY=%s\n' "$identity_cloudinary_api_key"

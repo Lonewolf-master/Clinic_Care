@@ -77,10 +77,13 @@ export function loadConfig(env = process.env) {
   if (invitationDeliveryUrl && Buffer.byteLength(invitationDeliveryToken) < 32) {
     throw new Error('INVITATION_DELIVERY_TOKEN must be at least 32 bytes when INVITATION_DELIVERY_URL is configured');
   }
-  const brevoApiKey = env.BREVO_API_KEY?.trim() || '';
-  const brevoSenderEmail = env.BREVO_SENDER_EMAIL?.trim() || '';
-  const brevoSenderName = env.BREVO_SENDER_NAME?.trim() || 'ClinicCare';
-  const brevoSmsSender = env.BREVO_SMS_SENDER?.trim() || '';
+
+  // WhatsSMS.io Configuration (replaces Brevo for SMS/WhatsApp)
+  const whatssmsApiSecret = env.WHATSSMS_API_SECRET?.trim() || '';
+  const whatssmsApiUrl = env.WHATSSMS_API_URL?.trim() || 'https://app.whatssms.io/api';
+  const whatssmsSmsMode = oneOf('WHATSSMS_SMS_MODE', env.WHATSSMS_SMS_MODE, ['devices', 'credits'], 'devices');
+  const whatssmsSim = env.WHATSSMS_SIM?.trim() || '1';
+  const whatssmsWhatsAppAccountId = env.WHATSSMS_WHATSAPP_ACCOUNT_ID?.trim() || '';
 
   // Cloudinary configuration for profile image uploads
   const cloudinaryCloudName = env.CLOUDINARY_CLOUD_NAME?.trim() || '';
@@ -122,10 +125,12 @@ export function loadConfig(env = process.env) {
     invitationDeliveryUrl,
     invitationDeliveryToken,
     invitationDeliveryTimeoutMs: intAtLeast('INVITATION_DELIVERY_TIMEOUT_MS', env.INVITATION_DELIVERY_TIMEOUT_MS, 5000, 1000),
-    brevoApiKey,
-    brevoSenderEmail,
-    brevoSenderName,
-    brevoSmsSender,
+    // WhatsSMS.io Configuration
+    whatssmsApiSecret,
+    whatssmsApiUrl,
+    whatssmsSmsMode,
+    whatssmsSim,
+    whatssmsWhatsAppAccountId,
     // Cloudinary configuration for profile image uploads
     cloudinary: {
       cloudName: cloudinaryCloudName,

@@ -12,12 +12,12 @@ WhatsSMS.io provides a comprehensive HTTP API for messaging and communication se
 ## 1. Account Management
 
 ### Get Remaining Credits
-- **Endpoint:** `GET /api/v1/account/credits` (or similar account endpoint per WhatsSMS.io specification)
+- **Endpoint:** `GET https://app.whatssms.io/api/get/credits`
 - **Purpose:** Retrieve current SMS/WhatsApp messaging credit balances and subscription status.
 - **Headers:** `Authorization: Bearer <API_KEY>` or `api-key: <KEY>`
 
 ### Get Subscription Package
-- **Endpoint:** `GET /api/v1/account/subscription`
+- **Endpoint:** `GET https://app.whatssms.io/api/get/subscription`
 - **Purpose:** Check active plan limits, renewal dates, and available feature quotas.
 
 ---
@@ -34,81 +34,95 @@ WhatsSMS.io provides a comprehensive HTTP API for messaging and communication se
 ## 3. OTP (One-Time Password)
 
 ### Send OTP
-- **Endpoint:** `POST /api/v1/otp/send`
-- **Request Body Example:**
-  ```json
-  {
-    "phone": "+237600000000",
-    "message": "Your ClinicCare verification code is: {{code}}",
-    "expiry": 300
-  }
+- **Endpoint:** `POST https://app.whatssms.io/api/send/otp`
+- **Content-Type:** `multipart/form-data`
+- **cURL Example:**
+  ```bash
+  curl -X POST "https://app.whatssms.io/api/send/otp" \
+       -H "Content-Type: multipart/form-data" \
+       -F "secret=YOUR_API_SECRET" \
+       -F "type=sms" \
+       -F "message=Your ClinicCare verification code is {{otp}}" \
+       -F "phone=+23765242209" \
+       -F "expire=300"
   ```
-
-### Verify OTP
-- **Endpoint:** `POST /api/v1/otp/verify`
-- **Request Body Example:**
-  ```json
-  {
-    "phone": "+237600000000",
-    "code": "123456"
-  }
-  ```
+- **Parameters:**
+  - `secret`: API secret from WhatsSMS dashboard (Tools -> API Keys).
+  - `type`: `sms` or `whatsapp`.
+  - `message`: Message text containing the `{{otp}}` placeholder.
+  - `phone`: Recipient mobile number in E.164 format (e.g., `+23765242209`).
+  - `expire`: Expiration time in seconds (default `300`).
 
 ---
 
 ## 4. SMS Services
 
 ### Send Single SMS
-- **Endpoint:** `POST /api/v1/sms/send`
-- **Request Parameters:**
-  - `recipient`: Phone number in international format (e.g. `+23765242209`)
-  - `message`: Text content of the SMS
-  - `sender_id`: Approved sender ID (e.g. `SANTEPLUS`)
+- **Endpoint:** `POST https://app.whatssms.io/api/send/sms`
+- **Content-Type:** `multipart/form-data`
+- **cURL Example:**
+  ```bash
+  curl -X POST "https://app.whatssms.io/api/send/sms" \
+       -H "Content-Type: multipart/form-data" \
+       -F "secret=YOUR_API_SECRET" \
+       -F "mode=devices" \
+       -F "phone=+23765242209" \
+       -F "message=ClinicCare: Your appointment is confirmed for tomorrow at 10:00 AM." \
+       -F "sim=1"
+  ```
+- **Parameters:**
+  - `secret`: API secret.
+  - `mode`: `devices` (linked Android devices) or `credits` (gateway/partner routes).
+  - `phone`: Recipient mobile number in E.164 format.
+  - `message`: Content of the SMS.
+  - `sim`: SIM card index (when using `devices` mode).
 
 ### Send Bulk SMS
-- **Endpoint:** `POST /api/v1/sms/bulk`
+- **Endpoint:** `POST https://app.whatssms.io/api/send/sms.bulk`
 - **Purpose:** Broadcast notification messages to multiple patient or staff contact groups.
-
-### Message & Campaign Management
-- `GET /api/v1/sms/messages` (Single / Sent / Received / Pending)
-- `DELETE /api/v1/sms/messages/{id}`
-- `POST /api/v1/sms/campaigns` (Start / Stop / Delete campaigns)
-- `GET /api/v1/gateway/rates` (Check gateway pricing and delivery rates)
 
 ---
 
 ## 5. WhatsApp Integration
 
-WhatsSMS.io provides native WhatsApp account linking, session management, and messaging:
-
-- **Link WhatsApp Account:** `POST /api/v1/whatsapp/link`
-- **Get WhatsApp QR Image:** `GET /api/v1/whatsapp/qr` (Scan QR code to connect session)
-- **Get WhatsApp Info after Linking:** `GET /api/v1/whatsapp/info`
-- **Relink / Delete WhatsApp Account:** `POST /api/v1/whatsapp/relink`, `DELETE /api/v1/whatsapp/account`
-- **Send Single Chat:** `POST /api/v1/whatsapp/chat/send`
-  ```json
-  {
-    "phone": "+23765242209",
-    "message": "Hello from ClinicCare: Your appointment is scheduled for tomorrow at 10:00 AM."
-  }
+### Send Single Chat
+- **Endpoint:** `POST https://app.whatssms.io/api/send/whatsapp`
+- **Content-Type:** `multipart/form-data`
+- **cURL Example:**
+  ```bash
+  curl -X POST "https://app.whatssms.io/api/send/whatsapp" \
+       -H "Content-Type: multipart/form-data" \
+       -F "secret=YOUR_API_SECRET" \
+       -F "account=WHATSAPP_ACCOUNT_UNIQUE_ID" \
+       -F "recipient=+23765242209" \
+       -F "type=text" \
+       -F "message=Hello from ClinicCare: Your lab results are now available."
   ```
-- **Send Bulk Chats:** `POST /api/v1/whatsapp/chat/bulk`
-- **Validate WhatsApp Phone Number:** `POST /api/v1/whatsapp/validate`
-- **Campaigns & Chats Management:** Get/Delete sent/received chats, pending chats, groups, and campaigns (`/api/v1/whatsapp/...`)
+- **Parameters:**
+  - `secret`: API secret.
+  - `account`: WhatsApp account unique ID (retrieved from `/get/wa.accounts` or dashboard).
+  - `recipient`: Recipient mobile number, group address (`@g.us`), or LID/username.
+  - `type`: `text`.
+  - `message`: Text content of the chat.
+
+### WhatsApp Account & Session Management
+- **Link WhatsApp Account:** `GET https://app.whatssms.io/api/create/wa.link`
+- **Get WhatsApp QR Image:** `GET https://app.whatssms.io/api/get/wa.qr` (Scan QR code to connect session)
+- **Get WhatsApp Info after Linking:** `GET https://app.whatssms.io/api/get/wa.info`
+- **Relink / Delete WhatsApp Account:** `GET https://app.whatssms.io/api/create/wa.relink`, `GET https://app.whatssms.io/api/delete/wa.account`
 
 ---
 
 ## 6. Android & USSD Gateway
 
-- **Get Devices:** `GET /api/v1/android/devices`
-- **Send USSD Request:** `POST /api/v1/android/ussd`
-- **Get / Delete USSD Requests:** `GET /api/v1/android/ussd`, `DELETE /api/v1/android/ussd/{id}`
+- **Get Devices:** `GET https://app.whatssms.io/api/get/devices`
+- **Send USSD Request:** `POST https://app.whatssms.io/api/send/ussd`
 
 ---
 
 ## 7. Miscellaneous
 
-- **Get Shorteners:** `GET /api/v1/misc/shorteners` (URL shortening service for SMS/WhatsApp character optimization).
+- **Get Shorteners:** `GET https://app.whatssms.io/api/get/shorteners` (URL shortening service for SMS/WhatsApp character optimization).
 
 ---
 
