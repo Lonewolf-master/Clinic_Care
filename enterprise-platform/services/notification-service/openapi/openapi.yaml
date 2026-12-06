@@ -16,20 +16,28 @@ info:
     `fields` only on 422 ERR_VALIDATION; `details` provides PHI-free context (providerId, channel, retryCount).
     Messages follow `Accept-Language` (`fr` → French, otherwise English).
 
+    **How notifications are created.** Only by events from other services, through
+    `POST /internal/events` (service-to-service, `X-Internal-Token`, not routed by the gateway).
+    There is no user-facing operation that creates a notification: nobody, ADMIN included, writes
+    one by hand.
+
     **Auth.** Every `/api/v1/notifications` operation needs an Identity Service access token:
     log in at identity-svc `POST /api/v1/auth/login`, copy `data.accessToken`, click **Authorize**.
-    Roles: `ADMIN`, `NURSE`, `DOCTOR`, `PHARMACY`, `CASHIER`. Other roles get 403.
-    Patient tokens are rejected (notifications are staff-initiated).
+    `GET /api/v1/notifications` is the ADMIN monitoring view; other roles get 403. Roles for the
+    other `/api/v1/notifications/*` operations below are proposed and not implemented yet.
+    Patient tokens are rejected.
 
     **Channels.** Supported channels: `SMS` (via Twilio/Infobip), `EMAIL` (via SendGrid/SMTP),
     `PUSH` (Firebase/Expo), `IN_APP` (stored for portal display). External provider calls
     are made asynchronously; the API returns `ACCEPTED` immediately after queuing.
 
-    **Idempotency.** Optional `Idempotency-Key` header (1–128 printable ASCII) for `POST /notifications`.
-    Exact replay returns the previously queued notification without creating a duplicate queue entry.
+    **Idempotency.** Inbound events are recorded once per `eventId`; a repeat is acknowledged
+    with `duplicate: true` and creates nothing.
 
-    **Events.** Publishes `notification.queued.v1`, `notification.delivered.v1`,
-    `notification.failed.v1` to the event bus (OD-08). Does not consume events directly.
+    **Events.** Consumes `lab.result.validated.v1` (laboratory-svc), `pharmacy.drug.dispensed.v1`
+    and `pharmacy.stock.low.v1` (pharmacy-svc) at `POST /internal/events`. Publishing
+    `notification.queued.v1`, `notification.delivered.v1` and `notification.failed.v1` (OD-08) is
+    proposed and not implemented.
 
     **Privacy.** Do not put diagnoses, test results, prescriptions, or other PHI in notification
     message content unless a formal approved requirement and privacy decision explicitly permit it
@@ -46,6 +54,8 @@ tags:
     description: Queue, list, retry, and track delivery of clinic notifications (FR-NOT-01..08)
   - name: Health
     description: Liveness and readiness probes. Unauthenticated; not routed by the gateway.
+  - name: Internal
+    description: Service-to-service event intake (X-Internal-Token). Not routed by the gateway.
 security:
   - bearerAuth: []
 paths:
@@ -124,8 +134,10 @@ paths:
       x-requirements: [FR-NOT-05, FR-NOT-07, SRS-INT-18]
       x-decision-status: proposed
       description: |
-        Read-only. Returns paginated list of notifications with optional filters.
-        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
+        Read-only. Returns paginated list of notifications with optional filters. This is the
+        ADMIN monitoring view of every notification; a per-user "my notifications" view is planned
+        separately.
+        **Who:** ADMIN only. Other roles get 403.
         **Preconditions:** caller must be authenticated staff.
         **Filters:** channel, status, recipientId, date range.
         **Pagination:** page defaults to 1; pageSize defaults to 20, max 100.
@@ -205,73 +217,80 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /internal/events:
     post:
-      tags: [Notifications]
-      operationId: createNotification
-      summary: Queue a notification for asynchronous delivery
-      x-requirements: [FR-NOT-01, FR-NOT-02, FR-NOT-03, FR-NOT-04, FR-NOT-06, SRS-INT-17]
+      tags: [Internal]
+      operationId: receiveEvent
+      summary: Record a domain event that should lead to a notification (service-to-service)
+      x-requirements: [FR-NOT-02]
       x-decision-status: proposed
+      security:
+        - internalToken: []
       description: |
-        Creates a notification record and queues it for delivery via the specified channel.
-        Returns immediately with ACCEPTED status; delivery happens asynchronously.
-        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
-        **Preconditions:** caller must be authenticated staff; recipient must exist in Patient Service
-        (for patient notifications) or Identity Service (for staff notifications).
-        **Side effects:** queues `notification.queued.v1` event; external provider API call made
-        by background worker.
-        **Idempotency:** optional `Idempotency-Key` header; exact replay returns prior queued notification.
-        **Retry logic:** failed deliveries retried up to 3 times with exponential backoff (1m, 5m, 15m).
-        **Privacy:** message content must not contain PHI. Use templateId with minimal logistical data.
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-        - $ref: '#/components/parameters/CorrelationId'
+        **laboratory-svc and pharmacy-svc only** (`X-Internal-Token`; not routed by the gateway). This is
+        the only way a notification is created. The event is recorded as a notification with status
+        `RECEIVED`; choosing recipients, templates and an SMS/email provider is not implemented yet, so
+        nothing is delivered. `data` is not stored.
+
+        **Idempotency:** recorded once per `eventId`; a repeat returns 200 with `duplicate: true`.
+        **Errors:** missing or wrong token → 401; unsupported `eventType` or malformed envelope → 422.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateNotificationInput'
+              type: object
+              required: [eventId, eventType, timestamp, source, data]
+              properties:
+                eventId: { type: string, maxLength: 128 }
+                eventType:
+                  type: string
+                  enum: [lab.result.validated.v1, pharmacy.drug.dispensed.v1, pharmacy.stock.low.v1]
+                timestamp: { type: string, format: date-time }
+                source: { type: string, maxLength: 64 }
+                correlationId: { type: string, nullable: true, maxLength: 128 }
+                data: { type: object, description: PHI-free event payload from the producer; not stored }
             example:
-              channel: SMS
-              recipientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
-              recipientType: PATIENT
-              message: Your appointment is confirmed for 2026-03-15 at 09:00 with Dr. Smith.
-              templateId: APPOINTMENT_CONFIRMATION
-              templateParams:
-                appointmentDate: '2026-03-15'
-                appointmentTime: '09:00'
-                doctorName: Dr. Smith
-              priority: NORMAL
-              scheduledAt: null
+              eventId: 0f1e2d3c-4b5a-4968-8776-655443322110
+              eventType: lab.result.validated.v1
+              timestamp: '2027-01-05T10:00:01.000Z'
+              source: laboratory-svc
+              correlationId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+              data: { labRequestId: 1a2b3c4d-5e6f-4a70-8b91-a2b3c4d5e6f7 }
       responses:
         '202':
-          description: Notification queued for delivery
+          description: Event recorded as a new notification.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NotificationQueuedSuccess'
-              example:
-                status: success
-                data:
-                  notificationId: 63fd3e14-91d1-4e8e-9f4f-4f4f8d319f17
-                  channel: SMS
-                  recipientId: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
-                  recipientType: PATIENT
-                  status: QUEUED
-                  createdAt: '2026-03-03T08:30:00.000Z'
-                meta:
-                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
-                  timestamp: '2026-03-03T08:30:00.000Z'
+                type: object
+                properties:
+                  status: { type: string, enum: [success] }
+                  data:
+                    type: object
+                    properties:
+                      notificationId: { type: string, format: uuid }
+                      eventId: { type: string }
+                      duplicate: { type: boolean, enum: [false] }
+                  meta: { $ref: '#/components/schemas/Meta' }
         '200':
-          $ref: '#/components/responses/IdempotentReplay'
-        '400': { $ref: '#/components/responses/BadRequest' }
+          description: Event already recorded (same eventId); nothing new is created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [success] }
+                  data:
+                    type: object
+                    properties:
+                      notificationId: { type: string, format: uuid }
+                      eventId: { type: string }
+                      duplicate: { type: boolean, enum: [true] }
+                  meta: { $ref: '#/components/schemas/Meta' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/RecipientNotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '500': { $ref: '#/components/responses/InternalError' }
-        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v1/notifications/{notificationId}:
     get:
       tags: [Notifications]
@@ -530,6 +549,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Identity Service access token (JWT RS256). Obtain from POST /api/v1/auth/login.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Shared service token (INTERNAL_SERVICE_TOKEN). Send X-Service-Name too.
   parameters:
     Page:
       name: page
@@ -558,14 +582,6 @@ components:
         type: string
         format: uuid
       description: Request correlation ID for tracing; generated if not provided
-    IdempotencyKey:
-      name: Idempotency-Key
-      in: header
-      required: false
-      schema:
-        type: string
-        pattern: '^[\x20-\x7E]{1,128}$'
-      description: Optional idempotency key for retry-safe create operations (1-128 printable ASCII)
     NotificationId:
       name: notificationId
       in: path
@@ -667,59 +683,6 @@ components:
                 email: { type: string }
                 push: { type: string }
         meta: { $ref: '#/components/schemas/Meta' }
-    CreateNotificationInput:
-      type: object
-      additionalProperties: false
-      required: [channel, message]
-      properties:
-        channel:
-          type: string
-          enum: [SMS, EMAIL, PUSH, IN_APP]
-          description: Delivery channel
-          example: SMS
-        recipientId:
-          type: string
-          format: uuid
-          description: Recipient identifier (patient UUID or user UUID)
-          example: 7d0f4a52-3c1b-4b8e-9a51-2f6a1c9e0b11
-        recipientType:
-          type: string
-          enum: [PATIENT, STAFF]
-          default: PATIENT
-          description: Type of recipient for routing and privacy rules
-          example: PATIENT
-        message:
-          type: string
-          minLength: 1
-          maxLength: 1600
-          description: Notification message content (must not contain PHI)
-          example: Your appointment is confirmed for 2026-03-15 at 09:00 with Dr. Smith.
-        templateId:
-          type: string
-          pattern: '^[A-Z_]{2,64}$'
-          description: Optional template identifier for structured notifications
-          example: APPOINTMENT_CONFIRMATION
-        templateParams:
-          type: object
-          additionalProperties:
-            type: string
-          description: Template variable substitutions (if templateId provided)
-          example:
-            appointmentDate: '2026-03-15'
-            appointmentTime: '09:00'
-            doctorName: Dr. Smith
-        priority:
-          type: string
-          enum: [LOW, NORMAL, HIGH, URGENT]
-          default: NORMAL
-          description: Delivery priority affects queue ordering and retry urgency
-          example: NORMAL
-        scheduledAt:
-          type: string
-          format: date-time
-          nullable: true
-          description: Optional future delivery time; null means send immediately
-          example: null
     Notification:
       type: object
       required: [notificationId, channel, recipientId, recipientType, message, status, createdAt]
@@ -924,12 +887,6 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    RecipientNotFound:
-      description: Recipient does not exist in Patient Service or Identity Service
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
     ValidationError:
       description: Request validation failed
       content:
@@ -948,9 +905,3 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    IdempotentReplay:
-      description: Existing idempotency key replay; returns previously queued notification
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/NotificationQueuedSuccess'

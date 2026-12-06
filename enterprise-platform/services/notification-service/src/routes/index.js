@@ -1,21 +1,26 @@
 import express from 'express';
 import swaggerSpec from '../config/swagger.js';
-import notificationRoutes from './notification.routes.js';
+import { createNotificationRoutes } from './notification.routes.js';
+import { createInternalRoutes } from './internal.routes.js';
 
-const router = express.Router();
+/** Health and the spec stay public; /api/v1/notifications needs a user token, /internal a service token. */
+export function createRoutes({ authenticate, internalToken }) {
+  const router = express.Router();
 
-router.get('/api-docs.json', (_req, res) => {
-  res.json(swaggerSpec);
-});
+  router.get('/api-docs.json', (_req, res) => {
+    res.json(swaggerSpec);
+  });
 
-router.get('/docs/openapi.json', (_req, res) => {
-  res.json(swaggerSpec);
-});
+  router.get('/docs/openapi.json', (_req, res) => {
+    res.json(swaggerSpec);
+  });
 
-router.get('/health', (_req, res) => {
-  res.json({ status: 'OK', service: 'notification-service' });
-});
+  router.get('/health', (_req, res) => {
+    res.json({ status: 'OK', service: 'notification-service' });
+  });
 
-router.use('/api/v1/notifications', notificationRoutes);
+  router.use('/api/v1/notifications', createNotificationRoutes({ authenticate }));
+  router.use('/internal', createInternalRoutes({ internalToken }));
 
-export default router;
+  return router;
+}
