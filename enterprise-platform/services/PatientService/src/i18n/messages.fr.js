@@ -32,7 +32,9 @@ export default {
   'portal.registerNotice': 'Créer un compte sur le portail patient.', 'portal.generic': 'Si le compte existe, les instructions seront envoyées.',
   'portal.save': 'Enregistrer les modifications', 'portal.photo': 'Télécharger une photo JPEG', 'portal.card': 'Carte patient numérique'
   ,'error.ERR_VALIDATION': 'Veuillez vérifier les informations saisies.', 'error.ERR_INVALID_CLINIC_ID_CHECK_DIGIT': 'L’identifiant clinique est invalide.',
-  'error.ERR_DUPLICATE_CANDIDATES': 'Des dossiers correspondants sont possibles.', 'error.ERR_ALREADY_INACTIVE': 'Le patient est déjà inactif.',
+  'error.ERR_DUPLICATE_CANDIDATES': 'Des dossiers correspondants sont possibles.',
+  'error.ERR_STALE_DUPLICATE_SELECTION': 'Le patient sélectionné ne correspond plus aux critères. Vérifiez les dossiers actuels et réessayez.',
+  'error.ERR_ALREADY_INACTIVE': 'Le patient est déjà inactif.',
   'error.ERR_DELETION_NOT_ALLOWED': 'Les dossiers patients ne peuvent pas être supprimés.', 'error.ERR_PAYLOAD_TOO_LARGE': 'Le fichier est trop volumineux.',
   'error.ERR_UNSUPPORTED_MEDIA_TYPE': 'Ce type de contenu n’est pas pris en charge.', 'error.ERR_ID_GENERATION_FAILED': 'Impossible d’enregistrer le patient.',
   'error.ERR_NOT_IMPLEMENTED': 'Cette opération n’est pas disponible.', 'error.ERR_SERVICE_UNAVAILABLE': 'Le service est temporairement indisponible.',

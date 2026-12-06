@@ -29,7 +29,7 @@ To enforce zero-trust security boundaries and prevent patients from reaching adm
 
 - **3. Strict Object-Level Ownership (Anti-IDOR):** Row-Level & Ownership Scoped Authorization (BOLA/IDOR Prevention): Every Patient Portal endpoint extracts patientId strictly from the verified JWT sub claim—never trusting client-supplied patientId path or query parameters—ensuring a patient can only read/mutate their own profile, appointments, validated lab reports, and invoices.
 
-- **4. Credential & Schema Segregation:** Dedicated Database Schemas & Least-Privilege Roles: In Neon PostgreSQL, patient_auth_db (patient credentials/OTP) is physically separated from identity_db (staff/admin accounts and audit logs). Database connection roles are scoped per microservice with zero cross-schema SELECT/UPDATE privileges.
+- **4. Credential & Schema Segregation:** Dedicated Database Schemas & Least-Privilege Roles: In Neon PostgreSQL, patient_auth_svc (patient credentials/OTP) is physically separated from identity_db (staff/admin accounts and audit logs). Database connection roles are scoped per microservice with zero cross-schema SELECT/UPDATE privileges.
 
 **1.2 Core Technology Stack Specification**
 
@@ -50,7 +50,7 @@ To enforce zero-trust security boundaries and prevent patients from reaching adm
 | **00** | Patient Edge Gateway | 8080 | Public / Patient Web-App Only | Stateless. Verifies PATIENT_JWT_SECRET; routes ONLY to /patient-auth, /patient-portal/*, /public/doctors, and /payments/fapshi-webhook. Zero route to Admin/Staff APIs. |
 | **01** | Staff API Gateway | 8000 | Internal LAN / Staff & Admin App | Stateless. Verifies STAFF_JWT_SECRET; enforces 6-role RBAC matrix; routes clinical, lab, pharmacy, billing, reporting, sync, and admin traffic. |
 | **02** | Identity & Admin Service | 8001 | Staff Gateway ONLY (Blocked from Patient) | identity_db. Staff/Admin users, 6 RBAC roles, Admin TOTP MFA, account lockout, immutable 7-year audit logs. Completely unreachable from Port 8080. |
-| **03** | Patient Service | 8002 | Dual-Scoped (Patient Self vs Staff) | patient_db & patient_auth_db. Central registry, CC-YYYY-NNNNNN-C generator, deduplication, patient portal login/OTP, demographic self-service. |
+| **03** | Patient Service | 8002 | Dual-Scoped (Patient Self vs Staff) | patient_svc & patient_auth_svc. Central registry, CC-YYYY-NNNNNN-C generator, deduplication, patient portal login/OTP, demographic self-service. |
 | **04** | Appointment Service | 8003 | Dual-Scoped (Self-Book vs Queue Mgmt) | appointment_db. Doctor schedules, anti-double-booking, patient self-booking, daily walk-in/checked-in queue state machine. |
 | **05** | Clinical / EMR Service | 8004 | Staff Gateway (Read-only Rx/Summary for Patient) | clinical_db. Encounters, SOAP notes, vitals, offline ICD-10, prescriptions, lab orders, referrals, encounter finalization. |
 | **06** | Laboratory Service | 8005 | Staff Gateway (Validated Reports to Patient) | laboratory_db. Test catalogue, lab worklist, specimen tracking, result entry, mandatory validation gate. |
@@ -191,14 +191,14 @@ Error (4xx/5xx):   { "status": "error",   "error": { "code": "ERR_FORBIDDEN", "m
 
 **3. NEON POSTGRESQL DATABASE SCHEMA (ALL TABLES & ATTRIBUTES)**
 
-To maintain strict security isolation between patients and administrative/clinical services, patient portal credentials live in a dedicated schema (patient_auth_db) completely isolated from staff/admin credentials and audit logs (identity_db). Cross-service references use logical UUID foreign keys.
+To maintain strict security isolation between patients and administrative/clinical services, patient portal credentials live in a dedicated schema (patient_auth_svc) completely isolated from staff/admin credentials and audit logs (identity_db). Cross-service references use logical UUID foreign keys.
 
-**3.0 Patient Auth Schema (patient_auth_db — Isolated from Admin) — Table: patient_portal_accounts & patient_refresh_tokens**
+**3.0 Patient Auth Schema (patient_auth_svc — Isolated from Admin) — Table: patient_portal_accounts & patient_refresh_tokens**
 
 | **Column Name** | **PostgreSQL Type** | **Constraints & Default** | **Description & Validation Rules** |
 | --- | --- | --- | --- |
 | **account_id** | UUID | PRIMARY KEY, DEFAULT gen_random_uuid() | Unique patient portal authentication account ID. |
-| **patient_id** | UUID | UNIQUE, NOT NULL | Logical 1:1 link -> patient_db.patients(patient_id). |
+| **patient_id** | UUID | UNIQUE, NOT NULL | Logical 1:1 link -> patient_svc.patients(patient_id). |
 | **clinic_id** | VARCHAR(20) | UNIQUE, NOT NULL | Patient login identifier (CC-YYYY-NNNNNN-C). |
 | **phone_number** | VARCHAR(15) | UNIQUE, NOT NULL | Cameroon mobile number (^([62])[0-9]{8}$) for login & SMS OTP. |
 | **password_hash** | VARCHAR(255) | NOT NULL | bcrypt hash (cost >= 12); isolated from staff identity_db. |
@@ -245,7 +245,7 @@ To maintain strict security isolation between patients and administrative/clinic
 | **details** | JSONB | NULL | Safe diagnostic metadata (strictly zero PHI or credentials). |
 | **correlation_id** | UUID | NULL | Distributed trace X-Correlation-ID. |
 
-**3.2 Patient Service (patient_db) — Table: patients & patient_audit_history**
+**3.2 Patient Service (patient_svc) — Table: patients & patient_audit_history**
 
 | **Column Name** | **PostgreSQL Type** | **Constraints & Default** | **Description & Validation Rules** |
 | --- | --- | --- | --- |
@@ -276,7 +276,7 @@ To maintain strict security isolation between patients and administrative/clinic
 | **Column Name** | **PostgreSQL Type** | **Constraints & Default** | **Description & Validation Rules** |
 | --- | --- | --- | --- |
 | **appointment_id** | UUID | PRIMARY KEY, DEFAULT gen_random_uuid() | Unique appointment identifier. |
-| **patient_id** | UUID | NOT NULL | Logical FK -> patient_db.patients(patient_id). |
+| **patient_id** | UUID | NOT NULL | Logical FK -> patient_svc.patients(patient_id). |
 | **doctor_id** | UUID | NOT NULL | Logical FK -> identity_db.users(user_id) (Doctor role). |
 | **appointment_date** | DATE | NOT NULL | Scheduled visit date. |
 | **time_slot** | TIME | NOT NULL | Scheduled 24h time slot (unique per doctor + date + slot when active). |
@@ -359,7 +359,7 @@ cliniccare-pms/
 │   ├── patient-edge-gateway/             # Port 8080: Patient-only reverse proxy (NO route to Admin/Staff)
 │   ├── staff-api-gateway/                # Port 8000: Internal RBAC gateway for Doctors, Nurses & Admins
 │   ├── identity-admin-service/           # Port 8001: Staff/Admin users, TOTP MFA, 7-yr audit logs
-│   ├── patient-service/                  # Port 8002: Registry, CC-YYYY-NNNNNN-C ID, patient_auth_db
+│   ├── patient-service/                  # Port 8002: Registry, CC-YYYY-NNNNNN-C ID, patient_auth_svc
 │   ├── appointment-service/              # Port 8003: Scheduling, self-booking & daily queue state machine
 │   ├── clinical-service/                 # Port 8004: Encounters, vitals, SOAP, ICD-10, orders
 │   ├── laboratory-service/               # Port 8005: Lab worklist, specimen tracking, result validation

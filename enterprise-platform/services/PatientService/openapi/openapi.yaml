@@ -45,17 +45,20 @@ paths:
     post:
       tags: [PatientService]
       operationId: createPatient
-      summary: Register a new patient
+      summary: Register a patient or resolve a duplicate
       description: |
-        Creates a new patient record. Returns the created patient with its identifier.
-        **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
-        **Preconditions:** caller must be authenticated staff; patient must not already exist (by identifier).
-        **Side effects:** publishes `patient.created.v1` event; triggers background validation and notification workflows.
-        **Idempotency:** optional `Idempotency-Key` header; exact replay returns prior created patient without duplicate.
-      x-requirements: [FR-PAT-01, SRS-INT-20]
+        Validates a staff patient registration and checks for possible matches by name/date of birth or phone.
+        **Who:** authenticated ADMIN or NURSE. **Requirements:** CMP-PAT-001, CMP-PAT-007, CMP-PAT-018.
+        When matches are returned, the caller may select one with `duplicateResolution.decision: USE_EXISTING`
+        or explicitly confirm a distinct person with `PROCEED_AS_NEW`. A current selected match returns HTTP 200
+        without creating a patient or registration event; the selection is recorded in the access audit.
+        New patient creation returns HTTP 201 and writes the patient, audit entry, and `patient.registered`
+        outbox event together. If a selected existing patient is no longer a match, the service returns
+        HTTP 409 `ERR_STALE_DUPLICATE_SELECTION` and does not create a record.
+        Merge and link decisions are not implemented.
+      x-requirements: [FR-PAT-01, SRS-INT-20, CMP-PAT-001, CMP-PAT-007, CMP-PAT-018]
       security: [{ bearerAuth: [] }]
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CorrelationId'
       requestBody:
         required: true
@@ -63,38 +66,76 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreatePatientServiceInput'
-            example:
-              name: 'John Doe'
-              dateOfBirth: '1985-04-12T00:00:00Z'
-              gender: 'male'
-              address: '123 Main St, Anytown'
-              phone: '+1-555-123-4567'
-              email: 'john.doe@example.com'
-              insuranceNumber: 'INS-123456'
-              medicalRecordNumber: 'MR-789012'
-              preferredLanguage: 'en'
+            examples:
+              registerPatient:
+                summary: Register a patient when no duplicate is found
+                value:
+                  firstName: 'Amina'
+                  lastName: 'Example'
+                  dateOfBirth: '1990-04-12'
+                  sex: 'FEMALE'
+                  phoneNumber: '+237 671 234 567'
+                  nextOfKinName: 'Nora Example'
+                  nextOfKinPhone: '+237 671 234 568'
+                  villageNeighbourhood: 'Bamenda'
+              useExisting:
+                summary: Select a currently matching patient
+                value:
+                  firstName: 'Amina'
+                  lastName: 'Example'
+                  dateOfBirth: '1990-04-12'
+                  sex: 'FEMALE'
+                  phoneNumber: '+237 671 234 567'
+                  nextOfKinName: 'Nora Example'
+                  nextOfKinPhone: '+237 671 234 568'
+                  villageNeighbourhood: 'Bamenda'
+                  duplicateResolution:
+                    decision: USE_EXISTING
+                    existingPatientId: '00000000-0000-4000-8000-000000000009'
       responses:
-        '201':
-          description: Patient created successfully
+        '200':
+          description: A currently matching patient was selected; no patient or registration event was created.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PatientSuccess'
+                $ref: '#/components/schemas/PatientRegistrationSuccess'
               example:
                 status: success
                 data:
-                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
-                  name: 'John Doe'
-                  dateOfBirth: '1985-04-12T00:00:00Z'
-                  gender: 'male'
-                  address: '123 Main St, Anytown'
-                  phone: '+1-555-123-4567'
-                  email: 'john.doe@example.com'
-                  insuranceNumber: 'INS-123456'
-                  medicalRecordNumber: 'MR-789012'
-                  status: 'active'
-                  createdAt: '2026-03-03T08:00:00.000Z'
-                  updatedAt: '2026-03-03T08:00:00.000Z'
+                  patientId: '00000000-0000-4000-8000-000000000009'
+                  clinicId: 'CC-2026-000009-9'
+                  firstName: 'Amina'
+                  lastName: 'Example'
+                  dateOfBirth: '1990-04-12'
+                  sex: 'FEMALE'
+                  status: 'ACTIVE'
+                  isActive: true
+                meta:
+                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
+                  timestamp: '2026-03-03T08:00:00.000Z'
+        '201':
+          description: New patient created; patient, audit entry, and registration outbox event were committed.
+          headers:
+            Location:
+              description: URI of the newly created patient.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatientRegistrationSuccess'
+              example:
+                status: success
+                data:
+                  patientId: '00000000-0000-4000-8000-000000000010'
+                  clinicId: 'CC-2026-000010-0'
+                  firstName: 'Amina'
+                  lastName: 'Example'
+                  dateOfBirth: '1990-04-12'
+                  sex: 'FEMALE'
+                  phoneNumber: '671234567'
+                  status: 'ACTIVE'
+                  isActive: true
                 meta:
                   requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
                   timestamp: '2026-03-03T08:00:00.000Z'
@@ -102,11 +143,35 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
-          description: Patient with same identifier already exists
+          description: Duplicate candidates require a decision, or the selected existing candidate is no longer a match.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+              examples:
+                duplicateCandidates:
+                  summary: Possible duplicate candidates were found
+                  value:
+                    status: error
+                    error:
+                      code: ERR_DUPLICATE_CANDIDATES
+                      message: Possible matching records exist.
+                      details:
+                        candidates:
+                          - patientId: '00000000-0000-4000-8000-000000000009'
+                            clinicId: 'CC-2026-000009-9'
+                            firstName: 'Amina'
+                            lastName: 'Example'
+                            dateOfBirth: '1990-04-12'
+                            status: ACTIVE
+                            matchReasons: [NAME_DOB]
+                staleSelection:
+                  summary: The selected patient no longer matches the submitted fields
+                  value:
+                    status: error
+                    error:
+                      code: ERR_STALE_DUPLICATE_SELECTION
+                      message: The selected patient is no longer a matching candidate. Review the current records and try again.
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
     get:
@@ -992,6 +1057,70 @@ components:
               format: date-time
         meta:
           $ref: '#/components/schemas/Meta'
+    PatientRegistrationSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [patientId, clinicId, firstName, lastName, status, isActive]
+          properties:
+            patientId:
+              type: string
+              format: uuid
+            clinicId:
+              type: string
+            firstName:
+              type: string
+            lastName:
+              type: string
+            dateOfBirth:
+              type: string
+              format: date
+            sex:
+              type: string
+              enum: [MALE, FEMALE, OTHER]
+            phoneNumber:
+              type: string
+              description: Cameroon phone number, normalized by the service.
+            alternatePhone:
+              type: string
+            address:
+              type: string
+            villageNeighbourhood:
+              type: string
+            nextOfKinName:
+              type: string
+            nextOfKinPhone:
+              type: string
+              description: Cameroon phone number, normalized by the service.
+            emergencyContactName:
+              type: string
+            emergencyContactPhone:
+              type: string
+            email:
+              type: string
+              format: email
+            nationalIdNumber:
+              type: string
+            insuranceNumber:
+              type: string
+            bloodGroup:
+              type: string
+              enum: [A+, A-, B+, B-, AB+, AB-, O+, O-, UNKNOWN]
+            preferredLanguage:
+              type: string
+              enum: [en, fr]
+            status:
+              type: string
+              enum: [ACTIVE, INACTIVE, DECEASED]
+            isActive:
+              type: boolean
+        meta:
+          $ref: '#/components/schemas/Meta'
     PatientSearchSuccess:
       type: object
       required: [status, data, meta]
@@ -1028,32 +1157,88 @@ components:
           $ref: '#/components/schemas/Meta'
     CreatePatientServiceInput:
       type: object
-      required: [name]
+      additionalProperties: false
+      required:
+        - firstName
+        - lastName
+        - dateOfBirth
+        - sex
+        - phoneNumber
+        - nextOfKinName
+        - nextOfKinPhone
+        - villageNeighbourhood
       properties:
-        name:
+        firstName:
           type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
         dateOfBirth:
           type: string
-          format: date-time
-        gender:
+          format: date
+          description: ISO date; cannot be in the future or older than the configured maximum age.
+        sex:
           type: string
-          enum: [male, female, other, unknown]
+          enum: [MALE, FEMALE, OTHER]
+        phoneNumber:
+          type: string
+          description: Cameroon phone number, normalized by the service.
+        nextOfKinName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        nextOfKinPhone:
+          type: string
+          description: Cameroon phone number, normalized by the service.
+        villageNeighbourhood:
+          type: string
+          minLength: 1
+          maxLength: 200
+        alternatePhone:
+          type: string
         address:
           type: string
-        phone:
+          maxLength: 500
+        emergencyContactName:
+          type: string
+          maxLength: 200
+        emergencyContactPhone:
           type: string
         email:
           type: string
           format: email
+          maxLength: 254
+        nationalIdNumber:
+          type: string
+          maxLength: 50
         insuranceNumber:
           type: string
-        medicalRecordNumber:
+          maxLength: 50
+        bloodGroup:
           type: string
+          enum: [A+, A-, B+, B-, AB+, AB-, O+, O-, UNKNOWN]
+          default: UNKNOWN
         preferredLanguage:
           type: string
-        createdAt:
-          type: string
-          format: date-time
+          enum: [en, fr]
+          default: en
+        duplicateResolution:
+          type: object
+          required: [decision]
+          properties:
+            decision:
+              type: string
+              enum: [USE_EXISTING, PROCEED_AS_NEW, MERGE, LINK]
+            existingPatientId:
+              type: string
+              format: uuid
+              description: Required when decision is USE_EXISTING.
+            confirmedDistinctPerson:
+              type: boolean
+              description: Must be true when decision is PROCEED_AS_NEW.
     PatientUpdateInput:
       type: object
       additionalProperties: false

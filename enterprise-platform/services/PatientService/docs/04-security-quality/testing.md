@@ -18,6 +18,7 @@ Run commands from the PatientService directory:
 ## Test design and safety
 
 - Default test suites use in-memory models and do not require PostgreSQL.
+- The service regression test empties the fresh duplicate lookup after a candidate was selected and verifies that `USE_EXISTING` returns HTTP 409 without inserting a patient or `patient.registered` outbox event. Gateway coverage verifies the staff route rewrite and unchanged patient-auth/portal prefixes.
 - Integration tests require an operator-provided dedicated database whose name ends in `_test`; verify the target before running. Never use a production database.
 - Performance data is synthetic and can be created with `npm run seed:perf`. Do not treat local test timing as a production service-level guarantee.
 - Vitest coverage thresholds are 85% lines/functions/statements and 80% branches for included source.

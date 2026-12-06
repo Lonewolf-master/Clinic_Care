@@ -31,7 +31,9 @@ export default {
   'portal.registerNotice': 'Create a patient portal account.', 'portal.generic': 'If the account exists, instructions will be sent.',
   'portal.save': 'Save changes', 'portal.photo': 'Upload a JPEG photo', 'portal.card': 'Digital patient card'
   ,'error.ERR_VALIDATION': 'Please check the provided information.', 'error.ERR_INVALID_CLINIC_ID_CHECK_DIGIT': 'The clinic identifier is invalid.',
-  'error.ERR_DUPLICATE_CANDIDATES': 'Possible matching records exist.', 'error.ERR_ALREADY_INACTIVE': 'The patient is already inactive.',
+  'error.ERR_DUPLICATE_CANDIDATES': 'Possible matching records exist.',
+  'error.ERR_STALE_DUPLICATE_SELECTION': 'The selected patient is no longer a matching candidate. Review the current records and try again.',
+  'error.ERR_ALREADY_INACTIVE': 'The patient is already inactive.',
   'error.ERR_DELETION_NOT_ALLOWED': 'Patients cannot be deleted.', 'error.ERR_PAYLOAD_TOO_LARGE': 'The uploaded content is too large.',
   'error.ERR_UNSUPPORTED_MEDIA_TYPE': 'This content type is not supported.', 'error.ERR_ID_GENERATION_FAILED': 'Unable to register the patient.',
   'error.ERR_NOT_IMPLEMENTED': 'This operation is not available.', 'error.ERR_SERVICE_UNAVAILABLE': 'The service is temporarily unavailable.',

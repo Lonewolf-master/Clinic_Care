@@ -234,13 +234,12 @@ services:
 
   patient-service:
     build: ./services/PatientService
+    command: ["sh", "-c", "npm run migrate && exec node src/server.js"]
     environment:
       PORT: 8002
       NODE_ENV: production
       # Neon: set PATIENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
       DATABASE_URL: ${PATIENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
-      DB_SCHEMA: patient_svc
-      RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${PATIENT_API_DOCS_ENABLED:-true}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
@@ -256,7 +255,7 @@ services:
       PATIENT_ACCESS_TOKEN_TTL_SECONDS: ${PATIENT_ACCESS_TOKEN_TTL_SECONDS:-900}
       PATIENT_REFRESH_TOKEN_TTL_DAYS: ${PATIENT_REFRESH_TOKEN_TTL_DAYS:-7}
       BCRYPT_COST: ${BCRYPT_COST:-12}
-      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-}
+      OTP_HMAC_SECRET: ${PATIENT_OTP_HMAC_SECRET:-}
       OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
       OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
       OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-60}
@@ -271,6 +270,8 @@ services:
       OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-1000}
       OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - patient_photos:/app/data/photos
     ports:
       - "127.0.0.1:8002:8002"
     depends_on:
@@ -370,6 +371,7 @@ services:
 
 volumes:
   pgdata:
+  patient_photos:
 
 networks:
   enterprise-net:

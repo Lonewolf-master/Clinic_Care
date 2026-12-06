@@ -13,6 +13,18 @@ export function readConfig(env = process.env) {
   const patientSecret = requiredSecret('PATIENT_JWT_SECRET');
   const otpSecret = requiredSecret('OTP_HMAC_SECRET');
   if (staffSecret === patientSecret) throw new Error('Invalid configuration: JWT secrets must differ');
+  const jwksUrl = env.JWKS_URL ?? '';
+  const jwtIssuer = env.JWT_ISSUER || undefined;
+  if (jwksUrl) {
+    let parsedJwksUrl;
+    try { parsedJwksUrl = new URL(jwksUrl); }
+    catch { throw new Error('Invalid configuration: JWKS_URL'); }
+    if (!['http:', 'https:'].includes(parsedJwksUrl.protocol) || parsedJwksUrl.username || parsedJwksUrl.password) {
+      throw new Error('Invalid configuration: JWKS_URL');
+    }
+  }
+  if (nodeEnv === 'production' && !jwksUrl) throw new Error('Invalid configuration: JWKS_URL');
+  if (nodeEnv === 'production' && !jwtIssuer) throw new Error('Invalid configuration: JWT_ISSUER');
   const integer = (key, fallback, min = 1) => {
     const value = Number(env[key] ?? fallback);
     if (!Number.isInteger(value) || value < min) throw new Error(`Invalid configuration: ${key}`);
@@ -30,9 +42,10 @@ export function readConfig(env = process.env) {
     nodeEnv, port: integer('PORT', 8002), dbDriver: driver,
     databaseUrl: env.DATABASE_URL ?? 'postgres://cliniccare:cliniccare@localhost:5432/patient_service',
     staffJwtSecret: staffSecret, patientJwtSecret: patientSecret, otpHmacSecret: otpSecret,
+    jwksUrl: jwksUrl || undefined,
     staffJwtAudience: env.STAFF_JWT_AUDIENCE ?? 'cliniccare-staff-portal',
     patientJwtAudience: env.PATIENT_JWT_AUDIENCE ?? 'cliniccare-patient-portal',
-    jwtIssuer: env.JWT_ISSUER || undefined,
+    jwtIssuer,
     patientAccessTokenTtlSeconds: integer('PATIENT_ACCESS_TOKEN_TTL_SECONDS', 900),
     patientRefreshTokenTtlDays: integer('PATIENT_REFRESH_TOKEN_TTL_DAYS', 7),
     bcryptCost, otpTtlSeconds: integer('OTP_TTL_SECONDS', 300),

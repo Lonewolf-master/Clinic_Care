@@ -18,6 +18,7 @@ The script loads configuration, connects to the configured PostgreSQL-compatible
 | `002_audit_and_outbox.sql` | Add append-only audit/history tables and transactional outbox. |
 | `003_offline_registrations.sql` | Add offline-sync idempotency and result storage. |
 | `004_patient_portal_auth.sql` | Add portal accounts, refresh tokens, and OTP challenge tables. |
+| `005_rename_service_schemas.sql` | Rename the legacy data and auth schemas to `patient_svc` and `patient_auth_svc` without moving or dropping their data. |
 
 ## Change procedure
 

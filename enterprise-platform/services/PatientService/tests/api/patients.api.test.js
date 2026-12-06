@@ -18,6 +18,46 @@ describe('staff patient API', () => {
     expect(response.body.meta.requestId).toBe(response.headers['x-correlation-id']);
     expect(response.headers.location).toContain(response.body.data.patientId);
   });
+  it('returns 409 and creates nothing when a selected existing patient is no longer a match', async () => {
+    const { app, deps } = await buildTestApp();
+    const authorization = `Bearer ${staffToken(deps.tokens)}`;
+    const registration = makeValidRegistration();
+    const created = await request(app).post('/api/v1/patients')
+      .set('Authorization', authorization).send(registration);
+    const outboxCount = deps.models.state.outbox.length;
+
+    const absentSelection = await request(app).post('/api/v1/patients')
+      .set('Authorization', authorization)
+      .send({
+        ...registration,
+        duplicateResolution: {
+          decision: 'USE_EXISTING',
+          existingPatientId: '00000000-0000-4000-8000-000000000099'
+        }
+      });
+
+    expect(absentSelection.status).toBe(409);
+    expect(absentSelection.body.error.code).toBe('ERR_STALE_DUPLICATE_SELECTION');
+    expect(deps.models.state.patients).toHaveLength(1);
+    expect(deps.models.state.outbox).toHaveLength(outboxCount);
+
+    deps.models.patient.findDuplicates = async () => [];
+
+    const stale = await request(app).post('/api/v1/patients')
+      .set('Authorization', authorization)
+      .send({
+        ...registration,
+        duplicateResolution: {
+          decision: 'USE_EXISTING',
+          existingPatientId: created.body.data.patientId
+        }
+      });
+
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.code).toBe('ERR_STALE_DUPLICATE_SELECTION');
+    expect(deps.models.state.patients).toHaveLength(1);
+    expect(deps.models.state.outbox).toHaveLength(outboxCount);
+  });
   it('rejects unauthenticated and cross-realm requests', async () => {
     const { app, deps } = await buildTestApp();
     const patient = deps.tokens.signPatient('00000000-0000-4000-8000-000000000001');

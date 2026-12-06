@@ -22,7 +22,7 @@ JSON API errors use `status: "error"` and provide `error.code`, localized `error
 | `ERR_UNAUTHENTICATED` / `ERR_INVALID_CREDENTIALS` | 401 | Missing/invalid token or credentials. |
 | `ERR_FORBIDDEN` / `ERR_PHONE_NOT_VERIFIED` / `ERR_CSRF` | 403 | Access, verification, or origin policy denied. |
 | `ERR_NOT_FOUND` | 404 | Resource or photo not found. |
-| `ERR_DUPLICATE_CANDIDATES` / `ERR_REGISTRATION_NOT_POSSIBLE` | 409 | Duplicate decision required or portal registration not allowed. |
+| `ERR_DUPLICATE_CANDIDATES` / `ERR_STALE_DUPLICATE_SELECTION` / `ERR_REGISTRATION_NOT_POSSIBLE` | 409 | Duplicate decision required, selected candidate is no longer a match, or portal registration not allowed. |
 | `ERR_ALREADY_INACTIVE` / `ERR_DELETION_NOT_ALLOWED` | 409 | Invalid lifecycle operation; physical deletion is refused. |
 | `ERR_ACCOUNT_LOCKED` | 423 | Portal account is locked. |
 | `ERR_OTP_TOO_MANY_ATTEMPTS` | 429 | OTP attempt limit reached. |

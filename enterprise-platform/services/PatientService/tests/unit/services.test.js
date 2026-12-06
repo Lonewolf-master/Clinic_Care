@@ -16,6 +16,26 @@ describe('patient and offline services', () => {
     expect(existing.existing).toBe(true);
     expect(deps.models.state.patients).toHaveLength(1);
   });
+  it('rejects a stale existing-patient selection without inserting or publishing registration', async () => {
+    const { deps } = await buildTestApp();
+    const initial = await deps.patientService.register(makeValidRegistration(), actor);
+    const outboxCount = deps.models.state.outbox.length;
+    deps.models.patient.findDuplicates = async () => [];
+
+    await expect(deps.patientService.register({
+      ...makeValidRegistration(),
+      duplicateResolution: {
+        decision: 'USE_EXISTING',
+        existingPatientId: initial.patient.patientId
+      }
+    }, actor)).rejects.toMatchObject({
+      code: 'ERR_STALE_DUPLICATE_SELECTION',
+      status: 409
+    });
+
+    expect(deps.models.state.patients).toHaveLength(1);
+    expect(deps.models.state.outbox).toHaveLength(outboxCount);
+  });
   it('records only changed values and does not permit physical deletion', async () => {
     const { deps } = await buildTestApp();
     const { patient } = await deps.patientService.register(makeValidRegistration(), actor);

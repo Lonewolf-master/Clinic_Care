@@ -5,7 +5,7 @@ Criteria below reflect behavior present in the service. They do not claim that e
 | Area | Acceptance criteria |
 |---|---|
 | Registration | Required values are validated; unknown and read-only input fields are rejected; phone numbers are normalized; generated IDs are unique. |
-| Duplicate handling | Potential matches return candidate details with a conflict response. Proceeding as new requires an explicit `PROCEED_AS_NEW` decision and `confirmedDistinctPerson: true`; merge/link returns not implemented. |
+| Duplicate handling | Potential matches return candidate details with a conflict response. A `USE_EXISTING` selection is rechecked against the submitted registration fields; if it is no longer a match, the service returns `ERR_STALE_DUPLICATE_SELECTION` and creates neither a patient nor a registration event. Proceeding as new requires an explicit `PROCEED_AS_NEW` decision and `confirmedDistinctPerson: true`; merge/link returns not implemented. |
 | Search | At least one criterion is required. Names require at least three characters. Paging is bounded by `SEARCH_MAX_PAGE_SIZE`; UUID search is restricted to ADMIN/NURSE/DOCTOR. |
 | Update | At least one permitted field is required. DOB, sex, status, IDs, and system-managed fields cannot be changed through the general update operation. Changed values are retained in patient audit history. |
 | Deactivation | ADMIN only; status must be INACTIVE or DECEASED and a reason is required. Repeated deactivation is rejected. |
