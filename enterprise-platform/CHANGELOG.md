@@ -3,6 +3,8 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Added
+- Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
 ### Fixed
 - Prevented `frontend` and `api-gateway` EC2 host port `8000` collision when `PROD_PORT=8000` is configured for Cloudflare Tunnel by auto-assigning `GATEWAY_PORT=8001` (unless `PROD_GATEWAY_PORT` is explicitly set) and rejecting duplicate explicit ports in `.github/workflows/ci.yml`.
 ### Changed
