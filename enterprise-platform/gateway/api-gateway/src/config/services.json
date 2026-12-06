@@ -98,7 +98,9 @@
       "/api/v1/PatientServices",
       "/api/v1/patient-auth",
       "/api/v1/patient-portal"
-    ]
+    ],
+    "rewritePrefixFrom": "/api/v1/PatientServices",
+    "rewritePrefixTo": "/api/v1/patients"
   },
   {
     "name": "M4 — Laboratory",

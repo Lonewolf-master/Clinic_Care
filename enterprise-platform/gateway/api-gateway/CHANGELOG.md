@@ -9,6 +9,8 @@
 - Added unit tests covering `GET /health`, `GET /docs/gateway.json`, `GET /api-docs/`, `x-correlation-id` propagation, proxy routing, and 503/404 handling.
 ### Fixed
 - Fixed Express mount-path stripping in `http-proxy-middleware` routes so `/docs/<service>.json` proxies to `/api-docs.json` and `/api/v1/<resource>` preserves the full path.
+- Rewrote Gateway staff API requests, including `POST /api/v1/PatientServices` (`createPatient`) and `GET /api/v1/PatientServices` (`searchPatients`), to the mounted `/api/v1/patients` route. Request/response contracts are unchanged; patient-auth and patient-portal prefixes remain untouched.
+- Bundled the PatientService OpenAPI fallback in the Gateway image so its staff search and registration operations remain in the unified contract when the service docs endpoint is unavailable.
 ### Changed
 - Hardened `Dockerfile` with multi-stage Node 22 Alpine build, non-root user (`appuser`), and `/health` `HEALTHCHECK`.
 

@@ -4,12 +4,16 @@ const http = require('node:http');
 const express = require('express');
 const app = require('../../src/app');
 const routes = require('../../src/routes');
+const patientServiceConfig = require('../../src/config/services.json')
+  .find((service) => service.slug === 'patient-service');
 
 describe('API Gateway unit tests', () => {
   let server;
   let baseUrl;
   let mockServiceServer;
   let mockServicePort;
+  let patientGatewayServer;
+  let patientGatewayBaseUrl;
 
   before(async () => {
     const mockApp = express();
@@ -27,6 +31,9 @@ describe('API Gateway unit tests', () => {
         correlationId: req.headers['x-correlation-id'] || null,
         forwardedFor: req.headers['x-forwarded-for'] || null,
       });
+    });
+    mockApp.use((req, res) => {
+      res.json({ path: req.originalUrl });
     });
 
     await new Promise((resolve) => {
@@ -56,6 +63,21 @@ describe('API Gateway unit tests', () => {
       },
     ]);
 
+    const patientRoutes = express.Router();
+    routes.registerServiceRoutes(patientRoutes, [{
+      ...patientServiceConfig,
+      target: `http://127.0.0.1:${mockServicePort}`,
+      targetEnv: null,
+    }]);
+    const patientGatewayApp = express();
+    patientGatewayApp.use(patientRoutes);
+    await new Promise((resolve) => {
+      patientGatewayServer = http.createServer(patientGatewayApp).listen(0, '127.0.0.1', () => {
+        patientGatewayBaseUrl = `http://127.0.0.1:${patientGatewayServer.address().port}`;
+        resolve();
+      });
+    });
+
     await new Promise((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
         const { port } = server.address();
@@ -67,6 +89,7 @@ describe('API Gateway unit tests', () => {
 
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => patientGatewayServer.close(resolve));
     await new Promise((resolve) => mockServiceServer.close(resolve));
   });
 
@@ -104,6 +127,8 @@ describe('API Gateway unit tests', () => {
     assert.ok(allSpec.paths['/health']);
     assert.ok(allSpec.paths['/api/v1/appointments']);
     assert.ok(allSpec.paths['/api/v1/auth/login']);
+    assert.ok(allSpec.paths['/api/v1/PatientServices']?.get);
+    assert.ok(allSpec.paths['/api/v1/PatientServices']?.post);
     assert.ok(allSpec.paths['/api/v1/drugs']);
     assert.ok(allSpec.paths['/api/v1/billing/invoices']);
     assert.ok(allSpec.paths['/api/v1/reports/dashboard']);
@@ -139,6 +164,26 @@ describe('API Gateway unit tests', () => {
     const spoofedIpBody = await spoofedIpRes.json();
     assert.equal(spoofedIpRes.status, 200);
     assert.notEqual(spoofedIpBody.forwardedFor, '203.0.113.99');
+  });
+
+  it('rewrites the staff patient route while preserving patient auth and portal prefixes', async () => {
+    assert.deepEqual(patientServiceConfig.routePrefixes, [
+      '/api/v1/PatientServices',
+      '/api/v1/patient-auth',
+      '/api/v1/patient-portal',
+    ]);
+
+    const paths = [
+      ['/api/v1/PatientServices', '/api/v1/patients'],
+      ['/api/v1/patient-auth/login', '/api/v1/patient-auth/login'],
+      ['/api/v1/patient-portal/me', '/api/v1/patient-portal/me'],
+    ];
+    for (const [incomingPath, expectedPath] of paths) {
+      const response = await fetch(`${patientGatewayBaseUrl}${incomingPath}`);
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.path, expectedPath);
+    }
   });
 
   it('falls back to registered service YAML OpenAPI spec when upstream service is offline', async () => {
