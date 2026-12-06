@@ -81,6 +81,23 @@ Swagger.
 | GET | `/api/v1/PatientServices/{patientId}/barcode` | Retrieve patient barcode data |
 | GET | `/api/v1/PatientServices/{patientId}/history` | Get patient history |
 
+The frontend patient-search tab targets the current PatientService implementation:
+it sends a non-empty `q` value with `page` and `pageSize`. The service detects
+name, patient ID, ClinicCare ID, phone, and date-of-birth searches from `q`, and
+returns the patient list in `data` with pagination in `meta`. This differs from
+the checked-in OpenAPI definition, which describes `name`, `status`, `fromDate`,
+and `toDate` filters and a `data.items` response. Confirm the deployed contract
+before relying on the search UI against a different PatientService version.
+
+The patient-registration tab targets the current PatientService implementation.
+It requires first/last name, date of birth, sex, primary phone, next-of-kin
+name/phone, and village/neighbourhood; additional contact and patient details
+are optional. A duplicate response presents candidates and permits selecting
+an existing record only; the UI does not offer a new-record override, merge,
+or link action. This runtime body and duplicate response differ from the
+checked-in OpenAPI definition and should be reconciled before using a different
+PatientService version.
+
 ### M2 — Appointment & Queue
 
 | Method | Path | Operation |
