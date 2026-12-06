@@ -1,17 +1,24 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { AppError } from '../utils/errors.js';
 
+/**
+ * Verifies an identity-service access token (RS256, via JWKS) and sets req.user = { id, roles }.
+ * `config.jwks` may supply a key resolver directly (tests); otherwise keys come from `config.jwksUrl`.
+ * The audience is checked only when configured, since identity tokens carry no `aud`.
+ */
 export function createAuthMiddleware(config) {
-  const jwks = createRemoteJWKSet(new URL(config.jwksUrl));
+  const jwks = config.jwks ?? createRemoteJWKSet(new URL(config.jwksUrl));
+  const verifyOptions = {
+    algorithms: ['RS256'],
+    issuer: config.jwtIssuer,
+    ...(config.jwtAudience ? { audience: config.jwtAudience } : {}),
+  };
   return async function authenticate(req, res, next) {
     const match = /^Bearer ([^\s]+)$/i.exec(req.get('authorization') || '');
     if (!match) return next(new AppError(401, 'ERR_UNAUTHENTICATED', 'Bearer token is required'));
 
     try {
-      const { payload } = await jwtVerify(match[1], jwks, {
-        issuer: config.jwtIssuer,
-        audience: config.jwtAudience,
-      });
+      const { payload } = await jwtVerify(match[1], jwks, verifyOptions);
       if (typeof payload.sub !== 'string' || !/^[A-Za-z0-9._:@+-]{1,200}$/.test(payload.sub)) {
         throw new AppError(401, 'ERR_UNAUTHENTICATED', 'Token subject is invalid');
       }
