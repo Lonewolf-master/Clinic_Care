@@ -3,6 +3,8 @@
 All notable changes to **PatientService** will be documented in this file.
 
 ## [Unreleased]
+### Fixed
+- Added a standalone `package-lock.json` so Docker builds install the same dependency versions every time; its Dockerfile already ran `npm ci --omit=dev`, which failed without a lockfile and stopped `docker compose up --build` for the whole platform. No API, schema or runtime configuration change.
 ### Security
 - Existing staff operations `createPatient`, `searchPatients`, `getPatient`, `updatePatient`, `deactivatePatient`, `downloadPatientPhoto`, `uploadPatientPhoto`, `getPatientBarcode`, `getPatientHistory`, and offline registration now veto a matching signed `deniedPermissions` action code before the existing role policy. Missing claims remain compatible as an empty deny list; patient-realm tokens, role mappings, and patient data projections are unchanged (SRS-SEC-03).
 - For these staff actions, a present signed `permissions` allow-list must include the action before role policy; omission of the claim retains legacy role-based access.
