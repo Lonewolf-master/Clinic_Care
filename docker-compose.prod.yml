@@ -53,12 +53,12 @@ services:
       NODE_ENV: ${APP_ENV:-production}
       PORT: 8000
       IDENTITY_SERVICE_URL: http://identity-service:3002
-      TRUST_PROXY: 172.30.240.2/32
+      TRUST_PROXY: 172.30.240.0/24
     depends_on:
       identity-service:
         condition: service_healthy
     ports:
-      - "${GATEWAY_PORT:-8000}:8000"
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
       interval: 15s
@@ -74,7 +74,7 @@ services:
       api-gateway:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-80}:8080"
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
     networks:
       clinic-internal:
         ipv4_address: 172.30.240.2
@@ -86,8 +86,26 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2-alpine
+    command: ["caddy", "reverse-proxy", "--from", "${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN (e.g. 16.170.211.187.sslip.io)}", "--to", "frontend:8080"]
+    depends_on:
+      frontend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    networks: [clinic-internal]
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:
 
 networks:
   clinic-internal:
