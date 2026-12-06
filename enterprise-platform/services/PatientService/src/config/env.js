@@ -5,8 +5,8 @@ export function readConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV ?? 'development';
   if (!['development', 'test', 'production'].includes(nodeEnv)) throw new Error('Invalid configuration: NODE_ENV');
   const optionalSecret = (key) => {
-    const value = env[key]?.trim();
-    if (!value) return undefined;
+    const value = env[key];
+    if (!value?.trim()) return undefined; // used byte-for-byte when set: no trimming of a real secret
     if (Buffer.byteLength(value) < 32) throw new Error(`Invalid configuration: ${key}`);
     return value;
   };
@@ -43,7 +43,9 @@ export function readConfig(env = process.env) {
     jwksUrl, jwtIssuer, staffJwtAudience: env.STAFF_JWT_AUDIENCE?.trim() || undefined,
     portalEnabled: Boolean(patientSecret), patientJwtSecret: patientSecret, otpHmacSecret: otpSecret,
     patientJwtAudience: env.PATIENT_JWT_AUDIENCE ?? 'cliniccare-patient-portal',
-    runMigrations: env.RUN_MIGRATIONS === 'true',
+    // Patient tokens keep the issuer the base release gave them (JWT_ISSUER), so replicas of both releases accept
+    // each other's portal and reset tokens. PATIENT_JWT_ISSUER overrides it; set it empty for no issuer.
+    patientJwtIssuer: env.PATIENT_JWT_ISSUER !== undefined ? (env.PATIENT_JWT_ISSUER.trim() || undefined) : jwtIssuer,
     patientAccessTokenTtlSeconds: integer('PATIENT_ACCESS_TOKEN_TTL_SECONDS', 900),
     patientRefreshTokenTtlDays: integer('PATIENT_REFRESH_TOKEN_TTL_DAYS', 7),
     bcryptCost, otpTtlSeconds: integer('OTP_TTL_SECONDS', 300),

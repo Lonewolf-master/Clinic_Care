@@ -1,13 +1,16 @@
-// WHAT: Applies pending SQL migrations from the command line.
-// COVERS: schema lifecycle (npm run migrate)
-// USES: shared migration runner
-import { readConfig } from '../src/config/env.js';
+// WHAT: Applies pending SQL migrations as a controlled deployment step (AGENTS.md §5.4, §13.10).
+// COVERS: schema lifecycle (npm run migrate; the patient-service-migrate job in docker-compose)
+// USES: shared migration runner; needs only DATABASE_URL and DB_DRIVER, not the service's auth settings
 import { createDatabase } from '../src/config/database.js';
 import { runMigrations } from '../src/db/migrate.js';
 
-const db = await createDatabase(readConfig());
+const dbDriver = process.env.DB_DRIVER ?? 'pg';
+if (!['pg', 'neon'].includes(dbDriver)) throw new Error('Invalid configuration: DB_DRIVER');
+if (!process.env.DATABASE_URL) throw new Error('Invalid configuration: DATABASE_URL');
+const db = await createDatabase({ dbDriver, databaseUrl: process.env.DATABASE_URL });
 try {
-  for (const name of await runMigrations(db)) console.info(`Applied ${name}`);
+  const applied = await runMigrations(db);
+  console.info(applied.length ? `Applied ${applied.join(', ')}` : 'No pending migrations');
 } finally {
   await db.close();
 }

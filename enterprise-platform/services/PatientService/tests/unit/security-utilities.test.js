@@ -16,8 +16,18 @@ describe('security utility behavior', () => {
     expect(() => readConfig({ ...valid, OTP_HMAC_SECRET: 'tiny' })).toThrow('OTP_HMAC_SECRET');
     expect(() => readConfig({ ...valid, JWKS_URL: '' })).toThrow('JWKS_URL');
     const staffOnly = readConfig({ JWKS_URL: valid.JWKS_URL, JWT_ISSUER: valid.JWT_ISSUER });
-    expect(staffOnly).toMatchObject({ portalEnabled: false, patientJwtSecret: undefined, otpHmacSecret: undefined, runMigrations: false });
-    expect(readConfig({ ...valid, RUN_MIGRATIONS: 'true', STAFF_JWT_AUDIENCE: 'clinic' })).toMatchObject({ runMigrations: true, staffJwtAudience: 'clinic' });
+    expect(staffOnly).toMatchObject({ portalEnabled: false, patientJwtSecret: undefined, otpHmacSecret: undefined });
+    expect(readConfig({ ...valid, STAFF_JWT_AUDIENCE: 'clinic' })).toMatchObject({ staffJwtAudience: 'clinic' });
+  });
+  it('keeps configured secrets byte-for-byte, including surrounding spaces', () => {
+    const padded = '  patient-secret-with-more-than-thirty-two-bytes  ';
+    expect(readConfig({ ...valid, PATIENT_JWT_SECRET: padded }).patientJwtSecret).toBe(padded);
+    expect(readConfig({ ...valid, PATIENT_JWT_SECRET: '   ', OTP_HMAC_SECRET: '' }).portalEnabled).toBe(false);
+  });
+  it('gives patient tokens the base release issuer (JWT_ISSUER) unless PATIENT_JWT_ISSUER overrides it', () => {
+    expect(readConfig(valid).patientJwtIssuer).toBe('identity-svc');
+    expect(readConfig({ ...valid, PATIENT_JWT_ISSUER: 'patient-svc' }).patientJwtIssuer).toBe('patient-svc');
+    expect(readConfig({ ...valid, PATIENT_JWT_ISSUER: '' }).patientJwtIssuer).toBeUndefined();
   });
   it('parses and safely serializes strict cookies', () => {
     expect(parseCookies('a=hello%20there; b=value')).toEqual({ a: 'hello there', b: 'value' });

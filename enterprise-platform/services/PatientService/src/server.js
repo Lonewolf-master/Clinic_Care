@@ -18,11 +18,9 @@ import { historyProvider } from './adapters/history-provider.stub.js';
 import { createDiskPhotoStorage } from './adapters/photo-storage.disk.js';
 import { createNotificationSender } from './adapters/notification-sender.stub.js';
 import { hashPassword } from './lib/password.js';
-import { runMigrations } from './db/migrate.js';
 
 const config = readConfig();
 const database = await createDatabase(config);
-if (config.runMigrations) await runMigrations(database, { logger });
 const models = createModels(database);
 const tokens = createTokenService(config);
 const patientService = createPatientService({ models, config, clock: systemClock, logger });

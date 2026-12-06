@@ -23,4 +23,11 @@ describe('staff patient pages', () => {
       .set('Origin', 'https://evil.example').type('form').send({});
     expect(response.status).toBe(403);
   });
+  it('shows an outage, not the login redirect, when identity signing keys are unavailable', async () => {
+    const outage = async () => { throw Object.assign(new Error('JWKS request timed out'), { name: 'JWKSTimeout' }); };
+    const { app, deps } = await buildTestApp({ config: { staffJwks: outage } });
+    const response = await request(app).get('/staff/patients/new').set('Cookie', `cc_staff_token=${staffToken(deps.tokens)}`);
+    expect(response.status).toBe(503);
+    expect(response.headers.location).toBeUndefined();
+  });
 });

@@ -44,10 +44,12 @@ export function createTokenService(config) {
     return { ...claims, deniedPermissions: claims.deniedPermissions ?? [] };
   }
 
+  const patientIssuer = config.patientJwtIssuer ? { issuer: config.patientJwtIssuer } : {};
+
   function verifyPatientRealm(token, scope) {
     try {
       if (!config.patientJwtSecret) throw new Error('portal disabled');
-      const claims = jwt.verify(token, config.patientJwtSecret, { algorithms: ['HS256'], audience: config.patientJwtAudience });
+      const claims = jwt.verify(token, config.patientJwtSecret, { algorithms: ['HS256'], audience: config.patientJwtAudience, ...patientIssuer });
       if (!claims.sub || claims.role !== 'PATIENT' || claims.scp !== scope) throw new Error('invalid claims');
       return claims;
     } catch { throw unauthenticated(); }
@@ -59,7 +61,7 @@ export function createTokenService(config) {
     verifyReset: (token) => verifyPatientRealm(token, 'password-reset'),
     signPatient(patientId, scope = 'access', expiresIn = config.patientAccessTokenTtlSeconds) {
       const claims = { sub: patientId, role: 'PATIENT', scp: scope };
-      return jwt.sign(claims, config.patientJwtSecret, { algorithm: 'HS256', audience: config.patientJwtAudience, expiresIn });
+      return jwt.sign(claims, config.patientJwtSecret, { algorithm: 'HS256', audience: config.patientJwtAudience, expiresIn, ...patientIssuer });
     }
   };
 }

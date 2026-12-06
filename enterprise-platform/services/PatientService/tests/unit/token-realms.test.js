@@ -1,7 +1,7 @@
 // WHAT: Verifies staff (identity-service RS256) and patient (HS256) realm, role, issuer, audience and scope boundaries.
 // COVERS: staff/patient credential isolation, identity token verification, and reset-token restrictions
 // USES: token service and validated test configuration
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { buildTestApp, signStaffToken } from '../helpers/build-test-app.js';
@@ -27,6 +27,17 @@ describe('JWT realms', () => {
     const reset = deps.tokens.signPatient(PATIENT_ID, 'password-reset', 600);
     expect(() => deps.tokens.verifyPatient(reset)).toThrow();
     expect(deps.tokens.verifyReset(reset).scp).toBe('password-reset');
+  });
+});
+
+describe('patient realm issuer', () => {
+  it('signs and requires the configured patient issuer, as the base release did with JWT_ISSUER', async () => {
+    const { deps } = await buildTestApp({ config: { patientJwtIssuer: 'identity-svc' } });
+    const token = deps.tokens.signPatient(PATIENT_ID);
+    expect(jwt.decode(token).iss).toBe('identity-svc');
+    expect(deps.tokens.verifyPatient(token).sub).toBe(PATIENT_ID);
+    const noIssuer = jwt.sign({ sub: PATIENT_ID, role: 'PATIENT', scp: 'access' }, deps.config.patientJwtSecret, { algorithm: 'HS256', audience: deps.config.patientJwtAudience });
+    expect(() => deps.tokens.verifyPatient(noIssuer)).toThrow();
   });
 });
 
@@ -61,8 +72,20 @@ describe('identity-service staff tokens', () => {
     const tokens = createTokenService({ jwtIssuer: 'identity-svc' });
     await rejected(tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'ADMIN' })));
   });
-  it('reports unreachable identity keys as 503, not as a bad token', async () => {
-    const tokens = createTokenService({ jwksUrl: 'http://identity.invalid/jwks', jwtIssuer: 'identity-svc' });
-    await expect(tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'ADMIN' }))).rejects.toMatchObject({ code: 'ERR_SERVICE_UNAVAILABLE', status: 503 });
+  describe('when the identity JWKS cannot be fetched', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    it('reports a refused connection as 503, not as a bad token', async () => {
+      // Controlled failure at the fetch boundary: what undici throws for ECONNREFUSED / DNS errors.
+      const fetchMock = vi.fn(async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) }); });
+      vi.stubGlobal('fetch', fetchMock);
+      const tokens = createTokenService({ jwksUrl: 'http://identity-service:3002/api/v1/auth/jwks', jwtIssuer: 'identity-svc' });
+      await expect(tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'ADMIN' }))).rejects.toMatchObject({ code: 'ERR_SERVICE_UNAVAILABLE', status: 503 });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+    it('still reports a bad token as 401 when the JWKS answers', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ keys: [] }), { headers: { 'content-type': 'application/json' } })));
+      const tokens = createTokenService({ jwksUrl: 'http://identity-service:3002/api/v1/auth/jwks', jwtIssuer: 'identity-svc' });
+      await rejected(tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'ADMIN' })));
+    });
   });
 });

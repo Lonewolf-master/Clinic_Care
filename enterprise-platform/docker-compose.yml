@@ -232,6 +232,20 @@ services:
     networks:
       - enterprise-net
 
+  # One-shot migration job (AGENTS.md §5.4, §13.10): schema changes run once as a deployment step, before
+  # patient-service starts, instead of from every application replica.
+  patient-service-migrate:
+    build: ./services/PatientService
+    command: ["node", "scripts/migrate.js"]
+    restart: "no"
+    environment:
+      DATABASE_URL: ${PATIENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - enterprise-net
+
   patient-service:
     build: ./services/PatientService
     environment:
@@ -240,7 +254,6 @@ services:
       # Neon: set PATIENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
       DATABASE_URL: ${PATIENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: patient_svc
-      RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${PATIENT_API_DOCS_ENABLED:-true}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
@@ -277,6 +290,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      patient-service-migrate:
+        condition: service_completed_successfully
       identity-service:
         condition: service_started
       notification-service:

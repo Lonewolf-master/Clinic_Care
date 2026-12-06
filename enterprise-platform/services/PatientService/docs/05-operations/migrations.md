@@ -8,7 +8,11 @@ From `services/PatientService`:
 npm run migrate
 ```
 
-The script loads configuration, connects to the configured PostgreSQL-compatible database, creates `public.schema_migrations` if needed, and applies sorted files matching `NNN_*.sql`. Each file and its migration-record insert run in a transaction. Already recorded filenames are skipped.
+The script needs only `DATABASE_URL` (and optionally `DB_DRIVER`). It takes an advisory lock, creates `patient_db.schema_migrations` if needed, and applies the pending sorted files matching `NNN_*.sql` and their ledger rows in one transaction. Already recorded filenames are skipped.
+
+Run it as a controlled deployment step, before the new service version starts (AGENTS.md §5.4, §13.10); the server does not migrate at start-up. Under docker-compose this is the one-shot `patient-service-migrate` job, which `patient-service` waits for (`service_completed_successfully`).
+
+**Ledger move.** Releases before this one recorded applied files in `public.schema_migrations`. On first run the runner copies this service's rows from there into `patient_db.schema_migrations`, keeping their original `applied_at`, so an already-migrated database is not replayed. The old table is left untouched; an older CLI keeps reading it, and files applied only by the new runner are not written back to it.
 
 ## Current sequence
 

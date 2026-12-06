@@ -10,6 +10,10 @@ export function authenticateStaffView(tokens, config) {
       if (!token) throw new Error('missing');
       req.user = await tokens.verifyStaff(token);
       next();
-    } catch { res.redirect(302, config.staffLoginUrl); }
+    } catch (error) {
+      // Identity being unreachable is an outage (503), not an expired session: do not send staff to log in again.
+      if (error?.code === 'ERR_SERVICE_UNAVAILABLE') return next(error);
+      res.redirect(302, config.staffLoginUrl);
+    }
   };
 }
