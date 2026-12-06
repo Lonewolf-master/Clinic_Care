@@ -59,12 +59,12 @@ export function createApp(deps) {
   app.use('/staff/patients', staffViewsRoutes(
     staffViewsController(deps), authenticateStaffView(deps.tokens, deps.config), deps.config
   ));
-  app.use('/portal', patientPortalViewsRoutes(
+  if (deps.config.portalEnabled) app.use('/portal', patientPortalViewsRoutes(
     patientPortalViewsController(deps),
     authenticatePatientView(deps.tokens, deps.portalService, deps.config),
     deps.config
   ));
-  app.use('/api/v1', (req, res, next) => {
+  if (deps.config.portalEnabled) app.use('/api/v1', (req, res, next) => {
     if (req.method === 'POST' && req.path === '/patient-portal/me/photo') return express.raw({ type: 'image/jpeg', limit: '2mb' })(req, res, next);
     if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.path !== '/patient-portal/me/photo'
       && !req.path.endsWith('/photo') && !req.is('application/json')) {

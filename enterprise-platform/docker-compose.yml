@@ -248,10 +248,11 @@ services:
       IDENTITY_SVC_URL: http://identity-service:3002
       NOTIFICATION_SVC_URL: http://notification-service:3008
       REPORTING_SVC_URL: http://reporting-service:3007
-      # PatientService specific
-      STAFF_JWT_SECRET: ${PATIENT_STAFF_JWT_SECRET:-}
+      # PatientService specific. Staff tokens are verified against identity's JWKS above (no shared secret);
+      # STAFF_JWT_AUDIENCE stays empty because identity tokens carry no `aud`.
+      STAFF_JWT_AUDIENCE: ${PATIENT_STAFF_JWT_AUDIENCE:-}
+      # Patient portal is out of scope: it stays off until both PATIENT_JWT_SECRET and OTP_HMAC_SECRET are set.
       PATIENT_JWT_SECRET: ${PATIENT_PATIENT_JWT_SECRET:-}
-      STAFF_JWT_AUDIENCE: ${PATIENT_STAFF_JWT_AUDIENCE:-cliniccare-staff-portal}
       PATIENT_JWT_AUDIENCE: ${PATIENT_PATIENT_JWT_AUDIENCE:-cliniccare-patient-portal}
       PATIENT_ACCESS_TOKEN_TTL_SECONDS: ${PATIENT_ACCESS_TOKEN_TTL_SECONDS:-900}
       PATIENT_REFRESH_TOKEN_TTL_DAYS: ${PATIENT_REFRESH_TOKEN_TTL_DAYS:-7}

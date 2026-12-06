@@ -18,9 +18,11 @@ import { historyProvider } from './adapters/history-provider.stub.js';
 import { createDiskPhotoStorage } from './adapters/photo-storage.disk.js';
 import { createNotificationSender } from './adapters/notification-sender.stub.js';
 import { hashPassword } from './lib/password.js';
+import { runMigrations } from './db/migrate.js';
 
 const config = readConfig();
 const database = await createDatabase(config);
+if (config.runMigrations) await runMigrations(database, { logger });
 const models = createModels(database);
 const tokens = createTokenService(config);
 const patientService = createPatientService({ models, config, clock: systemClock, logger });
@@ -37,7 +39,8 @@ const photoStorage = createDiskPhotoStorage(config.photoStorageDir);
 const app = createApp({ config, models, tokens, patientService, offlineService, historyService, portalService, photoStorage, logger });
 const server = app.listen(config.port, () => {
   outbox.start();
-  logger.info({ port: config.port }, 'PatientService started');
+  logger.info({ port: config.port, portalEnabled: config.portalEnabled }, 'PatientService started');
+  if (!config.portalEnabled) logger.info('Patient portal disabled: PATIENT_JWT_SECRET and OTP_HMAC_SECRET are not set');
 });
 
 async function shutdown() {

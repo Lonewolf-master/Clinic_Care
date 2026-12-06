@@ -19,7 +19,8 @@ import { makeValidRegistration, makeStoredPatient } from '../helpers/factories.j
 
 const validEnv = () => ({
   NODE_ENV: 'test',
-  STAFF_JWT_SECRET: 'staff-secret-with-at-least-thirty-two-bytes',
+  JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+  JWT_ISSUER: 'identity-svc',
   PATIENT_JWT_SECRET: 'patient-secret-with-at-least-thirty-two-bytes',
   OTP_HMAC_SECRET: 'otp-secret-with-at-least-thirty-two-bytes'
 });
@@ -147,8 +148,11 @@ describe('configuration and in-memory adapter behavior', () => {
       .toMatchObject({ dbDriver: 'neon', defaultLanguage: 'fr', allowedOrigins: ['https://a.example', 'https://b.example'] });
     const invalid = [
       [{ ...validEnv(), NODE_ENV: 'staging' }, 'NODE_ENV'],
-      [{ ...validEnv(), STAFF_JWT_SECRET: 'short' }, 'STAFF_JWT_SECRET'],
-      [{ ...validEnv(), PATIENT_JWT_SECRET: validEnv().STAFF_JWT_SECRET }, 'JWT secrets'],
+      [{ ...validEnv(), JWKS_URL: undefined }, 'JWKS_URL'],
+      [{ ...validEnv(), JWKS_URL: 'ftp://identity/jwks' }, 'JWKS_URL'],
+      [{ ...validEnv(), JWT_ISSUER: ' ' }, 'JWT_ISSUER'],
+      [{ ...validEnv(), PATIENT_JWT_SECRET: 'short' }, 'PATIENT_JWT_SECRET'],
+      [{ ...validEnv(), OTP_HMAC_SECRET: undefined }, 'must be set together'],
       [{ ...validEnv(), PORT: '0' }, 'PORT'],
       [{ ...validEnv(), DB_DRIVER: 'sqlite' }, 'DB_DRIVER'],
       [{ ...validEnv(), DEFAULT_LANGUAGE: 'es' }, 'DEFAULT_LANGUAGE'],

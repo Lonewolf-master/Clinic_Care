@@ -1,41 +1,65 @@
-// WHAT: Issues and verifies isolated staff and patient JWT realms.
+// WHAT: Verifies identity-service staff tokens and issues/verifies the separate patient JWT realm.
 // COVERS: SRS-SEC-03, realm separation, OPEN(STAFF-TOKEN-SHAPE), OPEN(PORTAL-API)
-// USES: jsonwebtoken
+// USES: jose (staff, RS256 via identity JWKS) and jsonwebtoken (patient realm, HS256)
 import jwt from 'jsonwebtoken';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { STAFF_ROLES } from '../config/role-policy.js';
 import { AppError } from '../domain/errors.js';
 
+const unauthenticated = () => new AppError('ERR_UNAUTHENTICATED', 'Authentication is required.');
+const stringList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+/**
+ * Staff tokens are issued by identity-service (RS256) and checked against its JWKS
+ * (`config.staffJwks` may supply a key resolver directly, as the tests do). The issuer is always
+ * checked; the audience only when STAFF_JWT_AUDIENCE is set, because identity tokens carry no `aud`.
+ * Patient tokens are this service's own HS256 realm and are only used when the portal is enabled.
+ */
 export function createTokenService(config) {
-  const common = config.jwtIssuer ? { issuer: config.jwtIssuer } : {};
-  function verify(token, realm, scope) {
+  const staffKeys = config.staffJwks ?? (config.jwksUrl ? createRemoteJWKSet(new URL(config.jwksUrl)) : null);
+  const staffOptions = {
+    algorithms: ['RS256'],
+    issuer: config.jwtIssuer,
+    ...(config.staffJwtAudience ? { audience: config.staffJwtAudience } : {})
+  };
+
+  async function verifyStaff(token) {
+    if (!staffKeys || !config.jwtIssuer) throw unauthenticated();
+    let claims;
     try {
-      const staff = realm === 'staff';
-      const secret = staff ? config.staffJwtSecret : config.patientJwtSecret;
-      const audience = staff ? config.staffJwtAudience : config.patientJwtAudience;
-      const claims = jwt.verify(token, secret, { algorithms: ['HS256'], audience, ...common });
-      if (!claims.sub || (staff && !STAFF_ROLES.includes(claims.role)) ||
-        (!staff && (claims.role !== 'PATIENT' || claims.scp !== scope))) throw new Error('invalid claims');
-      if (staff && claims.deniedPermissions !== undefined
-        && (!Array.isArray(claims.deniedPermissions) || claims.deniedPermissions.some((action) => typeof action !== 'string'))) {
-        throw new Error('invalid deniedPermissions claim');
+      ({ payload: claims } = await jwtVerify(token, staffKeys, staffOptions));
+    } catch (error) {
+      // A JWKS fetch that never got an answer (timeout, refused, DNS) is an outage, not a bad token.
+      if (['JWKSTimeout', 'JWKSUnavailable'].includes(error?.name)
+        || (error instanceof TypeError && error.message === 'fetch failed')) {
+        throw new AppError('ERR_SERVICE_UNAVAILABLE', 'Identity signing keys are unavailable.');
       }
-      if (staff && claims.permissions !== undefined
-        && (!Array.isArray(claims.permissions) || claims.permissions.some((action) => typeof action !== 'string'))) {
-        throw new Error('invalid permissions claim');
-      }
-      return staff ? { ...claims, deniedPermissions: claims.deniedPermissions ?? [] } : claims;
-    } catch { throw new AppError('ERR_UNAUTHENTICATED', 'Authentication is required.'); }
+      throw unauthenticated();
+    }
+    // A password-change or MFA token carries `scope` and no role: it is not a staff session.
+    if (typeof claims.sub !== 'string' || !claims.sub || claims.scope !== undefined
+      || !STAFF_ROLES.includes(claims.role)) throw unauthenticated();
+    if (claims.permissions !== undefined && !stringList(claims.permissions)) throw unauthenticated();
+    if (claims.deniedPermissions !== undefined && !stringList(claims.deniedPermissions)) throw unauthenticated();
+    return { ...claims, deniedPermissions: claims.deniedPermissions ?? [] };
   }
+
+  function verifyPatientRealm(token, scope) {
+    try {
+      if (!config.patientJwtSecret) throw new Error('portal disabled');
+      const claims = jwt.verify(token, config.patientJwtSecret, { algorithms: ['HS256'], audience: config.patientJwtAudience });
+      if (!claims.sub || claims.role !== 'PATIENT' || claims.scp !== scope) throw new Error('invalid claims');
+      return claims;
+    } catch { throw unauthenticated(); }
+  }
+
   return {
-    verifyStaff: (token) => verify(token, 'staff'),
-    verifyPatient: (token) => verify(token, 'patient', 'access'),
-    verifyReset: (token) => verify(token, 'patient', 'password-reset'),
+    verifyStaff,
+    verifyPatient: (token) => verifyPatientRealm(token, 'access'),
+    verifyReset: (token) => verifyPatientRealm(token, 'password-reset'),
     signPatient(patientId, scope = 'access', expiresIn = config.patientAccessTokenTtlSeconds) {
       const claims = { sub: patientId, role: 'PATIENT', scp: scope };
-      return jwt.sign(claims, config.patientJwtSecret, { algorithm: 'HS256', audience: config.patientJwtAudience, expiresIn, ...common });
-    },
-    signStaff(claims, expiresIn = '1h') {
-      return jwt.sign(claims, config.staffJwtSecret, { algorithm: 'HS256', audience: config.staffJwtAudience, expiresIn, ...common });
+      return jwt.sign(claims, config.patientJwtSecret, { algorithm: 'HS256', audience: config.patientJwtAudience, expiresIn });
     }
   };
 }

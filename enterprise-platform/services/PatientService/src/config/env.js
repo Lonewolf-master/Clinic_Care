@@ -4,15 +4,26 @@
 export function readConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV ?? 'development';
   if (!['development', 'test', 'production'].includes(nodeEnv)) throw new Error('Invalid configuration: NODE_ENV');
-  const requiredSecret = (key) => {
-    const value = env[key];
-    if (!value || Buffer.byteLength(value) < 32) throw new Error(`Invalid configuration: ${key}`);
+  const optionalSecret = (key) => {
+    const value = env[key]?.trim();
+    if (!value) return undefined;
+    if (Buffer.byteLength(value) < 32) throw new Error(`Invalid configuration: ${key}`);
     return value;
   };
-  const staffSecret = requiredSecret('STAFF_JWT_SECRET');
-  const patientSecret = requiredSecret('PATIENT_JWT_SECRET');
-  const otpSecret = requiredSecret('OTP_HMAC_SECRET');
-  if (staffSecret === patientSecret) throw new Error('Invalid configuration: JWT secrets must differ');
+  // Staff tokens come from identity-service (RS256, verified against its JWKS).
+  const jwksUrl = env.JWKS_URL?.trim();
+  const jwtIssuer = env.JWT_ISSUER?.trim();
+  if (!jwksUrl) throw new Error('Invalid configuration: JWKS_URL');
+  try { if (!['http:', 'https:'].includes(new URL(jwksUrl).protocol)) throw new Error('protocol'); }
+  catch { throw new Error('Invalid configuration: JWKS_URL'); }
+  if (!jwtIssuer) throw new Error('Invalid configuration: JWT_ISSUER');
+  // The patient portal (its own HS256 realm and OTPs) is out of scope for now: it is enabled only when
+  // both of its secrets are set, and otherwise its pages and endpoints are not mounted.
+  const patientSecret = optionalSecret('PATIENT_JWT_SECRET');
+  const otpSecret = optionalSecret('OTP_HMAC_SECRET');
+  if (Boolean(patientSecret) !== Boolean(otpSecret)) {
+    throw new Error('Invalid configuration: PATIENT_JWT_SECRET and OTP_HMAC_SECRET must be set together');
+  }
   const integer = (key, fallback, min = 1) => {
     const value = Number(env[key] ?? fallback);
     if (!Number.isInteger(value) || value < min) throw new Error(`Invalid configuration: ${key}`);
@@ -29,10 +40,10 @@ export function readConfig(env = process.env) {
   return {
     nodeEnv, port: integer('PORT', 8002), dbDriver: driver,
     databaseUrl: env.DATABASE_URL ?? 'postgres://cliniccare:cliniccare@localhost:5432/patient_service',
-    staffJwtSecret: staffSecret, patientJwtSecret: patientSecret, otpHmacSecret: otpSecret,
-    staffJwtAudience: env.STAFF_JWT_AUDIENCE ?? 'cliniccare-staff-portal',
+    jwksUrl, jwtIssuer, staffJwtAudience: env.STAFF_JWT_AUDIENCE?.trim() || undefined,
+    portalEnabled: Boolean(patientSecret), patientJwtSecret: patientSecret, otpHmacSecret: otpSecret,
     patientJwtAudience: env.PATIENT_JWT_AUDIENCE ?? 'cliniccare-patient-portal',
-    jwtIssuer: env.JWT_ISSUER || undefined,
+    runMigrations: env.RUN_MIGRATIONS === 'true',
     patientAccessTokenTtlSeconds: integer('PATIENT_ACCESS_TOKEN_TTL_SECONDS', 900),
     patientRefreshTokenTtlDays: integer('PATIENT_REFRESH_TOKEN_TTL_DAYS', 7),
     bcryptCost, otpTtlSeconds: integer('OTP_TTL_SECONDS', 300),

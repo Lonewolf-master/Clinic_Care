@@ -4,11 +4,11 @@
 import { parseCookies } from '../lib/cookies.js';
 
 export function authenticateStaffView(tokens, config) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     try {
       const token = parseCookies(req.headers.cookie).cc_staff_token;
       if (!token) throw new Error('missing');
-      req.user = tokens.verifyStaff(token);
+      req.user = await tokens.verifyStaff(token);
       next();
     } catch { res.redirect(302, config.staffLoginUrl); }
   };

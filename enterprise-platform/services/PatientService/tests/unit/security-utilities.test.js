@@ -7,13 +7,17 @@ import { parseCookies, serializeCookie } from '../../src/lib/cookies.js';
 import { originCheck } from '../../src/middleware/origin-check.js';
 import { createLogger } from '../../src/lib/logger.js';
 
-const valid = { STAFF_JWT_SECRET: 'staff-secret-with-more-than-thirty-two-bytes',
+const valid = { JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks', JWT_ISSUER: 'identity-svc',
   PATIENT_JWT_SECRET: 'patient-secret-with-more-than-thirty-two-bytes',
   OTP_HMAC_SECRET: 'otp-secret-with-more-than-thirty-two-bytes' };
 describe('security utility behavior', () => {
-  it('requires different long-lived JWT secrets', () => {
-    expect(() => readConfig({ ...valid, PATIENT_JWT_SECRET: valid.STAFF_JWT_SECRET })).toThrow();
-    expect(() => readConfig({ ...valid, OTP_HMAC_SECRET: 'tiny' })).toThrow();
+  it('requires identity JWKS settings and long portal secrets, and keeps the portal off without them', () => {
+    expect(readConfig(valid)).toMatchObject({ jwtIssuer: 'identity-svc', staffJwtAudience: undefined, portalEnabled: true });
+    expect(() => readConfig({ ...valid, OTP_HMAC_SECRET: 'tiny' })).toThrow('OTP_HMAC_SECRET');
+    expect(() => readConfig({ ...valid, JWKS_URL: '' })).toThrow('JWKS_URL');
+    const staffOnly = readConfig({ JWKS_URL: valid.JWKS_URL, JWT_ISSUER: valid.JWT_ISSUER });
+    expect(staffOnly).toMatchObject({ portalEnabled: false, patientJwtSecret: undefined, otpHmacSecret: undefined, runMigrations: false });
+    expect(readConfig({ ...valid, RUN_MIGRATIONS: 'true', STAFF_JWT_AUDIENCE: 'clinic' })).toMatchObject({ runMigrations: true, staffJwtAudience: 'clinic' });
   });
   it('parses and safely serializes strict cookies', () => {
     expect(parseCookies('a=hello%20there; b=value')).toEqual({ a: 'hello there', b: 'value' });
