@@ -92,6 +92,10 @@ jobs:
           IDENTITY_BREVO_SENDER_EMAIL: ${{ vars.PROD_IDENTITY_BREVO_SENDER_EMAIL }}
           IDENTITY_BREVO_SENDER_NAME: ${{ vars.PROD_IDENTITY_BREVO_SENDER_NAME || 'ClinicCare' }}
           IDENTITY_INVITATION_BASE_URL: ${{ vars.PROD_IDENTITY_INVITATION_BASE_URL }}
+          IDENTITY_CLOUDINARY_CLOUD_NAME: ${{ vars.PROD_IDENTITY_CLOUDINARY_CLOUD_NAME }}
+          IDENTITY_CLOUDINARY_API_KEY: ${{ secrets.PROD_IDENTITY_CLOUDINARY_API_KEY }}
+          IDENTITY_CLOUDINARY_API_SECRET: ${{ secrets.PROD_IDENTITY_CLOUDINARY_API_SECRET }}
+          IDENTITY_CLOUDINARY_UPLOAD_PRESET: ${{ vars.PROD_IDENTITY_CLOUDINARY_UPLOAD_PRESET || 'cliniccare_profile' }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -145,6 +149,10 @@ jobs:
           identity_brevo_sender_email="$(printf '%s' "$IDENTITY_BREVO_SENDER_EMAIL" | sed 's/[$]/&&/g')"
           identity_brevo_sender_name="$(printf '%s' "$IDENTITY_BREVO_SENDER_NAME" | sed 's/[$]/&&/g')"
           identity_invitation_base_url="$(printf '%s' "$IDENTITY_INVITATION_BASE_URL" | sed 's/[$]/&&/g')"
+          identity_cloudinary_cloud_name="$(printf '%s' "$IDENTITY_CLOUDINARY_CLOUD_NAME" | sed 's/[$]/&&/g')"
+          identity_cloudinary_api_key="$(printf '%s' "$IDENTITY_CLOUDINARY_API_KEY" | sed 's/[$]/&&/g')"
+          identity_cloudinary_api_secret="$(printf '%s' "$IDENTITY_CLOUDINARY_API_SECRET" | sed 's/[$]/&&/g')"
+          identity_cloudinary_upload_preset="$(printf '%s' "$IDENTITY_CLOUDINARY_UPLOAD_PRESET" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -164,6 +172,10 @@ jobs:
             printf 'IDENTITY_BREVO_SENDER_EMAIL=%s\n' "$identity_brevo_sender_email"
             printf 'IDENTITY_BREVO_SENDER_NAME=%s\n' "$identity_brevo_sender_name"
             printf 'IDENTITY_INVITATION_BASE_URL=%s\n' "$identity_invitation_base_url"
+            printf 'IDENTITY_CLOUDINARY_CLOUD_NAME=%s\n' "$identity_cloudinary_cloud_name"
+            printf 'IDENTITY_CLOUDINARY_API_KEY=%s\n' "$identity_cloudinary_api_key"
+            printf 'IDENTITY_CLOUDINARY_API_SECRET=%s\n' "$identity_cloudinary_api_secret"
+            printf 'IDENTITY_CLOUDINARY_UPLOAD_PRESET=%s\n' "$identity_cloudinary_upload_preset"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 

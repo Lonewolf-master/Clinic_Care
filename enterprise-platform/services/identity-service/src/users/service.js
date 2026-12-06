@@ -434,3 +434,34 @@ export async function resetPassword({ pool, config }, id, actor, audit) {
     return { user: toUser(after), temporaryPassword };
   });
 }
+
+/**
+ * PATCH /api/v1/users/me/avatar — FR-IDN-XX. Updates the authenticated user's avatar URL.
+ * The avatar URL must be a valid HTTPS URL (Cloudinary or similar).
+ */
+export async function updateAvatar({ pool }, id, body, audit) {
+  const e = new FieldErrors();
+  const avatarUrl = body?.avatarUrl?.trim();
+  if (!avatarUrl) e.add('avatarUrl', 'REQUIRED');
+  else {
+    try {
+      const url = new URL(avatarUrl);
+      if (url.protocol !== 'https:') e.add('avatarUrl', 'MUST_BE_HTTPS');
+    } catch {
+      e.add('avatarUrl', 'INVALID_URL');
+    }
+  }
+  e.throwIfAny();
+
+  return withTransaction(pool, async (client) => {
+    const { rows: [after] } = await client.query(
+      'UPDATE users SET avatar_url = $2 WHERE user_id = $1 RETURNING *',
+      [id, avatarUrl],
+    );
+    await recordAudit(client, {
+      ...audit, action: 'AVATAR_UPDATED', resourceType: 'USER', resourceId: id,
+      details: { avatarUrl },
+    });
+    return toUser(after);
+  });
+}

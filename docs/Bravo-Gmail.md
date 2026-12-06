@@ -54,7 +54,7 @@ or advanced template logic.
 
 **`sender`** `object` — required
 
-`{ "name" : "Alex from Brevo", "email" : "hello@brevo.com"}`
+`{ "name" : "Alex from Brevo", "email" : "divinewisdomorima@gmail.com"}`
 
 ---
 
@@ -110,7 +110,7 @@ curl --request POST \
 --data '{
 "sender":{
 "name":"Alex from Brevo",
-"email":"hello@brevo.com"
+"email":"divinewisdomorima@gmail.com"
 },
 "to":[
 {
@@ -134,7 +134,7 @@ curl --request POST \
 --data '{
 "sender":{
 "name":"Alex from Brevo",
-"email":"hello@brevo.com"
+"email":"divinewisdomorima@gmail.com"
 },
 "to":[
 {
@@ -158,7 +158,7 @@ curl --request POST \
 --data '{
 "sender":{
 "name":"Alex from Brevo",
-"email":"hello@brevo.com"
+"email":"divinewisdomorima@gmail.com"
 },
 "to":[
 {
@@ -361,7 +361,7 @@ Pass <Tooltip tip="Dynamic variables can be contact attributes like name, lastna
 
   <Accordion title="Sender details" defaultOpen={true}>
   <ParamField path="sender" type="object" required={true} deprecated={false} toc={false}>
-    `{ "name" : "Alex from Brevo", "email" : "hello@brevo.com"}`
+    `{ "name" : "Alex from Brevo", "email" : "divinewisdomorima@gmail.com"}`
   </ParamField>
   </Accordion>
 
@@ -411,7 +411,7 @@ curl --request POST \
   --data '{
   "sender":{
     "name":"Alex from Brevo",
-    "email":"hello@brevo.com"
+    "email":"divinewisdomorima@gmail.com"
   },
   "to":[
     {
@@ -439,7 +439,7 @@ curl --request POST \
 --data '{
 "sender":{
 "name":"Alex from Brevo",
-"email":"hello@brevo.com"
+"email":"divinewisdomorima@gmail.com"
 },
 "to":[
 {

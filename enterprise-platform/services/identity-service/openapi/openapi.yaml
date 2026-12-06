@@ -385,6 +385,236 @@ paths:
                       data: { type: object, properties: { activated: { type: boolean, enum: [true] } } }
         '410': { description: Invitation expired, revoked or already consumed. }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordReset
+      summary: Request a password reset OTP via email or SMS
+      description: |
+        Public endpoint. Initiates a password reset by sending a one-time verification code (OTP) to the user's
+        registered email or phone. The OTP expires in 2 minutes (OD-09 proposed token TTL). WhatsApp is not an
+        approved delivery channel (OD-11 blocker). The request body must contain the username/identifier and the
+        chosen delivery method (EMAIL or SMS). On success, returns a reset token that must be presented to
+        `/api/v1/auth/verify-reset-code`. The reset token is single-use and expires with the OTP. Rate limited
+        to prevent enumeration and abuse.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, deliveryMethod]
+              properties:
+                identifier:
+                  type: string
+                  description: Username, email, or phone number (E.164 format +237 6XX XXX XXX) of the account.
+                deliveryMethod:
+                  type: string
+                  enum: [EMAIL, SMS]
+                  description: Channel for OTP delivery. WhatsApp is not approved (OD-11).
+              example: { identifier: "nurse_bih", deliveryMethod: "EMAIL" }
+      responses:
+        '200':
+          description: OTP sent successfully. Reset token returned for the next step.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          resetToken:
+                            type: string
+                            description: Single-use token for the verify-reset-code step; expires with the OTP (2 min).
+                          deliveryMethod:
+                            type: string
+                            enum: [EMAIL, SMS]
+                            description: Actual delivery channel used.
+                          maskedDestination:
+                            type: string
+                            description: Partially masked email/phone for user confirmation (e.g., n***@example.org, +237 6** *** **01).
+                          expiresIn:
+                            type: integer
+                            example: 120
+                            description: OTP validity in seconds (2 minutes).
+        '404':
+          description: No account found for the identifier (generic message to prevent enumeration).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Too many requests. Rate limit exceeded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/auth/verify-reset-code:
+    post:
+      tags: [Auth]
+      operationId: verifyResetCode
+      summary: Verify the OTP code and obtain a password-reset session token
+      description: |
+        Public endpoint. Verifies the 6-digit OTP sent via email/SMS. The resetToken from `forgot-password`
+        must be provided along with the code. On success, returns a short-lived password-reset session token
+        (valid for 10 minutes) that authorizes the final `reset-password` step. Invalid or expired codes
+        return ERR_OTP_INVALID or ERR_OTP_EXPIRED respectively. Maximum 3 verification attempts per resetToken.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resetToken, code]
+              properties:
+                resetToken:
+                  type: string
+                  description: The reset token returned by forgot-password.
+                code:
+                  type: string
+                  pattern: '^\\d{6}$'
+                  description: 6-digit OTP code.
+              example: { resetToken: "eyJhbGciOiJ...", code: "123456" }
+      responses:
+        '200':
+          description: Code verified. Password-reset session token returned.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          resetSessionToken:
+                            type: string
+                            description: Short-lived token (10 min) to authorize the reset-password step.
+                          expiresIn:
+                            type: integer
+                            example: 600
+                            description: Session token validity in seconds.
+        '400':
+          description: Invalid or expired resetToken, or maximum verification attempts exceeded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          $ref: '#/components/responses/AuthRequired'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Set a new password after OTP verification
+      description: |
+        Public endpoint. Requires the resetSessionToken from `verify-reset-code` and the new password.
+        The password must meet ClinicCare complexity rules (SRS-BRL-08: min 8 chars, 1 uppercase, 1 digit,
+        1 special char). On success, the user can immediately log in with the new password. All existing
+        refresh tokens for the user are revoked. Audit entry recorded.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resetSessionToken, newPassword]
+              properties:
+                resetSessionToken:
+                  type: string
+                  description: The session token returned by verify-reset-code.
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  description: New password meeting complexity requirements.
+              example: { resetSessionToken: "eyJhbGciOiJ...", newPassword: "NewP@ssw0rd" }
+      responses:
+        '200':
+          description: Password reset successful. User can now log in.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          resetComplete:
+                            type: boolean
+                            enum: [true]
+        '400':
+          description: Invalid or expired resetSessionToken.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          $ref: '#/components/responses/AuthRequired'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/v1/auth/resend-reset-code:
+    post:
+      tags: [Auth]
+      operationId: resendResetCode
+      summary: Resend the OTP code if not received or expired
+      description: |
+        Public endpoint. Resends a new OTP to the same delivery channel using the existing resetToken.
+        The previous OTP is invalidated. The 2-minute timer restarts. Rate limited (max 3 resends per
+        resetToken). Returns new resetToken and expiry.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resetToken]
+              properties:
+                resetToken:
+                  type: string
+                  description: The reset token from the original forgot-password request.
+              example: { resetToken: "eyJhbGciOiJ..." }
+      responses:
+        '200':
+          description: New OTP sent.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          resetToken:
+                            type: string
+                            description: New reset token (previous one invalidated).
+                          deliveryMethod:
+                            type: string
+                            enum: [EMAIL, SMS]
+                          maskedDestination:
+                            type: string
+                          expiresIn:
+                            type: integer
+                            example: 120
+        '400':
+          description: Invalid or expired resetToken, or resend limit exceeded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/auth/me:
     get:
       tags: [Auth]
@@ -1012,7 +1242,8 @@ components:
             code:
               type: string
               enum: [ERR_VALIDATION, ERR_AUTH_REQUIRED, ERR_TOKEN_INVALID, ERR_FORBIDDEN, ERR_NOT_FOUND, ERR_DUPLICATE,
-                ERR_INTERNAL, ERR_SERVICE_UNAVAILABLE]
+                ERR_INTERNAL, ERR_SERVICE_UNAVAILABLE, ERR_OTP_INVALID, ERR_OTP_EXPIRED]
+              description: OTP-specific error codes added for forgot-password flow.
             message: { type: string, description: In the caller's language (en/fr). Never contains credentials or PHI. }
             fields:
               type: array

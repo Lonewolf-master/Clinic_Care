@@ -82,6 +82,12 @@ export function loadConfig(env = process.env) {
   const brevoSenderName = env.BREVO_SENDER_NAME?.trim() || 'ClinicCare';
   const brevoSmsSender = env.BREVO_SMS_SENDER?.trim() || '';
 
+  // Cloudinary configuration for profile image uploads
+  const cloudinaryCloudName = env.CLOUDINARY_CLOUD_NAME?.trim() || '';
+  const cloudinaryApiKey = env.CLOUDINARY_API_KEY?.trim() || '';
+  const cloudinaryApiSecret = env.CLOUDINARY_API_SECRET?.trim() || '';
+  const cloudinaryUploadPreset = env.CLOUDINARY_UPLOAD_PRESET?.trim() || 'cliniccare_profile';
+
   return {
     port: intAtLeast('PORT', env.PORT, 3002, 1),
     nodeEnv,
@@ -120,6 +126,21 @@ export function loadConfig(env = process.env) {
     brevoSenderEmail,
     brevoSenderName,
     brevoSmsSender,
+    // Cloudinary configuration for profile image uploads
+    cloudinary: {
+      cloudName: cloudinaryCloudName,
+      apiKey: cloudinaryApiKey,
+      apiSecret: cloudinaryApiSecret,
+      uploadPreset: cloudinaryUploadPreset,
+    },
+    // OTP settings for forgot-password flow
+    otp: {
+      codeLength: intAtLeast('OTP_CODE_LENGTH', env.OTP_CODE_LENGTH, 6, 4),
+      ttlSec: intAtLeast('OTP_TTL_SEC', env.OTP_TTL_SEC, 120, 60),
+      maxAttempts: intAtLeast('OTP_MAX_ATTEMPTS', env.OTP_MAX_ATTEMPTS, 3, 1),
+      maxResends: intAtLeast('OTP_MAX_RESENDS', env.OTP_MAX_RESENDS, 3, 0),
+      resetSessionTtlSec: intAtLeast('OTP_RESET_SESSION_TTL_SEC', env.OTP_RESET_SESSION_TTL_SEC, 600, 60),
+    },
     // Shared secret for /api/v1/internal/* (X-Internal-Token). Empty = internal endpoints refuse every call.
     internalToken: (() => {
       const v = env.INTERNAL_SERVICE_TOKEN || '';

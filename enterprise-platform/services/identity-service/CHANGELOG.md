@@ -4,6 +4,8 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
 ### Added
+- Forgot-password and OTP verification flow (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code`): allows users to request a 6-digit OTP via Email or SMS (WhatsApp disabled per OD-11), verify the code within a 2-minute window (with resend support up to 3 times), and securely set a new password meeting complexity rules while revoking all existing refresh tokens.
+- Migrations `012_password_reset_tokens.sql` and `013_password_reset_sessions.sql` for secure single-use OTP and session token persistence.
 - clinical-svc action codes in the permission catalogue (`CREATE_ENCOUNTER`, `VIEW_ENCOUNTER`, `WRITE_SOAP`, `RECORD_VITALS`,
   `MANAGE_DIAGNOSES`, `SEARCH_ICD10`, `CREATE_PRESCRIPTION`, `CREATE_LAB_REQUEST`, `CREATE_REFERRAL`, `FINALISE_ENCOUNTER`,
   `UNLOCK_ENCOUNTER`), matching clinical-svc roles. DOCTOR and NURSE profiles get theirs; the ADMIN profile gets
@@ -25,6 +27,7 @@ All notable changes to this service. Format: Keep a Changelog.
 - Added the Identity Service to the main-only EC2 image deployment with health-gated Gateway routing, a Postgres-derived DB URL, and GitHub-secret-backed RS256 and bootstrap Admin configuration.
 - Production deployment now passes Brevo email settings from the GitHub `production` environment; the API key is supplied as a secret and sender/frontend values as variables.
 - Removed per-account failed-login lockout in favor of Gateway throttling (10 requests per client IP per 15 minutes). Migration `010_remove_account_lockout.sql` clears legacy locks and records system audit entries.
+- Brevo sender email updated from `noreply@divinewisdomorima.com` to `divinewisdomorima@gmail.com` (verified single sender in Brevo); configuration reads from `BREVO_SENDER_EMAIL` env var (`.env`, `.env.example`, `docker-compose.yml`, GitHub Actions variable `PROD_IDENTITY_BREVO_SENDER_EMAIL`).
 
 ### Added
 - Direct Brevo transactional-email delivery for one-time account activation invitations, with a ClinicCare welcome page and activation button. Brevo is keyed by `BREVO_API_KEY`; the sender name/email come from `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME`.
