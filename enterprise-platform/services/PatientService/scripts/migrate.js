@@ -9,7 +9,8 @@ if (!['pg', 'neon'].includes(dbDriver)) throw new Error('Invalid configuration: 
 if (!process.env.DATABASE_URL) throw new Error('Invalid configuration: DATABASE_URL');
 const db = await createDatabase({ dbDriver, databaseUrl: process.env.DATABASE_URL });
 try {
-  const applied = await runMigrations(db);
+  const logger = { info() {}, warn: (fields, message) => console.warn(`${message} (${fields.migrations.join(', ')})`) };
+  const applied = await runMigrations(db, { logger });
   console.info(applied.length ? `Applied ${applied.join(', ')}` : 'No pending migrations');
 } finally {
   await db.close();

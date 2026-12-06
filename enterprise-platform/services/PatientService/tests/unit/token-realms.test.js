@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { buildTestApp, signStaffToken } from '../helpers/build-test-app.js';
+import { buildTestApp, identityKeys, signStaffToken } from '../helpers/build-test-app.js';
 import { createTokenService } from '../../src/lib/tokens.js';
 
 const STAFF_ID = '00000000-0000-4000-8000-000000000002';
@@ -71,6 +71,18 @@ describe('identity-service staff tokens', () => {
   it('refuses staff tokens when no identity keys are configured', async () => {
     const tokens = createTokenService({ jwtIssuer: 'identity-svc' });
     await rejected(tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'ADMIN' })));
+  });
+  it('verifies against a pinned identity public key without fetching any JWKS', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const staffPublicKey = identityKeys.publicKey.export({ type: 'spki', format: 'pem' });
+      const tokens = createTokenService({ staffPublicKey, jwtIssuer: 'identity-svc' });
+      expect((await tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'NURSE' }))).role).toBe('NURSE');
+      const otherKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+      await rejected(tokens.verifyStaff(signStaffToken({ sub: STAFF_ID, role: 'NURSE' }, { key: otherKey })));
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
   });
   describe('when the identity JWKS cannot be fetched', () => {
     afterEach(() => vi.unstubAllGlobals());

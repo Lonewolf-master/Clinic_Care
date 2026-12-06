@@ -1,7 +1,8 @@
 // WHAT: Verifies identity-service staff tokens and issues/verifies the separate patient JWT realm.
 // COVERS: SRS-SEC-03, realm separation, OPEN(STAFF-TOKEN-SHAPE), OPEN(PORTAL-API)
-// USES: jose (staff, RS256 via identity JWKS) and jsonwebtoken (patient realm, HS256)
+// USES: jose (staff, RS256 via a pinned identity public key or identity's JWKS) and jsonwebtoken (patient realm, HS256)
 import jwt from 'jsonwebtoken';
+import { createPublicKey } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { STAFF_ROLES } from '../config/role-policy.js';
 import { AppError } from '../domain/errors.js';
@@ -10,13 +11,16 @@ const unauthenticated = () => new AppError('ERR_UNAUTHENTICATED', 'Authenticatio
 const stringList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 /**
- * Staff tokens are issued by identity-service (RS256) and checked against its JWKS
+ * Staff tokens are issued by identity-service (RS256) and checked against a pinned public key or its JWKS
  * (`config.staffJwks` may supply a key resolver directly, as the tests do). The issuer is always
  * checked; the audience only when STAFF_JWT_AUDIENCE is set, because identity tokens carry no `aud`.
  * Patient tokens are this service's own HS256 realm and are only used when the portal is enabled.
  */
 export function createTokenService(config) {
-  const staffKeys = config.staffJwks ?? (config.jwksUrl ? createRemoteJWKSet(new URL(config.jwksUrl)) : null);
+  // A pinned public key is a locally configured trust anchor and takes precedence over the network JWKS.
+  const staffKeys = config.staffJwks
+    ?? (config.staffPublicKey ? createPublicKey(config.staffPublicKey) : null)
+    ?? (config.jwksUrl ? createRemoteJWKSet(new URL(config.jwksUrl)) : null);
   const staffOptions = {
     algorithms: ['RS256'],
     issuer: config.jwtIssuer,

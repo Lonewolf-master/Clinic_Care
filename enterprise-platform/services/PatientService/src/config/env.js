@@ -1,6 +1,10 @@
 // WHAT: Reads and validates all service configuration.
 // COVERS: secure configuration, OPEN(CLOUD), OPEN(DB-ROLES), OPEN(DEC-PAT-03)
-// USES: Node process environment
+// USES: Node process environment and node:crypto (public-key parsing)
+import { createPublicKey } from 'node:crypto';
+
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
 export function readConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV ?? 'development';
   if (!['development', 'test', 'production'].includes(nodeEnv)) throw new Error('Invalid configuration: NODE_ENV');
@@ -10,13 +14,28 @@ export function readConfig(env = process.env) {
     if (Buffer.byteLength(value) < 32) throw new Error(`Invalid configuration: ${key}`);
     return value;
   };
-  // Staff tokens come from identity-service (RS256, verified against its JWKS).
-  const jwksUrl = env.JWKS_URL?.trim();
+  // Staff tokens come from identity-service (RS256). The verification key is either pinned locally
+  // (STAFF_JWT_PUBLIC_KEY, identity's public key as PEM) or fetched from identity's JWKS (JWKS_URL).
   const jwtIssuer = env.JWT_ISSUER?.trim();
-  if (!jwksUrl) throw new Error('Invalid configuration: JWKS_URL');
-  try { if (!['http:', 'https:'].includes(new URL(jwksUrl).protocol)) throw new Error('protocol'); }
-  catch { throw new Error('Invalid configuration: JWKS_URL'); }
   if (!jwtIssuer) throw new Error('Invalid configuration: JWT_ISSUER');
+  const staffPublicKey = env.STAFF_JWT_PUBLIC_KEY?.trim() ? env.STAFF_JWT_PUBLIC_KEY.trim().replace(/\\n/g, '\n') : undefined;
+  if (staffPublicKey) {
+    let key;
+    try { key = createPublicKey(staffPublicKey); } catch { throw new Error('Invalid configuration: STAFF_JWT_PUBLIC_KEY'); }
+    if (key.asymmetricKeyType !== 'rsa') throw new Error('Invalid configuration: STAFF_JWT_PUBLIC_KEY');
+  }
+  const jwksUrl = staffPublicKey ? undefined : env.JWKS_URL?.trim();
+  if (!staffPublicKey) {
+    if (!jwksUrl) throw new Error('Invalid configuration: JWKS_URL');
+    let url;
+    try { url = new URL(jwksUrl); } catch { throw new Error('Invalid configuration: JWKS_URL'); }
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid configuration: JWKS_URL');
+    // Plain HTTP lets anyone on the path substitute the signing keys, so it is allowed only to this host,
+    // or when the operator explicitly accepts it for an isolated network (JWKS_ALLOW_HTTP=true).
+    if (url.protocol === 'http:' && !LOOPBACK_HOSTS.includes(url.hostname) && env.JWKS_ALLOW_HTTP !== 'true') {
+      throw new Error('Invalid configuration: JWKS_URL must use https (or pin STAFF_JWT_PUBLIC_KEY, or set JWKS_ALLOW_HTTP=true on an isolated network)');
+    }
+  }
   // The patient portal (its own HS256 realm and OTPs) is out of scope for now: it is enabled only when
   // both of its secrets are set, and otherwise its pages and endpoints are not mounted.
   const patientSecret = optionalSecret('PATIENT_JWT_SECRET');
@@ -40,7 +59,7 @@ export function readConfig(env = process.env) {
   return {
     nodeEnv, port: integer('PORT', 8002), dbDriver: driver,
     databaseUrl: env.DATABASE_URL ?? 'postgres://cliniccare:cliniccare@localhost:5432/patient_service',
-    jwksUrl, jwtIssuer, staffJwtAudience: env.STAFF_JWT_AUDIENCE?.trim() || undefined,
+    jwksUrl, staffPublicKey, jwtIssuer, staffJwtAudience: env.STAFF_JWT_AUDIENCE?.trim() || undefined,
     portalEnabled: Boolean(patientSecret), patientJwtSecret: patientSecret, otpHmacSecret: otpSecret,
     patientJwtAudience: env.PATIENT_JWT_AUDIENCE ?? 'cliniccare-patient-portal',
     // Patient tokens keep the issuer the base release gave them (JWT_ISSUER), so replicas of both releases accept

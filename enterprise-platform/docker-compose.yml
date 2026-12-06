@@ -263,6 +263,11 @@ services:
       REPORTING_SVC_URL: http://reporting-service:3007
       # PatientService specific. Staff tokens are verified against identity's JWKS above (no shared secret);
       # STAFF_JWT_AUDIENCE stays empty because identity tokens carry no `aud`.
+      # The JWKS is fetched over plain HTTP on enterprise-net, so whoever can alter that traffic could substitute the
+      # staff signing keys. JWKS_ALLOW_HTTP accepts that for this local stack only. Outside it, pin identity's public key
+      # (PATIENT_STAFF_JWT_PUBLIC_KEY, PEM; it then replaces the JWKS) or serve the JWKS over https.
+      STAFF_JWT_PUBLIC_KEY: ${PATIENT_STAFF_JWT_PUBLIC_KEY:-}
+      JWKS_ALLOW_HTTP: ${PATIENT_JWKS_ALLOW_HTTP:-true}
       STAFF_JWT_AUDIENCE: ${PATIENT_STAFF_JWT_AUDIENCE:-}
       # Patient portal is out of scope: it stays off until both PATIENT_JWT_SECRET and OTP_HMAC_SECRET are set.
       PATIENT_JWT_SECRET: ${PATIENT_PATIENT_JWT_SECRET:-}

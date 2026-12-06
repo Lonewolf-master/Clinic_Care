@@ -20,6 +20,7 @@ import { makeValidRegistration, makeStoredPatient } from '../helpers/factories.j
 const validEnv = () => ({
   NODE_ENV: 'test',
   JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+  JWKS_ALLOW_HTTP: 'true',
   JWT_ISSUER: 'identity-svc',
   PATIENT_JWT_SECRET: 'patient-secret-with-at-least-thirty-two-bytes',
   OTP_HMAC_SECRET: 'otp-secret-with-at-least-thirty-two-bytes'
