@@ -71,9 +71,7 @@ services:
     depends_on:
       api-gateway:
         condition: service_healthy
-    networks:
-      clinic-internal:
-        ipv4_address: 172.30.240.2
+    networks: [clinic-internal]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
       interval: 15s
