@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
@@ -30,6 +30,10 @@ const contract = {
       get: {
         tags: ['M1 — Patient Management'],
         summary: 'Search for patients',
+      },
+      post: {
+        tags: ['M1 — Patient Management'],
+        summary: 'Register a new patient',
       },
     },
     '/api/v1/appointments': {
@@ -77,6 +81,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -105,6 +110,44 @@ describe('ClinicCare staff portals', () => {
     expect(screen.getByText('Cancel an appointment')).toBeTruthy();
     expect(screen.getAllByText('Needs confirmation').length).toBeGreaterThan(0);
     expect(screen.getByText(/contract marks this operation as proposed/i)).toBeTruthy();
+  });
+
+  it('opens the patient search tab from the nurse registration workflow', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
+    expect(await screen.findByRole('heading', { name: 'Patient registration' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('link', { name: /open workflow/i })[0]);
+
+    expect(await screen.findByRole('heading', { name: 'Search patient records' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Search' })).toBeTruthy();
+  });
+
+  it('opens the patient registration tab from the nurse registration workflow', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
+    expect(await screen.findByRole('heading', { name: 'Patient registration' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('link', { name: /open workflow/i })[1]);
+
+    expect(await screen.findByRole('heading', { name: 'Register a patient' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /First name/ })).toBeTruthy();
   });
 
   it('keeps portal guidance available when the Gateway contract cannot load', async () => {

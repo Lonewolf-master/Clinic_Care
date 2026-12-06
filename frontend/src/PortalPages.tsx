@@ -1,8 +1,10 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { ApiOperationEntry } from './types';
 import { API_DOCS_URL, isProposedOperation, MODULES } from './api';
 import { getPortal, STAFF_PORTALS, type PortalAction, type StaffPortal } from './portals';
+import { PatientSearchPage } from './PatientSearch';
+import { PatientRegistrationPage } from './PatientRegistration';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -446,12 +448,41 @@ export function PortalWorkspacePage({
   permissions: string[];
 }) {
   const { portalId, areaId } = useParams();
+  const [searchParams] = useSearchParams();
   const portal = getPortal(portalId);
   const copy = text[language];
   const area = portal?.areas.find((item) => item.id === areaId);
 
   if (!portal || portal.selectionDisabled || !area) {
     return <PortalNotFound language={language} />;
+  }
+
+  const patientSearchAction = area.actions.find((item) => item.id === 'patient-search');
+  const patientSearchAllowed = patientSearchAction !== undefined
+    && isActionAllowed(patientSearchAction, permissions)
+    && actionState(patientSearchAction, operations, contractAvailable) === 'ready';
+  if (searchParams.get('tab') === 'patient-search') {
+    if (!patientSearchAllowed) return <PortalNotFound language={language} />;
+    return (
+      <PatientSearchPage
+        language={language}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
+  const patientCreateAction = area.actions.find((item) => item.id === 'patient-create');
+  const patientRegistrationAllowed = patientCreateAction !== undefined
+    && isActionAllowed(patientCreateAction, permissions)
+    && actionState(patientCreateAction, operations, contractAvailable) === 'ready';
+  if (searchParams.get('tab') === 'patient-register') {
+    if (!patientRegistrationAllowed) return <PortalNotFound language={language} />;
+    return (
+      <PatientRegistrationPage
+        language={language}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
   }
 
   return (
@@ -479,9 +510,13 @@ export function PortalWorkspacePage({
           const operation = item.endpoint && operations.find((entry) =>
             entry.method === item.endpoint?.method && entry.path === item.endpoint.path);
           const module = item.endpoint && MODULES.find((entry) => entry.id === item.endpoint?.moduleId);
-          const destination = operation && module
-            ? `/developer/api/modules/${module.id}?op=${encodeURIComponent(`${operation.method.toUpperCase()} ${operation.path}`)}`
-            : undefined;
+          const destination = item.id === 'patient-search'
+            ? `/portals/${portal.id}/work/${area.id}?tab=patient-search`
+            : item.id === 'patient-create'
+              ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
+              : operation && module
+              ? `/developer/api/modules/${module.id}?op=${encodeURIComponent(`${operation.method.toUpperCase()} ${operation.path}`)}`
+              : undefined;
           const statusText = status === 'ready' ? copy.ready : status === 'proposed' ? copy.proposed : copy.unavailable;
 
           return (
