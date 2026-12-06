@@ -23,6 +23,7 @@
 - **`007_default_access_profile.sql`** and **`008_normalize_role_bundle.sql`** keep legacy inserts compatible and store role bundles as ordinary `TEXT[]` values for Node/JWT serialization.
 - **`010_admin_setup_permissions.sql`** gives the ADMIN bundle the system set-up actions (schedule config, formulary, lab catalogue, billing tariffs, reports): the default-profile trigger is replaced (latest body from 008, ADMIN array extended) and existing ADMIN accounts gain only the codes they lack and have not been explicitly denied. Repeat-safe. Tokens pick it up at next login or refresh. **Rollback:** do not subtract the codes from ADMIN rows (another profile may grant some of them); deploy the previous code, restore 008's function body, and recompute each ADMIN account from its profiles minus its denials with that code. Tokens already issued stay valid at locally verifying services until they expire.
 - **`011_clinical_permissions.sql`** adds the clinical-svc action codes to the DOCTOR, NURSE and ADMIN (`UNLOCK_ENCOUNTER` only) bundles: trigger default from 010 extended, existing accounts gain missing non-denied codes. Repeat-safe. Must run with or before the clinical-svc version that enforces the allow-list, or every doctor and nurse is refused there. Rollback: as for 010, recompute from profiles minus denials; never subtract.
+- **`012_maternity_permissions.sql`** adds the maternity-svc action codes (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`) to the DOCTOR and NURSE bundles: trigger default from 011 extended, existing accounts holding the DOCTOR or NURSE profile gain missing non-denied codes. RECEPTION and ADMIN gain none. Repeat-safe. Must run with or before the maternity-svc version that enforces the allow-list, or every doctor and nurse is refused there. Rollback: as for 011, recompute from profiles minus denials; never subtract.
 - **`009_default_activation_time.sql`** preserves activation timestamps for existing active rows. These migrations are additive; do not delete or rewrite applied migration files. Run the normal migration runner and verify `/health/ready` before enabling the new UI.
 
 ## Rolling out 011 (clinical permissions)
@@ -50,3 +51,18 @@ re-applying the release would then grant a previously denied action. If identity
 - before re-deploying the new version, export `user_id, denied_permissions` for accounts with clinical codes in
   `denied_permissions` (taken before the rollback), restore those denials after 011 re-runs, then recompute every
   account from profiles minus denials with the new code. Only then re-enable clinical-svc enforcement.
+
+## Rolling out 012 (maternity permissions)
+
+Same shape as 011, for maternity-svc:
+
+1. **Deploy identity-svc (runs 012) first.** Existing DOCTOR and NURSE access tokens no longer match their stored grants;
+   identity-svc's protected routes refuse them until the holder refreshes (`POST /api/v1/auth/refresh`) or signs in again.
+2. **Verify renewal:** a doctor and a nurse sign in again and their token's `permissions` contains `VIEW_PREGNANCY`.
+3. **Deploy maternity-svc.** A token without the maternity codes gets 403 on maternity routes until renewed. Reception and
+   Admin tokens get 403 there by design.
+
+**Never run pre-012 identity-svc code against a database that has 012:** its account edits drop maternity grants and
+maternity denials. Roll back as for 011 (stop the enforcing maternity-svc first, freeze account administration, restore
+denials and recompute after re-applying).
+

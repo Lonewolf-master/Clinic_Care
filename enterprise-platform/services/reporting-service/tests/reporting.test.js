@@ -73,6 +73,50 @@ test('production configuration refuses public Swagger docs', () => {
   assert.throws(() => loadConfig({ ...valid, DATABASE_URL: 'postgresql://localhost/reporting?sslmode=disable' }), /must require PostgreSQL TLS/);
 });
 
+test('configuration accepts the platform identity settings used by docker-compose', () => {
+  const compose = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgres://clinic:clinic@postgres:5432/clinic_care',
+    DATABASE_TLS_DISABLED: 'true',
+    JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+    JWKS_ALLOW_HTTP: 'true',
+    JWT_ISSUER: 'identity-svc',
+    API_DOCS_ENABLED: 'false',
+  };
+  const config = loadConfig(compose);
+  assert.equal(config.jwksUrl, 'http://identity-service:3002/api/v1/auth/jwks');
+  assert.equal(config.jwtAudience, undefined);
+  assert.equal(config.jwtRoleClaim, 'role');
+  assert.equal(config.clinicTimeZone, 'Africa/Douala');
+  assert.equal(config.databaseTls, false);
+  assert.equal(loadConfig({ ...compose, CLINIC_TIMEZONE: 'Africa/Lagos' }).clinicTimeZone, 'Africa/Lagos');
+  assert.equal(loadConfig({ ...compose, JWT_JWKS_URL: 'https://identity.example.test/jwks' }).jwksUrl, 'https://identity.example.test/jwks');
+});
+
+test('identity-service role codes map onto the reporting role names', async () => {
+  const { toReportingRole } = await import('../src/middleware/auth.js');
+  assert.deepEqual(['ADMIN', 'DOCTOR', 'LABORATORY', 'PHARMACY', 'NURSE', 'CASHIER'].map(toReportingRole),
+    ['Admin', 'Doctor', 'Laboratory', 'Pharmacist', 'Nurse', 'Cashier']);
+  assert.equal(toReportingRole('Admin'), 'Admin');
+  assert.equal(toReportingRole('PATIENT'), 'PATIENT');
+});
+
+test('plain-http JWKS and a non-TLS database need explicit opt-ins', () => {
+  const base = {
+    DATABASE_URL: 'postgresql://db.example.test/reporting?sslmode=require',
+    JWT_JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+    JWT_ISSUER: 'identity-svc',
+  };
+  assert.throws(() => loadConfig(base), /must use HTTPS/);
+  assert.throws(() => loadConfig({ ...base, JWKS_ALLOW_HTTP: 'yes' }), /must use HTTPS/);
+  assert.ok(loadConfig({ ...base, JWKS_ALLOW_HTTP: 'true' }));
+  assert.ok(loadConfig({ ...base, JWT_JWKS_URL: 'http://localhost:3002/jwks' }));
+  const noTls = { ...base, JWKS_ALLOW_HTTP: 'true', DATABASE_URL: 'postgres://clinic:clinic@postgres:5432/clinic_care' };
+  assert.throws(() => loadConfig(noTls), /must require PostgreSQL TLS/);
+  assert.equal(loadConfig({ ...noTls, DATABASE_TLS_DISABLED: 'true' }).databaseTls, false);
+  assert.equal(loadConfig({ ...base, JWKS_ALLOW_HTTP: 'true' }).databaseTls, true);
+});
+
 test('clinical roles cannot access financial report data through the application service', async () => {
   let financialQueries = 0;
   const repository = {

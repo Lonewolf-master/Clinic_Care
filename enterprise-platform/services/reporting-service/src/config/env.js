@@ -1,15 +1,22 @@
 import { URL } from 'node:url';
 
-const REQUIRED = [
-  'DATABASE_URL',
-  'JWT_JWKS_URL',
-  'JWT_ISSUER',
-  'JWT_AUDIENCE',
-  'JWT_ROLE_CLAIM',
-  'CLINIC_TIME_ZONE',
-];
+const REQUIRED = ['DATABASE_URL', 'JWT_JWKS_URL', 'JWT_ISSUER'];
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
-export function loadConfig(env = process.env) {
+/**
+ * The platform (docker-compose, the other services) names these JWKS_URL and CLINIC_TIMEZONE; this service's own
+ * names (JWT_JWKS_URL, CLINIC_TIME_ZONE) win when both are set.
+ */
+function withPlatformNames(env) {
+  return {
+    ...env,
+    JWT_JWKS_URL: env.JWT_JWKS_URL?.trim() || env.JWKS_URL,
+    CLINIC_TIME_ZONE: env.CLINIC_TIME_ZONE?.trim() || env.CLINIC_TIMEZONE || 'Africa/Douala',
+  };
+}
+
+export function loadConfig(rawEnv = process.env) {
+  const env = withPlatformNames(rawEnv);
   const missing = REQUIRED.filter((key) => !env[key]?.trim());
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
@@ -24,7 +31,9 @@ export function loadConfig(env = process.env) {
   if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) || !databaseUrl.hostname || databaseUrl.pathname.length < 2) {
     throw new Error('DATABASE_URL must use PostgreSQL');
   }
-  if (!['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
+  // DATABASE_TLS_DISABLED=true is only for a database on an isolated local network (the docker-compose postgres).
+  const databaseTls = env.DATABASE_TLS_DISABLED !== 'true';
+  if (databaseTls && !['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
     throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
   }
 
@@ -39,8 +48,11 @@ export function loadConfig(env = process.env) {
   } catch {
     throw new Error('JWT_JWKS_URL must be a valid URL');
   }
-  if (jwksUrl.protocol !== 'https:' && !(jwksUrl.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(jwksUrl.hostname))) {
-    throw new Error('JWT_JWKS_URL must use HTTPS except for localhost development');
+  // Plain HTTP lets anyone on the path substitute the signing keys: allowed to this host, or when the operator
+  // accepts it explicitly for an isolated network (JWKS_ALLOW_HTTP=true, set by docker-compose for enterprise-net).
+  const httpAllowed = LOOPBACK_HOSTS.includes(jwksUrl.hostname) || env.JWKS_ALLOW_HTTP === 'true';
+  if (jwksUrl.protocol !== 'https:' && !(jwksUrl.protocol === 'http:' && httpAllowed)) {
+    throw new Error('JWT_JWKS_URL must use HTTPS except for localhost development (or JWKS_ALLOW_HTTP=true on an isolated network)');
   }
 
   try {
@@ -68,10 +80,13 @@ export function loadConfig(env = process.env) {
     nodeEnv: env.NODE_ENV || 'development',
     port,
     databaseUrl: databaseUrl.href,
+    databaseTls,
     jwksUrl: jwksUrl.href,
     jwtIssuer: env.JWT_ISSUER.trim(),
-    jwtAudience: env.JWT_AUDIENCE.trim(),
-    jwtRoleClaim: env.JWT_ROLE_CLAIM.trim(),
+    // identity-service tokens carry no `aud`: checked only when JWT_AUDIENCE is set.
+    jwtAudience: env.JWT_AUDIENCE?.trim() || undefined,
+    // identity-service puts the active role in `role` (and all held roles in `roles`).
+    jwtRoleClaim: env.JWT_ROLE_CLAIM?.trim() || 'role',
     clinicTimeZone: env.CLINIC_TIME_ZONE.trim(),
     clinicName,
     apiDocsEnabled: docsEnabled,

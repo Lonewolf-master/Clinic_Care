@@ -248,6 +248,52 @@ describe('PUT /api/v1/users/{id}', () => {
     expect(clinical('LABORATORY')).toEqual([]);
   });
 
+  it('maternity-svc grants: DOCTOR and NURSE get the maternity actions, ADMIN and RECEPTION none', () => {
+    const maternity = (profile) => resolveProfiles([profile]).permissions.filter((c) => PERMISSIONS.find((x) => x.code === c)?.portal === 'maternity');
+    const all = ['VIEW_PREGNANCY', 'ENROL_PREGNANCY', 'RECORD_ANC_VISIT', 'RECORD_LABOUR'];
+    expect(maternity('DOCTOR')).toEqual(all);
+    expect(maternity('NURSE')).toEqual(all);
+    expect(maternity('ADMIN')).toEqual([]);
+    expect(maternity('RECEPTION')).toEqual([]);
+    expect(maternity('LABORATORY')).toEqual([]);
+    expect(maternity('PHARMACY')).toEqual([]);
+    expect(maternity('CASHIER')).toEqual([]);
+  });
+
+  it('migration 012 backfill: doctors and nurses gain maternity codes, denials are kept, Reception and Admin gain none', async () => {
+    const doc = await createUser(pool, { username: 'doctor_mat', role: 'DOCTOR' });
+    const nurse = await createUser(pool, { username: 'nurse_mat', role: 'NURSE' });
+    const reception = await createUser(pool, { username: 'reception_mat', role: 'NURSE' });
+    const maternityCodes = new Set(PERMISSIONS.filter((x) => x.portal === 'maternity').map((x) => x.code));
+    // Pre-012 state: bundles without maternity codes; the nurse has RECORD_LABOUR denied.
+    for (const [u, profile, denied] of [[doc, 'DOCTOR', []], [nurse, 'NURSE', ['RECORD_LABOUR']], [reception, 'RECEPTION', []]]) {
+      const old = resolveProfiles([profile]).permissions.filter((c) => !maternityCodes.has(c));
+      await pool.query('UPDATE users SET profiles = $2, permissions = $3, denied_permissions = $4 WHERE user_id = $1', [u.user_id, [profile], old, denied]);
+    }
+    const adminBefore = (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [admin.user_id])).rows[0].permissions;
+
+    const sql = readFileSync(new URL('../migrations/012_maternity_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(sql.slice(sql.indexOf('UPDATE users u')));
+    await pool.query(sql.slice(sql.indexOf('UPDATE users u'))); // repeat-safe
+
+    const perms = async (id) => (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [id])).rows[0].permissions;
+    expect([...(await perms(doc.user_id))].sort()).toEqual([...effectivePermissions(['DOCTOR'])].sort());
+    expect([...(await perms(nurse.user_id))].sort()).toEqual([...effectivePermissions(['NURSE'], ['RECORD_LABOUR'])].sort());
+    expect(await perms(nurse.user_id)).not.toContain('RECORD_LABOUR');
+    expect((await perms(reception.user_id)).filter((c) => maternityCodes.has(c))).toEqual([]);
+    expect(await perms(admin.user_id)).toEqual(adminBefore);
+    expect(decodeJwt(await tokenFor('doctor_mat')).permissions).toContain('VIEW_PREGNANCY');
+  });
+
+  it('migration 012 trigger: a legacy NURSE insert gets the maternity codes in its default bundle', async () => {
+    const sql = readFileSync(new URL('../migrations/012_maternity_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION'), sql.indexOf('UPDATE users u')));
+    const { rows: [row] } = await pool.query(
+      `INSERT INTO users (username, password_hash, role, full_name) VALUES ('legacy_nurse', 'x', 'NURSE', 'Legacy Nurse') RETURNING permissions`,
+    );
+    expect([...row.permissions].sort()).toEqual([...effectivePermissions(['NURSE'])].sort());
+  });
+
   it('migration 011 backfill: existing doctors and nurses gain clinical codes, denials are kept, the set matches the app', async () => {
     const doc = await createUser(pool, { username: 'doctor_old', role: 'DOCTOR' });
     const nurse = await createUser(pool, { username: 'nurse_old', role: 'NURSE' });

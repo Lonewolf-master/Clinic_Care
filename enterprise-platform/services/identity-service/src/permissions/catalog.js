@@ -75,6 +75,12 @@ export const PERMISSIONS = Object.freeze([
   ['CREATE_REFERRAL', 'clinical', ['DOCTOR']],
   ['FINALISE_ENCOUNTER', 'clinical', ['DOCTOR']],
   ['UNLOCK_ENCOUNTER', 'clinical', ['ADMIN']],
+  // maternity-svc: must match services/maternity-service/src/permissions.js. No Admin or Reception bundle grants
+  // them: pregnancy and labour records are patient-level clinical data (FR-ANC-01: Nurse or Doctor).
+  ['VIEW_PREGNANCY', 'maternity', ['DOCTOR', 'NURSE', 'ADMIN']],
+  ['ENROL_PREGNANCY', 'maternity', ['DOCTOR', 'NURSE']],
+  ['RECORD_ANC_VISIT', 'maternity', ['DOCTOR', 'NURSE']],
+  ['RECORD_LABOUR', 'maternity', ['DOCTOR', 'NURSE']],
 ].map(([code, portal, roles]) => Object.freeze({ code, portal, roles })));
 
 const permissionsByCode = new Map(PERMISSIONS.map((permission) => [permission.code, permission]));
