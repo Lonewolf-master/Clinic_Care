@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+### Fixed
+- Added a standalone `package-lock.json` so Docker builds install the same dependency versions every time; the Dockerfile now installs with `npm ci --omit=dev` instead of `npm install`. No API, schema or runtime configuration change.
 
 ### Added
 - Added the initial staff-only Maternity Service for CMP-MAT-01..15 / FR-ANC-* / FR-MAT-* with PostgreSQL migrations, staff-scoped APIs, versioned outbox events, OpenAPI documentation, tests, Docker configuration, and an open-decision register.

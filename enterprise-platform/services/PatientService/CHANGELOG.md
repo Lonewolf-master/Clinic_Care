@@ -6,6 +6,8 @@ All notable changes to **PatientService** will be documented in this file.
 ### Database
 - Documented migration 005's two-schema production cutover, required stop/order, and rollback/forward-recovery procedure.
 - Made migration 001 skip already-provisioned extension/schemas, allowing the schema-scoped migrator to run without database-level `CREATE` privileges.
+### Fixed
+- Added a standalone `package-lock.json` so Docker builds install the same dependency versions every time; its Dockerfile already ran `npm ci --omit=dev`, which failed without a lockfile and stopped `docker compose up --build` for the whole platform. No API, schema or runtime configuration change.
 ### Security
 - Production staff API requests verify IdentityService RS256 access tokens against injected public key material and require the shared `cliniccare-staff-apis` audience; patient portal tokens remain in their separate HS256 realm.
 - Existing staff operations `createPatient`, `searchPatients`, `getPatient`, `updatePatient`, `deactivatePatient`, `downloadPatientPhoto`, `uploadPatientPhoto`, `getPatientBarcode`, `getPatientHistory`, and offline registration now veto a matching signed `deniedPermissions` action code before the existing role policy. Missing claims remain compatible as an empty deny list; patient-realm tokens, role mappings, and patient data projections are unchanged (SRS-SEC-03).
