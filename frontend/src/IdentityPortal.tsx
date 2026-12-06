@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ACCESS_TOKEN_KEY, API_BASE_URL } from './api';
 
@@ -138,6 +138,7 @@ export function IdentityEntry({
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (invitationToken) setMode('activate');
@@ -845,6 +846,75 @@ export function IdentityEntry({
             <button type="button" className="button button-secondary" disabled={userPagination.page >= userPagination.totalPages} onClick={() => loadUsers(userPagination.page + 1)}>Next</button>
           </div>
         </section>
+      ) : activeTab === 'settings' ? (
+        <section className="admin-panel" aria-label="User Settings">
+          <div className="admin-panel-heading">
+            <div><h2>{language === 'fr' ? 'Paramètres du profil' : 'Profile Settings'}</h2><p>{language === 'fr' ? 'Gérez votre photo de profil et vos préférences.' : 'Manage your profile photo and preferences.'}</p></div>
+          </div>
+          <div className="settings-panel">
+            <div className="settings-section">
+              <h3>{language === 'fr' ? 'Photo de profil' : 'Profile Photo'}</h3>
+              <div className="avatar-upload-zone">
+                {avatarPreview ? (
+                  <div className="avatar-preview-wrapper">
+                    <img src={avatarPreview} alt={language === 'fr' ? 'Aperçu' : 'Preview'} className="avatar-preview" />
+                    {avatarUploading && (
+                      <div className="upload-overlay">
+                        <div className="upload-spinner" aria-label={language === 'fr' ? 'Téléchargement en cours' : 'Uploading...'} />
+                        <p>{language === 'fr' ? 'Téléchargement en cours...' : 'Uploading...'}</p>
+                      </div>
+                    )}
+                  </div>
+                ) : user.avatarUrl ? (
+                  <div className="avatar-preview-wrapper">
+                    <img src={user.avatarUrl} alt={language === 'fr' ? 'Photo de profil actuelle' : 'Current profile photo'} className="avatar-preview" />
+                  </div>
+                ) : (
+                  <div className="avatar-placeholder-large" aria-label={language === 'fr' ? 'Aucune photo' : 'No photo'}>👤</div>
+                )}
+                <div className="avatar-upload-controls">
+                  <div className="drag-drop-area"
+                    onDragOver={handleDragOver}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click(); }}
+                    aria-label={language === 'fr' ? 'Zone de dépôt pour photo de profil' : 'Profile photo drop zone'}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleFileInputChange}
+                      className="file-input"
+                      aria-hidden="true"
+                    />
+                    <div className="drag-drop-content">
+                      <svg aria-hidden="true" width={48} height={48} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                      <p>{language === 'fr' ? 'Déposez une image ici ou cliquez pour choisir' : 'Drop an image here or click to choose'}</p>
+                      <small>{language === 'fr' ? 'JPEG, PNG, WebP ou GIF · Max 5 MB' : 'JPEG, PNG, WebP, or GIF · Max 5 MB'}</small>
+                    </div>
+                  </div>
+                  {avatarUploading && (
+                    <div className="upload-progress">
+                      <div className="progress-bar" role="progressbar" aria-valuenow={avatarUploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={language === 'fr' ? 'Progression du téléchargement' : 'Upload progress'}>
+                        <div className="progress-fill" style={{ width: `${avatarUploadProgress}%` }}></div>
+                      </div>
+                      <span>{avatarUploadProgress}%</span>
+                    </div>
+                  )}
+                  {error && activeTab === 'settings' && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
+                  {message && activeTab === 'settings' && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       ) : (
         <section className="admin-panel" aria-label="Audit history">
           <div className="admin-panel-heading"><div><h2>Audit history</h2><p>{auditPagination.total} events · append-only activity records.</p></div><button type="button" className="button button-secondary" onClick={() => void exportAudit()}>Export CSV</button></div>
@@ -861,7 +931,7 @@ export function IdentityEntry({
                 ))}
                 {!auditRows.length && <tr><td colSpan={5} className="admin-empty">No audit events were returned.</td></tr>}
               </tbody>
-            </table>
+            </table
           </div>
           <div className="admin-pagination" aria-label="Audit pages">
             <span>Page {auditPagination.page} of {auditPagination.totalPages}</span>
@@ -935,6 +1005,234 @@ export function IdentityEntry({
       )}
     </section>
   );
+}
+
+export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogout: () => void }) {
+  const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
+  const [users, setUsers] = useState<Array<IdentityUser>>([]);
+  const [profiles, setProfiles] = useState<Array<Profile>>([]);
+  const [permissions, setPermissions] = useArrayState<string[]>([]);
+  const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string }>({ username: '', fullName: '' });
+  const [editingUser, setEditingUser] = useState<IdentityUser | null>(null);
+  const [invite, setInvite] = useState<{ invitation?: { activationUrl?: string } }>({});
+  const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState<string>('');
+  const [filter, setFilter] = useState<string>('');
+  const [userPagination, setUserPagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number }>({ page: 1, pageSize: 1, total: 0, totalPages: 0 });
+  const [auditRows, setAuditRows] = useState<Array<{ auditId?: string; id?: number; createdAt?: string; timestamp?: string; action?: string; actorUsername?: string; actorId?: string; userId?: string; resourceType?: string; resourceId?: string; outcome?: string }>>([]);
+  const [auditPagination, setAuditPagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number }>({ page: 1, pageSize: 1, total: 0, totalPages: 0 });
+  const [selectedProfiles, setSelectedProfiles] = useState<string[]>([]);
+  const [deniedPermissions, setDeniedPermissions] = useState<string[]>([]);
+
+  const loadUsers = async (page: number) => {
+    setLoading(true);
+    try {
+      const result = await identityRequest<{ items: Array<IdentityUser>; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/v1/users?page=${page}`);
+      setUsers(result.items);
+      setUserPagination(result.pagination);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load users.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadAudit = async (page: number = 1) => {
+    setLoading(true);
+    try {
+      const result = await identityRequest<{ items: Array<{ auditId?: string; id?: number; createdAt?: string; timestamp?: string; action?: string; actorUsername?: string; actorId?: string; userId?: string; resourceType?: string; resourceId?: string; outcome?: string }>; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/v1/audit-logs?page=${page}`);
+      setAuditRows(result.items);
+      setAuditPagination(result.pagination);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load audit history.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startEdit = (user: IdentityUser) => {
+    setEditingUser(user);
+    setForm({ username: user.username, fullName: user.fullName, email: user.email, phone: user.phone });
+    setActiveTab('settings');
+  };
+
+  const resend = (user: IdentityUser) => {
+    // Resend invitation logic
+    setMessage(`Resending invitation to ${user.fullName}...`);
+  };
+
+  const toggleActive = (user: IdentityUser) => {
+    // Toggle active status logic
+    setMessage(` ${user.isActive ? 'Deactivating' : 'Activating'} ${user.fullName}...`);
+  };
+
+  const startCreate = () => {
+    setEditingUser(null);
+    setForm({ username: '', fullName: '', email: '', phone: '' });
+    setActiveTab('settings');
+  };
+
+  const submitUser = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      if (editingUser) {
+        const result = await identityRequest<IdentityUser>('/api/v1/users/me', undefined, { ...editingUser, username: form.username, fullName: form.fullName, email: form.email, phone: form.phone }, undefined, 'PUT');
+        setNotice('Staff access updated successfully.');
+        setEditingUser(null);
+        setForm({ username: '', fullName: '', email: '', phone: '' });
+        loadUsers(userPagination.page);
+      } else {
+        const result = await identityRequest<IdentityUser>('/api/v1/users', undefined, { username: form.username, fullName: form.fullName, email: form.email, phone: form.phone }, undefined, 'POST');
+        setNotice('Staff account created successfully.');
+        setForm({ username: '', fullName: '', email: '', phone: '' });
+        loadUsers(userPagination.page);
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to complete the request.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleProfile = (profileId: string) => {
+    setSelectedProfiles(prev => prev.includes(profileId) ? prev.filter(id => id !== profileId) : [...prev, profileId]);
+  };
+
+  const toggleDenied = (permissionCode: string) => {
+    setDeniedPermissions(prev => prev.includes(permissionCode) ? prev.filter(code => code !== permissionCode) : [...prev, permissionCode]);
+  };
+
+  const copyInvitationLink = (activationUrl: string) => {
+    navigator.clipboard.writeText(activationUrl);
+    setMessage('Activation link copied to clipboard.');
+  };
+
+  const exportAudit = () => {
+    // Export CSV logic
+    const csvContent = auditRows.map(row => `${row.createdAt || row.timestamp || ''},${row.actorUsername || row.actorId || row.userId || 'System'},${row.action || ''},${row.resourceType || '' || row.resourceId || ''},${row.outcome || 'SUCCESS'}`).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.setAttribute('href', url);
+    a.setAttribute('download', 'audit-history.csv');
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice('Audit history exported successfully.');
+  };
+
+  // Cloudinary unsigned upload function
+  const uploadToCloudinary = async (file: File): Promise<string> => {
+    const uploadPreset = 'cliniccare_profile';
+    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '';
+
+    if (!cloudName) {
+      throw new Error('Cloudinary cloud name not configured. Please set VITE_CLOUDINARY_CLOUD_NAME environment variable.');
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('upload_preset', uploadPreset);
+
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error?.message || 'Failed to upload image to Cloudinary');
+    }
+
+    // Validate HTTPS URL
+    if (!data.secure_url || !data.secure_url.startsWith('https://')) {
+      throw new Error('Invalid image URL returned from Cloudinary');
+    }
+
+    return data.secure_url;
+  };
+
+  // Handle avatar file selection and upload
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAvatarFileSelect = async (file: File) => {
+    // Validate file type
+    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!validTypes.includes(file.type)) {
+      setError('Please select a valid image file (JPEG, PNG, WebP, or GIF)');
+      return;
+    }
+
+    // Validate file size (max 5MB)
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Image file size must be less than 5MB');
+      return;
+    }
+
+    setAvatarUploading(true);
+    setAvatarUploadProgress(0);
+
+    try {
+      // Create preview
+      const previewUrl = URL.createObjectURL(file);
+      setAvatarPreview(previewUrl);
+
+      // Simulate progress
+      const progressInterval = setInterval(() => {
+        setAvatarUploadProgress(prev => Math.min(prev + 10, 90));
+      }, 100);
+
+      const avatarUrl = await uploadToCloudinary(file);
+
+      clearInterval(progressInterval);
+      setAvatarUploadProgress(100);
+
+      // Send to backend
+      const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+      await identityRequest('/api/v1/users/me/avatar', accessToken, { avatarUrl }, undefined, 'PATCH');
+
+      // Update user state with new avatar
+      if (user) {
+        setUser(prev => prev ? { ...prev, avatarUrl } : null);
+      }
+
+      setMessage(language === 'fr' ? 'Photo de profil mise à jour avec succès' : 'Profile photo updated successfully');
+      setAvatarPreview(null);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to upload profile image';
+      setError(errorMessage);
+      setAvatarPreview(null);
+    } finally {
+      setAvatarUploading(false);
+      setAvatarUploadProgress(0);
+    }
+  };
+
+  // Handle drag and drop
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const file = e.dataTransfer.files[0];
+    if (file) handleAvatarFileSelect(file);
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) handleAvatarFileSelect(file);
+  };
+
+  return null;
 }
 
 export function clearIdentitySession() {

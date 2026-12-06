@@ -4,7 +4,15 @@ All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
 ### Added
-- Forgot-password and OTP verification flow (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code`): allows users to request a 6-digit OTP via Email or SMS (WhatsApp disabled per OD-11), verify the code within a 2-minute window (with resend support up to 3 times), and securely set a new password meeting complexity rules while revoking all existing refresh tokens.
+- WhatsSMS.io integration for SMS and WhatsApp OTP/notification delivery (replaces Brevo for SMS/WhatsApp channels). Brevo retained for email only.
+  - Config: `WHATSSMS_API_URL` (default `https://app.whatssms.io/api`), `WHATSSMS_API_SECRET`, `WHATSSMS_SMS_MODE` (`devices`|`credits`, default `devices`), `WHATSSMS_SIM` (default `1`), `WHATSSMS_WHATSAPP_ACCOUNT_ID`.
+  - Pipeline: GitHub Actions `ci.yml` injects `IDENTITY_WHATSSMS_API_SECRET`, `IDENTITY_WHATSSMS_API_URL`, `IDENTITY_WHATSSMS_SMS_MODE`, `IDENTITY_WHATSSMS_SIM`, `IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID` from GitHub `production` environment secrets/variables into the generated `.env` at deploy.
+  - Docker Compose: `docker-compose.prod.yml` passes WhatsSMS env vars to identity-svc container.
+  - `src/auth/password-reset.js`: `deliverOtp()` uses WhatsSMS `/send/sms` for SMS and `/send/whatsapp` for WhatsApp; Brevo remains for EMAIL channel.
+  - `src/users/invitations.js`: `deliverInvitation()` uses WhatsSMS for SMS and WhatsApp channels; Brevo remains for EMAIL channel.
+  - OpenAPI: `deliveryChannel` enum extended with `WHATSAPP`; forgot-password endpoints documented with WhatsSMS provider mapping.
+  - Tests: `test/forgot-password.test.js` covers SMS/WhatsApp delivery paths (mocked WhatsSMS fetch).
+- Forgot-password and OTP verification flow (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code`): allows users to request a 6-digit OTP via Email, SMS, or WhatsApp, verify the code within a 2-minute window (with resend support up to 3 times), and securely set a new password meeting complexity rules while revoking all existing refresh tokens.
 - Migrations `012_password_reset_tokens.sql` and `013_password_reset_sessions.sql` for secure single-use OTP and session token persistence.
 - clinical-svc action codes in the permission catalogue (`CREATE_ENCOUNTER`, `VIEW_ENCOUNTER`, `WRITE_SOAP`, `RECORD_VITALS`,
   `MANAGE_DIAGNOSES`, `SEARCH_ICD10`, `CREATE_PRESCRIPTION`, `CREATE_LAB_REQUEST`, `CREATE_REFERRAL`, `FINALISE_ENCOUNTER`,

@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import { withTransaction } from '../db/pool.js';
 import { recordAudit } from '../audit/records.js';
-import { AppError, FieldErrors } from '../http/errors.js';
-import { hashRefreshToken, signAccessToken } from './tokens.js';
-import { verifyAccessToken } from './tokens.js';
+import { AppError } from '../http/errors.js';
+import { hashRefreshToken } from './tokens.js';
+import { WHATSSMS_SMS_ENDPOINT, WHATSSMS_WHATSAPP_ENDPOINT } from '../users/invitations.js';
 
 const OTP_DIGITS = 6;
 
@@ -410,7 +410,7 @@ export async function resetPassword(deps, { resetSessionToken, newPassword, conf
 }
 
 /**
- * Sends OTP via Brevo (email or SMS).
+ * Sends OTP via WhatsSMS.io SMS or WhatsApp, or Brevo for email.
  * Follows the pattern from invitations.js deliverInvitation().
  */
 export async function deliverOtp(config, { channel, recipient, otp, fullName, maskedDestination }) {
@@ -427,60 +427,74 @@ export async function deliverOtp(config, { channel, recipient, otp, fullName, ma
   ].join('\n');
 
   try {
-    let url;
-    let headers;
-    let body;
-
-    if (config.brevoApiKey) {
-      if (channel === 'EMAIL') {
-        if (!config.brevoSenderEmail) {
-          return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
-        }
-        url = 'https://api.brevo.com/v3/smtp/email';
-        headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
-        body = JSON.stringify({
-          sender: { name: config.brevoSenderName || 'ClinicCare', email: config.brevoSenderEmail },
-          to: [{ name: fullName, email: recipient }],
-          subject: 'ClinicCare - Your password reset code',
-          textContent: message,
-          htmlContent: otpEmailHtml(fullName, otp, maskedDestination),
-          tags: ['cliniccare', 'password_reset'],
-        });
-      } else if (channel === 'SMS') {
-        if (!config.brevoSmsSender) {
-          return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
-        }
-        url = 'https://api.brevo.com/v3/transactionalSMS/sms';
-        headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
-        body = JSON.stringify({
-          sender: config.brevoSmsSender,
-          recipient,
-          content: `ClinicCare: Your password reset code is ${otp}. It expires in 2 minutes. Do not share this code.`,
-          type: 'transactional',
-          tag: 'cliniccare-password-reset',
-        });
-      } else {
-        return { status: 'manual', failureCode: 'CHANNEL_NOT_SUPPORTED' };
-      }
-    } else {
-      if (!config.invitationDeliveryUrl) {
+    // Email uses Brevo
+    if (channel === 'EMAIL') {
+      if (!config.brevoApiKey) {
         return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
       }
-      url = config.invitationDeliveryUrl;
-      headers = {
-        Authorization: `Bearer ${config.invitationDeliveryToken}`,
-        'Content-Type': 'application/json',
-      };
-      body = JSON.stringify({ channel, recipient, subject: 'ClinicCare password reset / Réinitialisation mot de passe ClinicCare', message });
+      if (!config.brevoSenderEmail) {
+        return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
+      }
+      const url = 'https://api.brevo.com/v3/smtp/email';
+      const headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
+      const body = JSON.stringify({
+        sender: { name: config.brevoSenderName || 'ClinicCare', email: config.brevoSenderEmail },
+        to: [{ name: fullName, email: recipient }],
+        subject: 'ClinicCare - Your password reset code',
+        textContent: message,
+        htmlContent: otpEmailHtml(fullName, otp, maskedDestination),
+        tags: ['cliniccare', 'password_reset'],
+      });
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body,
+        signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
+      });
+      if (response.ok) return { status: 'accepted', failureCode: null };
+      return { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}` };
+    }
+
+    // SMS and WhatsApp use WhatsSMS.io
+    if (!config.whatssmsApiSecret) {
+      return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
+    }
+
+    let url, formData;
+
+    if (channel === 'SMS') {
+      url = `${config.whatssmsApiUrl}${WHATSSMS_SMS_ENDPOINT}`;
+      formData = new FormData();
+      formData.append('secret', config.whatssmsApiSecret);
+      formData.append('mode', config.whatssmsSmsMode || 'devices');
+      formData.append('phone', recipient);
+      formData.append('message', `ClinicCare: Your password reset code is ${otp}. It expires in 2 minutes. Do not share this code.`);
+      formData.append('sim', config.whatssmsSim || '1');
+    } else if (channel === 'WHATSAPP') {
+      if (!config.whatssmsWhatsAppAccountId) {
+        return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
+      }
+      url = `${config.whatssmsApiUrl}${WHATSSMS_WHATSAPP_ENDPOINT}`;
+      formData = new FormData();
+      formData.append('secret', config.whatssmsApiSecret);
+      formData.append('account', config.whatssmsWhatsAppAccountId);
+      formData.append('recipient', recipient);
+      formData.append('type', 'text');
+      formData.append('message', `Hello from ClinicCare: Your password reset code is ${otp}. The link expires in 2 minutes.`);
+    } else {
+      return { status: 'manual', failureCode: 'CHANNEL_NOT_SUPPORTED' };
     }
 
     const response = await fetch(url, {
       method: 'POST',
-      headers,
-      body,
+      body: formData,
       signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
     });
-    if (response.ok) return { status: 'accepted', failureCode: null };
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.status === 'success') {
+      return { status: 'accepted', failureCode: null };
+    }
     return { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}` };
   } catch (error) {
     const failureCode = error?.name === 'TimeoutError' || error?.name === 'AbortError'

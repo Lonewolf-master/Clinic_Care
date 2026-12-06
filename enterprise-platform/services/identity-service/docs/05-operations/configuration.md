@@ -44,5 +44,10 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `INVITATION_DELIVERY_URL` | empty | Optional HTTPS callback that accepts `{ channel, recipient, subject, message }` and returns a successful HTTP status after accepting delivery. |
 | `INVITATION_DELIVERY_TOKEN` | empty | ≥ 32 bytes when a delivery URL is configured; sent as a Bearer credential to the trusted callback. |
 | `INVITATION_DELIVERY_TIMEOUT_MS` | `5000` | Bounded timeout for the invitation callback; failures are reported with a manual-link fallback. |
+| `WHATSSMS_API_URL` | `https://app.whatssms.io/api` | Base URL for WhatsSMS.io API (SMS/WhatsApp/OTP). |
+| `WHATSSMS_API_SECRET` | *required* | API secret from WhatsSMS dashboard (Tools → API Keys). Required for SMS/WhatsApp delivery. |
+| `WHATSSMS_SMS_MODE` | `devices` | `devices` (linked Android) or `credits` (gateway/partner routes). |
+| `WHATSSMS_SIM` | `1` | SIM card index when using `devices` mode. |
+| `WHATSSMS_WHATSAPP_ACCOUNT_ID` | *required for WhatsApp* | WhatsApp account unique ID from WhatsSMS dashboard (`/get/wa.accounts`). |
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | hops allowed to set `X-Forwarded-For` (audit `sourceIp`) |
 | `LOG_LEVEL`, `API_DOCS_ENABLED` | `info`, on outside production | |

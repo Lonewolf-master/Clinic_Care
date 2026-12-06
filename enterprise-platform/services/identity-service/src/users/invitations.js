@@ -4,10 +4,9 @@ import { hashInvitationToken, newInvitationToken } from '../auth/tokens.js';
 import { withTransaction } from '../db/pool.js';
 import { AppError, FieldErrors } from '../http/errors.js';
 
-const INVITATION_TTL_HOURS = 24;
-const WHATSSMS_SMS_ENDPOINT = '/send/sms';
-const WHATSSMS_WHATSAPP_ENDPOINT = '/send/whatsapp';
-const WHATSSMS_OTP_ENDPOINT = '/send/otp';
+export const INVITATION_TTL_HOURS = 24;
+export const WHATSSMS_SMS_ENDPOINT = '/send/sms';
+export const WHATSSMS_WHATSAPP_ENDPOINT = '/send/whatsapp';
 
 export function newInvitation() {
   const token = newInvitationToken();
@@ -111,36 +110,6 @@ async function sendWhatsSmsWhatsApp(config, { recipient, content }) {
   formData.append('recipient', recipient);
   formData.append('type', 'text');
   formData.append('message', content);
-
-  const response = await fetch(url, {
-    method: 'POST',
-    body: formData,
-    signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (response.ok && data.status === 'success') {
-    return { status: 'accepted', failureCode: null };
-  }
-  return { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}` };
-}
-
-/**
- * Send OTP via WhatsSMS.io API (for future MFA/password reset use)
- */
-async function sendWhatsSmsOtp(config, { recipient, channel, message, expire }) {
-  if (!config.whatssmsApiSecret) {
-    return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
-  }
-
-  const type = channel === 'WHATSAPP' ? 'whatsapp' : 'sms';
-  const url = `${config.whatssmsApiUrl}${WHATSSMS_OTP_ENDPOINT}`;
-  const formData = new FormData();
-  formData.append('secret', config.whatssmsApiSecret);
-  formData.append('type', type);
-  formData.append('message', message);
-  formData.append('phone', recipient);
-  formData.append('expire', String(expire || 300));
 
   const response = await fetch(url, {
     method: 'POST',
