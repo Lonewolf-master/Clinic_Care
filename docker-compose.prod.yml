@@ -57,8 +57,6 @@ services:
     depends_on:
       identity-service:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
       interval: 15s
@@ -73,8 +71,6 @@ services:
     depends_on:
       api-gateway:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
     networks:
       clinic-internal:
         ipv4_address: 172.30.240.2
