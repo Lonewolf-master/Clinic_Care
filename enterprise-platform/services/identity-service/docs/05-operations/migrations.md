@@ -22,4 +22,31 @@
 - **`006_account_invitations_and_permissions.sql`** adds role profiles, signed action grants/denials, contact phone and activation state, session active role, and hashed one-use invitations. Existing users are backfilled to their prior role profile; existing Admins receive identity-management actions only.
 - **`007_default_access_profile.sql`** and **`008_normalize_role_bundle.sql`** keep legacy inserts compatible and store role bundles as ordinary `TEXT[]` values for Node/JWT serialization.
 - **`010_admin_setup_permissions.sql`** gives the ADMIN bundle the system set-up actions (schedule config, formulary, lab catalogue, billing tariffs, reports): the default-profile trigger is replaced (latest body from 008, ADMIN array extended) and existing ADMIN accounts gain only the codes they lack and have not been explicitly denied. Repeat-safe. Tokens pick it up at next login or refresh. **Rollback:** do not subtract the codes from ADMIN rows (another profile may grant some of them); deploy the previous code, restore 008's function body, and recompute each ADMIN account from its profiles minus its denials with that code. Tokens already issued stay valid at locally verifying services until they expire.
+- **`011_clinical_permissions.sql`** adds the clinical-svc action codes to the DOCTOR, NURSE and ADMIN (`UNLOCK_ENCOUNTER` only) bundles: trigger default from 010 extended, existing accounts gain missing non-denied codes. Repeat-safe. Must run with or before the clinical-svc version that enforces the allow-list, or every doctor and nurse is refused there. Rollback: as for 010, recompute from profiles minus denials; never subtract.
 - **`009_default_activation_time.sql`** preserves activation timestamps for existing active rows. These migrations are additive; do not delete or rewrite applied migration files. Run the normal migration runner and verify `/health/ready` before enabling the new UI.
+
+## Rolling out 011 (clinical permissions)
+
+Migration 011 changes stored grants; tokens carry a copy. Plan for that, not only for the order of deploys.
+
+1. **Deploy identity-svc (runs 011) first.** From the moment 011 commits, any access token of an account whose grants
+   grew (every DOCTOR, NURSE and ADMIN) no longer matches the account, and identity-svc's own protected routes
+   (account lookup, role switch, user admin…) refuse it, even before clinical-svc is upgraded. Affected staff must
+   **renew their token**: `POST /api/v1/auth/refresh` or sign in again. Role switch does not renew a refused token.
+   Announce a short re-login window, or deploy outside clinic hours.
+2. **Verify renewal** before routing traffic to the enforcing clinical-svc: a doctor and a nurse sign in again and
+   their new token's `permissions` contains `CREATE_ENCOUNTER` / `VIEW_ENCOUNTER`. clinical-svc's readiness check only
+   covers its own database; it cannot tell whether callers hold renewed tokens.
+3. **Deploy clinical-svc.** A token still lacking the clinical codes gets 403 on clinical routes until renewed (at most
+   `ACCESS_TOKEN_TTL_SEC`, or immediately by refresh / sign-in).
+
+**Never run older identity-svc code against a database that has 011.** Pre-011 code recomputes grants and filters
+denials through its own catalogue, which lacks the clinical codes: any account it edits silently loses its clinical
+grants, and an explicit clinical denial (e.g. `CREATE_PRESCRIPTION`) is dropped. Refresh cannot restore lost grants, and
+re-applying the release would then grant a previously denied action. If identity-svc must be rolled back:
+
+- first roll back (or stop routing to) the enforcing clinical-svc, so missing grants cannot lock staff out;
+- freeze account administration (no user edits, profile changes or denials) while old identity-svc runs;
+- before re-deploying the new version, export `user_id, denied_permissions` for accounts with clinical codes in
+  `denied_permissions` (taken before the rollback), restore those denials after 011 re-runs, then recompute every
+  account from profiles minus denials with the new code. Only then re-enable clinical-svc enforcement.

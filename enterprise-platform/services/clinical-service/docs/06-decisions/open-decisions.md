@@ -90,6 +90,17 @@ Prescription `items` are stored as a JSONB array. As the system matures, additio
 
 ---
 
+## OD-CLN-008 — Admin read access to encounters
+
+**Status:** Open — interim behaviour implemented 2026-12-05, pending Product Owner / Architect confirmation.
+**Context:** The RBAC matrix lets ADMIN read encounters and unlock them. identity-svc's default ADMIN profile excludes
+patient-level data (PR #27), so it grants `UNLOCK_ENCOUNTER` but not `VIEW_ENCOUNTER`.
+**Interim behaviour:** an Admin can unlock a finalized encounter (with a reason, audited) by id, but cannot read or list
+encounters unless the account also holds a DOCTOR or NURSE profile.
+**Options:** (A) keep it; (B) add `VIEW_ENCOUNTER` to the ADMIN profile (every read is audited as `ENCOUNTER_VIEWED`);
+(C) a narrower "encounter header" read for Admins (no SOAP text) so they can find the encounter to unlock.
+**Decision needed from:** Product Owner / Architect.
+
 ## Implementation notes (clinical-svc batch 1)
 
 - OD-CLN-001: online, a new primary demotes the previous one (one transaction). The offline-sync case is still open.

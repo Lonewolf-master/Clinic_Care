@@ -62,6 +62,23 @@ The following data SHALL NOT be stored on the Android device:
 | Read encounter (own patients) | ✅ | ✅ | ✅ |
 | Unlock finalised encounter | ❌ | ❌ | ✅ |
 
+The matrix is what each **role** may do. Since identity-svc migration 011 the signed token also carries the
+**grants** of the account's profiles (`permissions`) and Admin-selected denials (`deniedPermissions`); an action
+needs the role, the grant and no denial (`authorize()` in `src/auth/authenticate.js`). Grants never widen a role.
+Required action per route: see `x-required-permission` in `openapi/openapi.yaml`. This applies to the staff routes
+(`/api/v1/encounters/**`, `/api/v1/icd10/search`); `/api/v1/internal/events` uses `X-Internal-Token` and `/health*`
+is public.
+
+Claim handling: `permissions` absent → **role-only check** (tokens from an identity-svc without grant support or issued
+before migration 011 was available; kept for rolling deploys and local tests). `deniedPermissions` absent → no denials.
+Either claim present but not an array of strings (including `null`) → token refused (401).
+
+**Default ADMIN profile — [PROPOSED], to confirm (OD-CLN-008):** grants `UNLOCK_ENCOUNTER` only. This restriction applies to tokens that carry `permissions` (every token from current
+identity-svc); an Admin token without the claim is still checked by role and may read. Reading encounters
+(`VIEW_ENCOUNTER`) is patient-level data, which the ADMIN profile excludes by default (identity-svc
+security-privacy.md); an Admin who must read records needs an explicit, audited DOCTOR or NURSE profile. The role
+matrix above still allows ADMIN to read, so tokens without a `permissions` claim keep the old behaviour.
+
 ---
 
 ## Transport Security
@@ -75,7 +92,7 @@ The following data SHALL NOT be stored on the Android device:
 ## Authentication & Session
 
 - JWT tokens are validated on every request.
-- Role is extracted from the JWT `role` claim and enforced by the RBAC middleware.
+- Role is extracted from the JWT `role` claim and enforced by the RBAC middleware, together with the signed `permissions` allow-list and `deniedPermissions` veto when present (malformed claims refuse the token).
 - Idle sessions are timed out per SRS-INT-10.
 
 ---

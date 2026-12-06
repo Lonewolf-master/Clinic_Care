@@ -16,7 +16,12 @@ info:
 
     **Auth.** Every `/api/v1` operation needs an identity-svc access token (Authorize → paste `data.accessToken` from identity-svc
     `POST /api/v1/auth/login`). Roles (security-privacy.md): `DOCTOR` (everything except unlock), `NURSE` (read, vital signs,
-    ICD-10 search), `ADMIN` (read, unlock). Other roles get 403.
+    ICD-10 search), `ADMIN` (read, unlock). Other roles get 403. The token's signed `permissions` (profile grants) must also
+    include the action named by the operation's `x-required-permission` and `deniedPermissions` must not. Both claims are
+    optional: a token without `permissions` (issued before identity-svc migration 011 / grant support) is checked by role
+    only; a missing `deniedPermissions` means no denials; a present but malformed claim (incl. `null`) refuses the token
+    (401). The default ADMIN profile grants unlock only (OD-CLN-008). `/api/v1/internal/events` and `/health*` do not use
+    bearer tokens and are not subject to these claims.
 
     **PHI.** SOAP sections are encrypted at rest (AES-256-GCM, `CLINICAL_PHI_ENCRYPTION_KEY`), never logged and never in
     audit entries. Reading an encounter is audited. Prescription items, lab clinical notes and referral reason / notes are PHI too.
@@ -46,6 +51,7 @@ paths:
     post:
       tags: [Encounters]
       operationId: createEncounter
+      x-required-permission: CREATE_ENCOUNTER
       summary: Create an encounter (INT-CLN-01)
       x-requirements: [INT-CLN-01, FR-CLN-01, SRS-BRL-02]
       x-decision-status: proposed
@@ -72,6 +78,7 @@ paths:
     get:
       tags: [Encounters]
       operationId: listEncounters
+      x-required-permission: VIEW_ENCOUNTER
       summary: List encounters
       x-requirements: [FR-CLN-01, FR-CLN-08]
       x-decision-status: proposed
@@ -108,6 +115,7 @@ paths:
     get:
       tags: [Encounters]
       operationId: getEncounter
+      x-required-permission: VIEW_ENCOUNTER
       summary: Encounter view
       x-requirements: [FR-CLN-02, FR-CLN-03, FR-CLN-04, FR-CLN-08]
       x-decision-status: proposed
@@ -126,6 +134,7 @@ paths:
     put:
       tags: [Encounters]
       operationId: saveSoap
+      x-required-permission: WRITE_SOAP
       summary: Save SOAP note sections (INT-CLN-02)
       x-requirements: [INT-CLN-02, FR-CLN-02, SRS-BRL-03]
       x-decision-status: proposed
@@ -165,6 +174,7 @@ paths:
     post:
       tags: [Encounters]
       operationId: recordVitals
+      x-required-permission: RECORD_VITALS
       summary: Record vital signs
       x-requirements: [FR-CLN-04]
       x-decision-status: proposed
@@ -193,6 +203,7 @@ paths:
     post:
       tags: [Encounters]
       operationId: addDiagnosis
+      x-required-permission: MANAGE_DIAGNOSES
       summary: Add an ICD-10 diagnosis
       x-requirements: [FR-CLN-03, BR-CLN-02, SRS-BRL-03]
       x-decision-status: proposed
@@ -223,6 +234,7 @@ paths:
     delete:
       tags: [Encounters]
       operationId: removeDiagnosis
+      x-required-permission: MANAGE_DIAGNOSES
       summary: Remove a diagnosis
       x-requirements: [FR-CLN-03, BR-CLN-02, SRS-BRL-03]
       x-decision-status: proposed
@@ -253,6 +265,7 @@ paths:
     post:
       tags: [Encounters]
       operationId: finaliseEncounter
+      x-required-permission: FINALISE_ENCOUNTER
       summary: Finalise an encounter
       x-requirements: [FR-CLN-09, BR-CLN-01, SRS-BRL-03]
       x-decision-status: proposed
@@ -290,6 +303,7 @@ paths:
     post:
       tags: [Encounters]
       operationId: unlockEncounter
+      x-required-permission: UNLOCK_ENCOUNTER
       summary: Unlock a finalized encounter (admin)
       x-requirements: [FR-CLN-09, SRS-BRL-03]
       x-decision-status: proposed
@@ -335,6 +349,7 @@ paths:
     post:
       tags: [Orders]
       operationId: createPrescription
+      x-required-permission: CREATE_PRESCRIPTION
       summary: Create a prescription (INT-CLN-03)
       x-requirements: [INT-CLN-03, FR-CLN-05, BR-CLN-03, SRS-BRL-03, SRS-INT-28]
       x-decision-status: proposed
@@ -372,6 +387,7 @@ paths:
     post:
       tags: [Orders]
       operationId: createLabRequest
+      x-required-permission: CREATE_LAB_REQUEST
       summary: Request a lab test (INT-CLN-04)
       x-requirements: [INT-CLN-04, FR-CLN-06, BR-CLN-04, SRS-BRL-03]
       x-decision-status: proposed
@@ -407,6 +423,7 @@ paths:
     post:
       tags: [Orders]
       operationId: createReferral
+      x-required-permission: CREATE_REFERRAL
       summary: Refer the patient (FR-CLN-07)
       x-requirements: [FR-CLN-07, SRS-BRL-03]
       x-decision-status: proposed
@@ -492,6 +509,7 @@ paths:
     get:
       tags: [ICD-10]
       operationId: searchIcdCodes
+      x-required-permission: SEARCH_ICD10
       summary: Search the ICD-10 catalogue
       x-requirements: [FR-CLN-03, OD-CLN-003]
       x-decision-status: proposed

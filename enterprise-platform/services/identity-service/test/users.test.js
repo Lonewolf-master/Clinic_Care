@@ -224,14 +224,52 @@ describe('PUT /api/v1/users/{id}', () => {
     expect(row.permissions).not.toContain('REPORT_PHARMACY');
     expect(row.permissions).toEqual(expect.arrayContaining(['MANAGE_FORMULARY', 'CONFIGURE_SCHEDULE', 'VIEW_PRESCRIPTIONS']));
     expect(row.permissions.filter((c) => c === 'VIEW_FORMULARY')).toHaveLength(1);
-    // Same set as the app computes, possibly in another order: not an access change.
-    expect([...row.permissions].sort()).toEqual([...effectivePermissions(['ADMIN', 'PHARMACY'], ['REPORT_PHARMACY'])].sort());
+    // Later migrations run too in a real deploy (011 adds the clinical codes): afterwards the stored set equals what
+    // the app computes, possibly in another order, which is not an access change.
+    const sql011 = readFileSync(new URL('../migrations/011_clinical_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(sql011.slice(sql011.indexOf('UPDATE users u')));
+    const after = (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [multi.user_id])).rows[0].permissions;
+    expect([...after].sort()).toEqual([...effectivePermissions(['ADMIN', 'PHARMACY'], ['REPORT_PHARMACY'])].sort());
 
     const multiToken = await tokenFor('admin_pharm');
     expect((await as(multiToken).put(`/api/v1/users/${multi.user_id}`, { fullName: 'Admin Pharm Renamed' })).status).toBe(200);
     expect((await as(adminToken).put(`/api/v1/users/${multi.user_id}`, { fullName: 'Admin Pharm Again' })).status).toBe(200);
     expect((await as(multiToken).get('/api/v1/users')).status).toBe(200); // still signed in
     expect(await auditRows(pool, 'ROLE_CHANGED')).toHaveLength(0);
+  });
+
+  it('clinical-svc grants: DOCTOR and NURSE get their clinical actions, ADMIN only unlock, RECEPTION none', () => {
+    const clinical = (profile) => resolveProfiles([profile]).permissions.filter((c) => PERMISSIONS.find((x) => x.code === c)?.portal === 'clinical');
+    expect(clinical('DOCTOR')).toEqual(['CREATE_ENCOUNTER', 'VIEW_ENCOUNTER', 'WRITE_SOAP', 'RECORD_VITALS', 'MANAGE_DIAGNOSES', 'SEARCH_ICD10',
+      'CREATE_PRESCRIPTION', 'CREATE_LAB_REQUEST', 'CREATE_REFERRAL', 'FINALISE_ENCOUNTER']);
+    expect(clinical('NURSE')).toEqual(['VIEW_ENCOUNTER', 'RECORD_VITALS', 'SEARCH_ICD10']);
+    expect(clinical('ADMIN')).toEqual(['UNLOCK_ENCOUNTER']);
+    expect(clinical('RECEPTION')).toEqual([]);
+    expect(clinical('LABORATORY')).toEqual([]);
+  });
+
+  it('migration 011 backfill: existing doctors and nurses gain clinical codes, denials are kept, the set matches the app', async () => {
+    const doc = await createUser(pool, { username: 'doctor_old', role: 'DOCTOR' });
+    const nurse = await createUser(pool, { username: 'nurse_old', role: 'NURSE' });
+    const clinicalCodes = new Set(PERMISSIONS.filter((x) => x.portal === 'clinical').map((x) => x.code));
+    // Pre-011 state: the bundles without clinical codes; the doctor has CREATE_REFERRAL denied.
+    for (const [u, profile, denied] of [[doc, 'DOCTOR', ['CREATE_REFERRAL']], [nurse, 'NURSE', []]]) {
+      const old = resolveProfiles([profile]).permissions.filter((c) => !clinicalCodes.has(c));
+      await pool.query('UPDATE users SET permissions = $2, denied_permissions = $3 WHERE user_id = $1', [u.user_id, old, denied]);
+    }
+    const adminBefore = resolveProfiles(['ADMIN']).permissions.filter((c) => c !== 'UNLOCK_ENCOUNTER');
+    await pool.query('UPDATE users SET permissions = $2 WHERE user_id = $1', [admin.user_id, adminBefore]);
+
+    const sql = readFileSync(new URL('../migrations/011_clinical_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(sql.slice(sql.indexOf('UPDATE users u')));
+    await pool.query(sql.slice(sql.indexOf('UPDATE users u'))); // repeat-safe
+
+    const perms = async (id) => (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [id])).rows[0].permissions;
+    expect([...(await perms(doc.user_id))].sort()).toEqual([...effectivePermissions(['DOCTOR'], ['CREATE_REFERRAL'])].sort());
+    expect(await perms(doc.user_id)).not.toContain('CREATE_REFERRAL');
+    expect([...(await perms(nurse.user_id))].sort()).toEqual([...effectivePermissions(['NURSE'])].sort());
+    expect([...(await perms(admin.user_id))].sort()).toEqual([...effectivePermissions(['ADMIN'])].sort());
+    expect(decodeJwt(await tokenFor('doctor_old')).permissions).toContain('CREATE_ENCOUNTER');
   });
 
   it('two Admins demoting each other at the same moment: one wins, one active Admin always remains', async () => {
