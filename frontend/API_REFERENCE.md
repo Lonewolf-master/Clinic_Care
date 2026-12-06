@@ -89,14 +89,21 @@ the checked-in OpenAPI definition, which describes `name`, `status`, `fromDate`,
 and `toDate` filters and a `data.items` response. Confirm the deployed contract
 before relying on the search UI against a different PatientService version.
 
+The Gateway rewrites the staff prefix `/api/v1/PatientServices` to the mounted
+PatientService route `/api/v1/patients`. The separate `/api/v1/patient-auth`
+and `/api/v1/patient-portal` prefixes are forwarded unchanged.
+
 The patient-registration tab targets the current PatientService implementation.
 It requires first/last name, date of birth, sex, primary phone, next-of-kin
 name/phone, and village/neighbourhood; additional contact and patient details
 are optional. A duplicate response presents candidates and permits selecting
 an existing record only; the UI does not offer a new-record override, merge,
-or link action. This runtime body and duplicate response differ from the
-checked-in OpenAPI definition and should be reconciled before using a different
-PatientService version.
+or link action. The frontend resends the exact fields from the original
+submission, and the service rechecks the selected record against them: HTTP 200
+confirms the same patient ID was selected, HTTP 201 means a new record was
+created, and a stale selection returns HTTP 409 without creating a patient.
+The registration operation in the checked-in OpenAPI definition documents
+this runtime contract.
 
 ### M2 — Appointment & Queue
 

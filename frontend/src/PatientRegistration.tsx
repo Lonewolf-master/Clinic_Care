@@ -260,7 +260,7 @@ function readCandidates(details: unknown): DuplicateCandidate[] {
   return details.candidates.map(parseCandidate);
 }
 
-function patientResult(payload: unknown, existing: boolean, language: Language): RegistrationResult {
+function patientResult(payload: unknown, language: Language): Omit<RegistrationResult, 'existing'> {
   if (!isRecord(payload) || payload.status !== 'success' || !isRecord(payload.data)) {
     throw new Error(copy[language].acceptedUnconfirmed);
   }
@@ -275,7 +275,6 @@ function patientResult(payload: unknown, existing: boolean, language: Language):
     patientId: data.patientId,
     clinicId: data.clinicId,
     name,
-    existing,
   };
 }
 
@@ -293,6 +292,7 @@ export function PatientRegistrationPage({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [candidates, setCandidates] = useState<DuplicateCandidate[] | null>(null);
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
+  const [pendingSubmission, setPendingSubmission] = useState<Record<string, unknown> | null>(null);
   const [success, setSuccess] = useState<RegistrationResult | null>(null);
 
   function updateField(field: keyof RegistrationForm, value: string) {
@@ -305,13 +305,10 @@ export function PatientRegistrationPage({
     setError('');
   }
 
-  function requestBody(existingPatientId?: string) {
+  function requestBody(values: RegistrationForm) {
     const body: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(form)) {
+    for (const [field, value] of Object.entries(values)) {
       if (value.trim()) body[field] = value.trim();
-    }
-    if (existingPatientId) {
-      body.duplicateResolution = { decision: 'USE_EXISTING', existingPatientId };
     }
     return body;
   }
@@ -320,12 +317,26 @@ export function PatientRegistrationPage({
     setLoading(true);
     setError('');
     setFieldErrors({});
+    const submission = existingPatientId ? pendingSubmission : requestBody(form);
+    if (!submission) {
+      setError(text.invalidResponse);
+      setLoading(false);
+      return;
+    }
     const token = sessionStorage.getItem(ACCESS_TOKEN_KEY);
     if (!token) {
       setError(text.noToken);
       setLoading(false);
       return;
     }
+
+    if (!existingPatientId) setPendingSubmission(submission);
+    const body = existingPatientId
+      ? {
+        ...submission,
+        duplicateResolution: { decision: 'USE_EXISTING', existingPatientId },
+      }
+      : submission;
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/PatientServices`, {
@@ -336,11 +347,17 @@ export function PatientRegistrationPage({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(requestBody(existingPatientId)),
+        body: JSON.stringify(body),
       });
       const payload: unknown = await response.json().catch(() => null);
       if (!response.ok) {
         const apiError = getError(payload, response.status, language);
+        if (response.status === 409 && apiError.code === 'ERR_STALE_DUPLICATE_SELECTION') {
+          setCandidates(null);
+          setSelectedCandidateId('');
+          setError(apiError.message);
+          return;
+        }
         if (response.status === 409 && apiError.code === 'ERR_DUPLICATE_CANDIDATES') {
           try {
             const found = readCandidates(apiError.details);
@@ -358,9 +375,20 @@ export function PatientRegistrationPage({
         return;
       }
 
+      if (response.status !== 200 && response.status !== 201) {
+        setError(text.invalidResponse);
+        return;
+      }
+
       try {
-        setSuccess(patientResult(payload, Boolean(existingPatientId), language));
+        const result = patientResult(payload, language);
+        if (response.status === 200 && (!existingPatientId || result.patientId !== existingPatientId)) {
+          setError(text.invalidResponse);
+          return;
+        }
+        setSuccess({ ...result, existing: response.status === 200 });
         setCandidates(null);
+        setSelectedCandidateId('');
       } catch {
         setError(text.acceptedUnconfirmed);
       }
@@ -387,6 +415,7 @@ export function PatientRegistrationPage({
     setFieldErrors({});
     setCandidates(null);
     setSelectedCandidateId('');
+    setPendingSubmission(null);
     setSuccess(null);
     setError('');
   }
