@@ -15,6 +15,17 @@ describe('security utility behavior', () => {
     expect(() => readConfig({ ...valid, PATIENT_JWT_SECRET: valid.STAFF_JWT_SECRET })).toThrow();
     expect(() => readConfig({ ...valid, OTP_HMAC_SECRET: 'tiny' })).toThrow();
   });
+  it('requires a valid Identity JWKS issuer in production', () => {
+    const production = {
+      ...valid,
+      NODE_ENV: 'production',
+      JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+      JWT_ISSUER: 'identity-svc'
+    };
+    expect(readConfig(production)).toMatchObject({ jwksUrl: production.JWKS_URL, jwtIssuer: 'identity-svc' });
+    expect(() => readConfig({ ...production, JWKS_URL: 'file:///etc/passwd' })).toThrow('JWKS_URL');
+    expect(() => readConfig({ ...production, JWT_ISSUER: '' })).toThrow('JWT_ISSUER');
+  });
   it('parses and safely serializes strict cookies', () => {
     expect(parseCookies('a=hello%20there; b=value')).toEqual({ a: 'hello there', b: 'value' });
     expect(serializeCookie('cc_staff_token', 'abc', { maxAge: 50 })).toContain('HttpOnly; SameSite=Strict');

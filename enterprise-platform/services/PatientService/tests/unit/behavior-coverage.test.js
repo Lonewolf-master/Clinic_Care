@@ -153,7 +153,7 @@ describe('configuration and in-memory adapter behavior', () => {
       [{ ...validEnv(), DB_DRIVER: 'sqlite' }, 'DB_DRIVER'],
       [{ ...validEnv(), DEFAULT_LANGUAGE: 'es' }, 'DEFAULT_LANGUAGE'],
       [{ ...validEnv(), CLINIC_TIMEZONE: 'Invalid/Zone' }, 'CLINIC_TIMEZONE'],
-      [{ ...validEnv(), NODE_ENV: 'production', BCRYPT_COST: '4' }, 'BCRYPT_COST']
+      [{ ...validEnv(), NODE_ENV: 'production', JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks', JWT_ISSUER: 'identity-svc', BCRYPT_COST: '4' }, 'BCRYPT_COST']
     ];
     for (const [env, message] of invalid) expect(() => readConfig(env)).toThrow(message);
   });

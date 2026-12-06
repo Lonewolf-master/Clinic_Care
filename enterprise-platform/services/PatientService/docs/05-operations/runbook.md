@@ -34,4 +34,6 @@ Send SIGTERM or SIGINT. The server stops the outbox timer, closes the HTTP serve
 
 ## Production readiness
 
+Production Compose deploys PatientService with the shared Postgres database and IdentityService JWKS. Configure distinct 64-character hexadecimal GitHub environment secrets `PROD_PATIENT_STAFF_JWT_SECRET`, `PROD_PATIENT_PATIENT_JWT_SECRET`, and `PROD_PATIENT_OTP_HMAC_SECRET` in the `production` environment; never put their values in source control. The deployment workflow derives the PatientService database URL from the existing Postgres settings.
+
 Before production traffic, replace stub integrations, provision least-privilege database roles, configure durable/shared photo storage, set up backups/restore tests and secret rotation, define audit retention/forwarding, configure monitoring/alerts, and verify performance on representative infrastructure. Do not treat `/health` as a readiness or dependency-health check.

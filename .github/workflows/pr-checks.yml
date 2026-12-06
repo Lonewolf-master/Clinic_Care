@@ -280,6 +280,16 @@ jobs:
           cache-from: type=gha,scope=api-gateway
           cache-to: type=gha,mode=max,scope=api-gateway
 
+      - name: Build PatientService Docker image tarball
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/PatientService
+          file: ./enterprise-platform/services/PatientService/Dockerfile
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-patient-service:${{ github.sha }}
+          outputs: type=docker,dest=/tmp/clinic-care-patient-service.tar
+          cache-from: type=gha,scope=patient-service
+          cache-to: type=gha,mode=max,scope=patient-service
+
       - name: Build Frontend Docker image tarball
         uses: docker/build-push-action@v6
         with:
@@ -315,6 +325,14 @@ jobs:
         with:
           scan-type: 'image'
           input: '/tmp/clinic-care-api-gateway.tar'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
+
+      - name: Scan PatientService Docker image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          scan-type: 'image'
+          input: '/tmp/clinic-care-patient-service.tar'
           severity: 'CRITICAL,HIGH'
           exit-code: '1'
 

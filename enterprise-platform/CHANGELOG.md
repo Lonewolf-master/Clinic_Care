@@ -4,6 +4,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ## [Unreleased]
 ### Added
+- Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and uses IdentityService JWKS for staff API tokens; portal JWTs and PatientService secrets remain separate.
 - Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
 ### Fixed
 - Removed the hardcoded `ipv4_address: 172.30.240.2` from `frontend` in `docker-compose.prod.yml` (`api-gateway` already trusts `172.30.240.0/24`), resolving Docker IPAM `Address already in use` collisions with the long-running `postgres` container on `clinic-internal`.
