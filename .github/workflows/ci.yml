@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('clinic-care-pr-{0}', github.event.pull_request.number) || (github.ref == 'refs/heads/main' && 'clinic-care-production' || format('clinic-care-ci-{0}', github.ref)) }}
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
 
@@ -29,7 +33,7 @@ jobs:
 
       - name: Install PatientService dependencies
         working-directory: enterprise-platform/services/PatientService
-        run: npm ci
+        run: npm ci --workspaces=false
 
       - name: Run PatientService tests
         working-directory: enterprise-platform/services/PatientService
@@ -40,9 +44,6 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: test-patient-service
     runs-on: ubuntu-latest
-    concurrency:
-      group: clinic-care-production
-      cancel-in-progress: false
     permissions:
       contents: read
       packages: write

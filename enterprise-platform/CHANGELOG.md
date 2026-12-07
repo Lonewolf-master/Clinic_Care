@@ -6,6 +6,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 ### Security
 - Replaced the shared PostgreSQL bootstrap credential with separate IdentityService and PatientService runtime/migration roles, injected Identity's pinned public signing key into PatientService, and aligned staff JWTs on the `cliniccare-staff-apis` audience.
 ### Changed
+- CI runs the PatientService unit, API, view, and security suites on pull requests and before production deployment; a failed test job prevents deployment.
 - Production migrations now run as controlled one-off deployment steps before application services start; PatientService's schema rename requires stopping old schema consumers first.
 ### Added
 - Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and verifies staff API tokens with pinned IdentityService key material; portal JWTs and PatientService secrets remain separate.

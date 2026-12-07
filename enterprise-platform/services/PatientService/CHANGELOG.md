@@ -3,6 +3,8 @@
 All notable changes to **PatientService** will be documented in this file.
 
 ## [Unreleased]
+### Changed
+- CI runs the PatientService unit, API, view, and security suites on pull requests and before production deployment; a failed test job prevents deployment.
 ### Database
 - Documented migration 005's two-schema production cutover, required stop/order, and rollback/forward-recovery procedure.
 - Made migration 001 skip already-provisioned extension/schemas, allowing the schema-scoped migrator to run without database-level `CREATE` privileges.
