@@ -8,6 +8,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 ### Changed
 - CI runs the PatientService unit, API, view, and security suites on pull requests and before production deployment; a failed test job prevents deployment.
 - Production migrations now run as controlled one-off deployment steps before application services start; PatientService's schema rename requires stopping old schema consumers first.
+- Production deploy refuses a superseded release: the deploy job's first step reads the current tip of `main` and fails, before any image build, migration, or host access, when the run's commit is no longer that tip. Concurrency queues `main` runs but does not order them, and the job-level `if` is evaluated too early to hold the check, so a run that was superseded while waiting could previously deploy an older SHA over a newer release. No API, schema or runtime configuration change.
 ### Added
 - Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and verifies staff API tokens with pinned IdentityService key material; portal JWTs and PatientService secrets remain separate.
 - Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
