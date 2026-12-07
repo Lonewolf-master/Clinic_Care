@@ -15,6 +15,22 @@ function withPlatformNames(env) {
   };
 }
 
+/**
+ * DATABASE_TLS_DISABLED_HOST names the one database host allowed without TLS (docker-compose's local `postgres`).
+ * Any other host, or a URL that asks for TLS itself, keeps verified TLS: pointing DATABASE_URL at Neon or another
+ * external server never inherits the local exception. Shared by the service and the migration job.
+ */
+export function databaseTlsFor(databaseUrl, env) {
+  const sslmode = databaseUrl.searchParams.get('sslmode');
+  const tlsRequested = ['require', 'verify-ca', 'verify-full'].includes(sslmode);
+  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
+  const databaseTls = tlsRequested || !plaintextHost || databaseUrl.hostname !== plaintextHost;
+  if (databaseTls && !tlsRequested) {
+    throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
+  }
+  return databaseTls;
+}
+
 export function loadConfig(rawEnv = process.env) {
   const env = withPlatformNames(rawEnv);
   const missing = REQUIRED.filter((key) => !env[key]?.trim());
@@ -31,16 +47,7 @@ export function loadConfig(rawEnv = process.env) {
   if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) || !databaseUrl.hostname || databaseUrl.pathname.length < 2) {
     throw new Error('DATABASE_URL must use PostgreSQL');
   }
-  // DATABASE_TLS_DISABLED_HOST names the one database host allowed without TLS (docker-compose's local `postgres`).
-  // Any other host, or a URL that asks for TLS itself, keeps verified TLS: pointing DATABASE_URL at Neon or another
-  // external server never inherits the local exception.
-  const sslmode = databaseUrl.searchParams.get('sslmode');
-  const tlsRequested = ['require', 'verify-ca', 'verify-full'].includes(sslmode);
-  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
-  const databaseTls = tlsRequested || !plaintextHost || databaseUrl.hostname !== plaintextHost;
-  if (databaseTls && !tlsRequested) {
-    throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
-  }
+  const databaseTls = databaseTlsFor(databaseUrl, env);
 
   const port = Number(env.PORT || 3007);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {

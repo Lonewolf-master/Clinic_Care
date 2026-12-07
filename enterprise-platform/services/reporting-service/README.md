@@ -25,10 +25,15 @@ Copy-Item .env.example .env
 Set the required values in `.env` using approved development services; never commit or paste secrets. Apply the migration only to an isolated database after review:
 
 ```powershell
-psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_reporting_read_model.sql
+node src/db/migrate-cli.js
 ```
 
-`psql` does not load `.env`; provide `$env:DATABASE_URL` separately through a secure local environment. Then run:
+The runner applies `migrations/NNN_*.sql` in order, once each, and records name and checksum in
+`public.reporting_schema_migrations` (an edited, already-applied file stops the run). A database where
+`001_reporting_read_model.sql` was applied earlier with `psql` is recorded, not re-run. It reads `DATABASE_URL` (and
+`DATABASE_TLS_DISABLED_HOST`) from the environment, not from `.env`; provide them through a secure local environment.
+Under the root docker-compose stack, the one-shot `reporting-service-migrate` job runs it before reporting-service
+starts. Outside that disposable local stack, run it only as the reviewed migration step. Then run:
 
 ```powershell
 npm test

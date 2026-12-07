@@ -187,8 +187,6 @@ services:
       # Only this host may be reached without TLS: the local compose postgres. A REPORTING_DATABASE_URL pointing anywhere
       # else (Neon…) still needs sslmode=require or stronger and gets verified TLS.
       DATABASE_TLS_DISABLED_HOST: postgres
-      DB_SCHEMA: reporting_svc
-      RUN_MIGRATIONS: "true"
       # reporting-service refuses public Swagger docs when NODE_ENV=production.
       API_DOCS_ENABLED: ${REPORTING_API_DOCS_ENABLED:-false}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -204,6 +202,23 @@ services:
         condition: service_healthy
       identity-service:
         condition: service_started
+      reporting-service-migrate:
+        condition: service_completed_successfully
+    networks:
+      - enterprise-net
+
+  # One-shot local migration job: creates the reporting read model (migrations/*.sql) before reporting-service
+  # starts. Outside this disposable local stack, apply migrations through the reviewed process in the README.
+  reporting-service-migrate:
+    build: ./services/reporting-service
+    command: ["node", "src/db/migrate-cli.js"]
+    restart: "no"
+    environment:
+      DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_TLS_DISABLED_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - enterprise-net
 
