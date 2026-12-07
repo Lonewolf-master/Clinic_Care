@@ -775,6 +775,43 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
+  /api/v1/users/me/avatar:
+    patch:
+      tags: [Users]
+      operationId: updateMyAvatar
+      summary: Update the authenticated user's avatar
+      x-requirements: [FR-IDN-05]
+      x-decision-status: proposed
+      description: |
+        Authenticated user endpoint. Updates only the current caller's avatar reference and returns the updated
+        synthetic avatar metadata. The caller cannot update another user's avatar. **Changes state** and records
+        an append-only audit entry; `avatarUrl` must be an allowed data URI or application-managed URL.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [avatarUrl]
+              properties:
+                avatarUrl:
+                  type: string
+                  maxLength: 2048
+                  description: Application-managed avatar URL or approved data URI.
+              example: { avatarUrl: 'https://example.org/avatars/synthetic-nurse.png' }
+      responses:
+        '200':
+          description: Avatar updated for the authenticated user.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/AuthRequired' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
   /api/v1/users/{id}/invitation:
     parameters:
       - { $ref: '#/components/parameters/UserId' }

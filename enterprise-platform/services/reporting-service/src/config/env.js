@@ -24,7 +24,8 @@ export function loadConfig(env = process.env) {
   if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) || !databaseUrl.hostname || databaseUrl.pathname.length < 2) {
     throw new Error('DATABASE_URL must use PostgreSQL');
   }
-  if (!['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
+  const sslMode = databaseUrl.searchParams.get('sslmode');
+  if (env.NODE_ENV === 'production' && !['require', 'verify-ca', 'verify-full'].includes(sslMode)) {
     throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
   }
 
@@ -39,7 +40,7 @@ export function loadConfig(env = process.env) {
   } catch {
     throw new Error('JWT_JWKS_URL must be a valid URL');
   }
-  if (jwksUrl.protocol !== 'https:' && !(jwksUrl.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(jwksUrl.hostname))) {
+  if (jwksUrl.protocol !== 'https:' && !(jwksUrl.protocol === 'http:' && ['localhost', '127.0.0.1', 'identity-service'].includes(jwksUrl.hostname))) {
     throw new Error('JWT_JWKS_URL must use HTTPS except for localhost development');
   }
 

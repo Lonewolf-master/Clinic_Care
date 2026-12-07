@@ -99,10 +99,73 @@ export async function findUserByIdentifier(pool, identifier) {
 }
 
 /**
+ * Requests a password reset. Unknown identifiers receive the same public response.
+ */
+export async function requestPasswordReset(deps, { identifier, deliveryMethod }, audit) {
+  const { user, identifierType, matchedValue } = await findUserByIdentifier(deps.pool, String(identifier || '').trim());
+
+  if (!user) {
+    await recordAudit(deps.pool, {
+      ...deps.audit,
+      ...audit,
+      action: 'PASSWORD_RESET_REQUESTED_UNKNOWN',
+      resourceType: 'USER',
+      resourceId: null,
+      outcome: 'SUCCESS',
+      details: { identifierType: 'unknown' },
+    });
+    return { resetRequested: true, maskedDestination: null };
+  }
+
+  const channel = String(deliveryMethod || '').trim().toUpperCase()
+    || (identifierType === 'email' ? 'EMAIL' : 'SMS');
+  const destination = channel === 'EMAIL' ? user.email : user.phone;
+  if (!destination) {
+    return { resetRequested: true, maskedDestination: null };
+  }
+
+  const otp = generateOtpCode();
+  const created = await createPasswordResetToken(deps, {
+    user,
+    deliveryMethod: channel,
+    destination,
+    otp,
+    config: deps.config,
+  });
+
+  const delivery = await deliverOtp(deps.config, {
+    channel,
+    recipient: destination,
+    otp,
+    fullName: user.full_name,
+    maskedDestination: created.maskedDestination,
+  });
+
+  await recordAudit(deps.pool, {
+    ...deps.audit,
+    ...audit,
+    actorId: user.user_id,
+    actorRole: user.role,
+    action: 'PASSWORD_RESET_DELIVERY_RECORDED',
+    resourceType: 'USER',
+    resourceId: user.user_id,
+    outcome: delivery.status === 'accepted' ? 'SUCCESS' : 'FAILURE',
+    details: { channel, deliveryStatus: delivery.status, failureCode: delivery.failureCode },
+  });
+
+  return {
+    resetRequested: true,
+    resetToken: created.resetToken,
+    maskedDestination: created.maskedDestination,
+    deliveryStatus: delivery.status,
+  };
+}
+
+/**
  * Creates a password reset token and persists it.
  * Returns the reset token and related metadata.
  */
-export async function createPasswordResetToken(deps, { user, deliveryMethod, destination, config }) {
+export async function createPasswordResetToken(deps, { user, deliveryMethod, destination, otp, config }) {
   const resetToken = newResetToken();
   const tokenHash = hashResetToken(resetToken);
   const expiresAt = new Date(Date.now() + config.otp.ttlSec * 1000);
@@ -112,7 +175,7 @@ export async function createPasswordResetToken(deps, { user, deliveryMethod, des
     // Invalidate any existing unconsumed tokens for this user
     await client.query(
       `UPDATE password_reset_tokens
-         SET revoked_at = NOW()
+         SET consumed_at = NOW()
        WHERE user_id = $1 AND consumed_at IS NULL`,
       [user.user_id]
     );
@@ -120,9 +183,9 @@ export async function createPasswordResetToken(deps, { user, deliveryMethod, des
     // Insert new token
     await client.query(
       `INSERT INTO password_reset_tokens
-         (user_id, token_hash, delivery_method, destination, masked_destination, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [user.user_id, tokenHash, deliveryMethod, destination, maskedDest, expiresAt]
+         (user_id, token_hash, otp_hash, delivery_method, destination, masked_destination, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [user.user_id, tokenHash, crypto.createHash('sha256').update(String(otp)).digest('hex'), deliveryMethod, destination, maskedDest, expiresAt]
     );
 
     // Record audit
@@ -214,19 +277,11 @@ export async function verifyResetCode(deps, { resetToken, code, config }) {
       [token.token_id]
     );
 
-    // Verify OTP - the OTP is embedded in the resetToken JWT claims or we need to store it
-    // For simplicity, we'll store the OTP in the token claims when generating
-    // Actually, let's extract the OTP from the reset token
-    // The resetToken is a JWT that contains the OTP in its claims
-    let otpFromToken;
-    try {
-      const payload = JSON.parse(Buffer.from(resetToken.split('.')[1], 'base64url').toString());
-      otpFromToken = payload.otp;
-    } catch {
-      throw new AppError(400, 'ERR_OTP_INVALID', 'INVALID_TOKEN');
-    }
-
-    if (String(code).trim() !== String(otpFromToken).trim()) {
+    const suppliedHash = crypto.createHash('sha256').update(String(code).trim()).digest();
+    const storedHash = token.otp_hash
+      ? Buffer.from(token.otp_hash, 'hex')
+      : Buffer.alloc(32);
+    if (suppliedHash.length !== storedHash.length || !crypto.timingSafeEqual(suppliedHash, storedHash)) {
       await recordAudit(deps.pool, {
         ...deps.audit,
         action: 'PASSWORD_RESET_VERIFY_FAILED',
@@ -319,9 +374,9 @@ export async function resendResetCode(deps, { resetToken, config }) {
     // Update the existing token (invalidate old, create new)
     await client.query(
       `UPDATE password_reset_tokens
-         SET token_hash = $2, expires_at = $3, attempts = 0, resends = resends + 1
+         SET token_hash = $2, otp_hash = $3, expires_at = $4, attempts = 0, resends = resends + 1
        WHERE token_id = $1`,
-      [token.token_id, newTokenHash, newExpiresAt]
+      [token.token_id, newTokenHash, crypto.createHash('sha256').update(String(newOtp)).digest('hex'), newExpiresAt]
     );
 
     await recordAudit(client, {

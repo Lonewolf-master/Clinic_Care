@@ -152,6 +152,7 @@ export function IdentityEntry({
       setError('The passwords do not match.');
       return;
     }
+
     setBusy(true);
     try {
       if (mode === 'activate') {
@@ -161,7 +162,10 @@ export function IdentityEntry({
         setPassword('');
         setConfirmation('');
         navigate('/', { replace: true });
-      } else if (mode === 'mfa') {
+        return;
+      }
+
+      if (mode === 'mfa') {
         if (!mfaEnrolled && !mfaSetup) {
           const setup = await identityRequest<{ secret: string; otpauthUri: string }>(
             '/api/v1/auth/mfa/setup',
@@ -170,18 +174,22 @@ export function IdentityEntry({
           );
           setMfaSetup(setup);
           setMessage('Add this account to your authenticator app, then enter its 6-digit code.');
-        } else {
-          const result = await identityRequest<{
-            accessToken?: string;
-            refreshToken?: string;
-            user?: IdentityUser;
-          }>('/api/v1/auth/mfa/verify', undefined, { challengeToken, code: mfaCode });
-          if (!result.accessToken || !result.user) throw new Error('The identity service did not return an authenticated session.');
-          saveIdentityTokens(result);
-          onAuthenticated(result.user);
-          navigate('/', { replace: true });
+          return;
         }
-      } else if (mode === 'change-password') {
+
+        const result = await identityRequest<{
+          accessToken?: string;
+          refreshToken?: string;
+          user?: IdentityUser;
+        }>('/api/v1/auth/mfa/verify', undefined, { challengeToken, code: mfaCode });
+        if (!result.accessToken || !result.user) throw new Error('The identity service did not return an authenticated session.');
+        saveIdentityTokens(result);
+        onAuthenticated(result.user);
+        navigate('/', { replace: true });
+        return;
+      }
+
+      if (mode === 'change-password') {
         const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
         const result = await identityRequest<{
           accessToken?: string;
@@ -191,95 +199,60 @@ export function IdentityEntry({
         if (!result.accessToken || !result.user) throw new Error('The identity service did not return a new session.');
         saveIdentityTokens(result);
         onAuthenticated(result.user);
-      } else if (mode === 'forgot-password') {
-        if (!forgotResetSession) {
-          if (!forgotDelivery || !forgotIdentifier) {
-            setError('Please select a delivery method and enter your email or phone number.');
-            setBusy(false);
-            return;
-          }
-          try {
-            const result = await identityRequest<{
-              resetToken?: string;
-              maskedDestination?: string;
-              expiresIn?: number;
-            }>('/api/v1/auth/forgot-password', undefined, {
-              identifier: forgotIdentifier,
-              deliveryMethod: forgotDelivery,
-            });
-            setForgotResetSession(result.resetToken ?? null);
-            setForgotResendCount(0);
-            // Start 2-minute timeout
-            const timeoutId = setTimeout(() => setForgotTimeout(null), 120000);
-            setForgotTimeout(timeoutId);
-            setMessage(`A 6-digit verification code has been sent to ${forgotDelivery === 'email' ? 'your email' : 'your SMS'}.`);
-          } catch (requestError) {
-            setError(requestError instanceof Error ? requestError.message : 'Unable to complete the request.');
-          } finally {
-            setBusy(false);
-          }
-          return;
-        }
+        return;
+      }
 
-        // Step 2: Verify OTP code
-        if (!forgotOtp) {
-          setError('Please enter the verification code you received.');
-          setBusy(false);
-          return;
-        }
-        try {
-          const result = await identityRequest<{
-            resetSessionToken?: string;
-            expiresIn?: number;
-          }>('/api/v1/auth/verify-reset-code', undefined, {
-            resetToken: forgotResetSession!,
-            code: forgotOtp,
+      if (mode === 'forgot-password') {
+        if (!forgotResetSession) {
+          if (!forgotDelivery || !forgotIdentifier) throw new Error('Please select a delivery method and enter your email or phone number.');
+          const result = await identityRequest<{ resetToken?: string }>('/api/v1/auth/forgot-password', undefined, {
+            identifier: forgotIdentifier,
+            deliveryMethod: forgotDelivery,
           });
-          setForgotResetSession(result.resetSessionToken ?? null);
-          // Restart 2-minute timeout after verification
+          if (!result.resetToken) throw new Error('The identity service did not return a reset token.');
+          setForgotResetSession(result.resetToken);
+          setForgotResendCount(0);
           const timeoutId = setTimeout(() => setForgotTimeout(null), 120000);
           setForgotTimeout(timeoutId);
-          setMessage('Code verified. Enter your new password below.');
-        } catch (requestError) {
-          const err = requestError instanceof Error ? requestError.message : 'Unable to complete the request.';
-          setError(err);
-          // Increment resend count if under limit
-          if (forgotResendCount < 2) {
-            setForgotResendCount(prev => prev + 1);
-          }
-        } finally {
-          setBusy(false);
+          setMessage(`A 6-digit verification code has been sent to ${forgotDelivery === 'email' ? 'your email' : 'your SMS'}.`);
+          return;
         }
-        return;
-      }
 
-      // Step 3: Reset password with session token
-      if (!forgotResetSession || !forgotNewPassword || forgotNewPassword !== forgotConfirmPassword) {
-        setError('Please enter a new password and confirm it (they must match).');
-        setBusy(false);
-        return;
-      }
-      if (forgotNewPassword.length < 8) {
-        setError('Password must be at least 8 characters.');
-        setBusy(false);
-        return;
-      }
-      try {
-        const result = await identityRequest<{
-          accessToken?: string;
-          refreshToken?: string;
-          user?: IdentityUser;
-        }>('/api/v1/auth/reset-password', undefined, {
+        if (!forgotOtp) throw new Error('Please enter the verification code you received.');
+
+        if (!forgotNewPassword) {
+          const result = await identityRequest<{ resetSessionToken?: string }>(
+            '/api/v1/auth/verify-reset-code',
+            undefined,
+            { resetToken: forgotResetSession, code: forgotOtp },
+          );
+          if (!result.resetSessionToken) throw new Error('The identity service did not return a reset session token.');
+          setForgotResetSession(result.resetSessionToken);
+          setForgotOtp('');
+          setMessage('Code verified. Enter your new password below.');
+          return;
+        }
+
+        if (!forgotConfirmPassword || forgotNewPassword !== forgotConfirmPassword) {
+          throw new Error('Please enter a new password and confirm it (they must match).');
+        }
+        if (forgotNewPassword.length < 8) throw new Error('Password must be at least 8 characters.');
+
+        await identityRequest('/api/v1/auth/reset-password', undefined, {
           resetSessionToken: forgotResetSession,
           newPassword: forgotNewPassword,
         });
-        saveIdentityTokens(result);
-        onAuthenticated(result.user);
-        navigate('/', { replace: true });
-      } catch (requestError) {
-        setError(requestError instanceof Error ? requestError.message : 'Unable to complete the request.');
+        setMode('login');
+        setPassword('');
+        setConfirmation('');
+        setForgotResetSession(null);
+        setForgotOtp('');
+        setForgotNewPassword('');
+        setForgotConfirmPassword('');
+        setMessage('Password reset complete. Sign in with your new password.');
+        return;
       }
-    } else {
+
       const result = await identityRequest<{
         accessToken?: string;
         refreshToken?: string;
@@ -313,8 +286,7 @@ export function IdentityEntry({
         onAuthenticated(result.user);
         navigate('/', { replace: true });
       }
-    }
-    catch (requestError) {
+    } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to complete the request.');
     } finally {
       setBusy(false);
@@ -599,15 +571,7 @@ export function IdentityEntry({
                   {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
                 </div>
               )}
-              <div className="identity-modal-actions">
-                <button className="button button-secondary" type="button" onClick={() => setFormOpen(false)}>Cancel</button>
-                {invite?.invitation?.activationUrl ? (
-                  <button className="button button-primary" type="button" onClick={() => setFormOpen(false)}>Done</button>
-                ) : (
-                  <button className="button button-primary" disabled={busy || (!editingUser && !selectedProfiles.length)} type="submit">{busy ? 'Saving…' : editingUser ? 'Save access' : 'Create account & invite'}</button>
-                )}
-              </div>
-            </form>
+            </div>
           )}
           {mode === 'login' && invitationToken && (
             <p className="identity-link-note">Invitation detected. Finish activation using the link you received.</p>
@@ -615,6 +579,7 @@ export function IdentityEntry({
           {mode === 'activate' && !invitationToken && (
             <p className="identity-alert identity-alert-error" role="alert">This invitation link is missing its token.</p>
           )}
+        </form>
           {mode === 'login' && (
             <p className="identity-footnote">Accounts and workspace access are provisioned by your ClinicCare administrator.</p>
           )}
@@ -625,390 +590,12 @@ export function IdentityEntry({
           <h2>Connected care starts with the right access.</h2>
           <p>Your assigned profiles determine which workspaces and actions are available to you.</p>
         </aside>
-      </section>
-      <nav className="admin-tabs" aria-label="Administration sections">
-        <button type="button" className={activeTab === 'users' ? 'active' : ''} onClick={() => setActiveTab('users')}>People & access</button>
-        <button type="button" className={activeTab === 'audit' ? 'active' : ''} onClick={() => {
-          setActiveTab('audit');
-          loadAudit().catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : 'Unable to load audit history.'));
-        }}>Audit history</button>
-        <button type="button" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>User Settings</button>
-        {activeTab === 'users' && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
-      </nav>
 
-      {loading ? <p className="admin-loading" role="status">Loading administration data…</p> : activeTab === 'users' ? (
-        <section className="admin-panel" aria-label="Registered users">
-          <div className="admin-panel-heading">
-            <div><h2>Registered users</h2><p>Profile permissions are restricted to the selected role bundles.</p></div>
-            <label className="admin-search"><span className="sr-only">Search users</span><input placeholder="Search name or username" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
-          </div>
-          <div className="admin-table-scroll">
-            <table className="admin-users-table">
-              <thead><tr><th>Staff member</th><th>Avatar</th><th>Profiles</th><th>Activation</th><th>Account</th><th>Actions</th></tr></thead>
-              <tbody>
-                {filteredUsers.map((item) => (
-                  <tr key={item.userId}>
-                    <td>
-                      <strong>{item.fullName}</strong>
-                      <small>{item.username} · {item.email || item.phone || 'No contact address'}</small>
-                      {item.avatarUrl ? (
-                        <img src={item.avatarUrl} alt="" className="avatar-thumb" />
-                      ) : (
-                        <div className="avatar-placeholder">👤</div>
-                      )}
-                    </td>
-                    <td><div className="admin-profile-pills">{item.profiles.map((profile) => <span key={profile}>{profile}</span>)}</div></td>
-                    <td><span className={`status-pill status-${item.activationStatus.toLowerCase()}`}>{item.activationStatus}</span></td>
-                    <td><span className={`status-pill ${item.isActive ? 'status-active' : 'status-inactive'}`}>{item.isActive ? 'Active' : 'Inactive'}</span></td>
-                    <td><div className="admin-row-actions">
-                      <button type="button" className="text-button" onClick={() => startEdit(item)}>Edit access</button>
-                      {!item.isActive && <button type="button" className="text-button" disabled={busy} onClick={() => resend(item)}>Resend invite</button>}
-                      {item.userId !== user.userId && <button type="button" className="text-button" disabled={busy} onClick={() => toggleActive(item)}>{item.isActive ? 'Deactivate' : 'Activate'}</button>}
-                    </div></td>
-                  </tr>
-                ))}
-                {!filteredUsers.length && <tr><td colSpan={5} className="admin-empty">No users match this search.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="admin-pagination" aria-label="User pages">
-            <span>{userPagination.total} accounts · page {userPagination.page} of {userPagination.totalPages}</span>
-            <button type="button" className="button button-secondary" disabled={userPagination.page <= 1} onClick={() => loadUsers(userPagination.page - 1)}>Previous</button>
-            <button type="button" className="button button-secondary" disabled={userPagination.page >= userPagination.totalPages} onClick={() => loadUsers(userPagination.page + 1)}>Next</button>
-          </div>
-        </section>
-      ) : (
-        <section className="admin-panel" aria-label="Audit history">
-          <div className="admin-panel-heading"><div><h2>Audit history</h2><p>{auditPagination.total} events · append-only activity records.</p></div><button type="button" className="button button-secondary" onClick={() => void exportAudit()}>Export CSV</button></div>
-          <div className="admin-table-scroll">
-            <table className="admin-users-table admin-audit-table">
-              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th></tr></thead>
-              <tbody>
-                {auditRows.map((row, index) => (
-                  <tr key={String(row.auditId ?? row.id ?? index)}>
-                    <td>{String(row.createdAt ?? row.timestamp ?? '—')}</td><td>{String(row.actorUsername ?? row.actorId ?? row.userId ?? 'System')}</td>
-                    <td><strong>{String(row.action ?? '—')}</strong></td><td>{String(row.resourceType ?? '—')} {String(row.resourceId ?? '')}</td>
-                    <td>{String(row.outcome ?? 'SUCCESS')}</td>
-                  </tr>
-                ))}
-                {!auditRows.length && <tr><td colSpan={5} className="admin-empty">No audit events were returned.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="admin-pagination" aria-label="Audit pages">
-            <span>Page {auditPagination.page} of {auditPagination.totalPages}</span>
-            <button type="button" className="button button-secondary" disabled={auditPagination.page <= 1} onClick={() => loadAudit(auditPagination.page - 1)}>Previous</button>
-            <button type="button" className="button button-secondary" disabled={auditPagination.page >= auditPagination.totalPages} onClick={() => loadAudit(auditPagination.page + 1)}>Next</button>
-          </div>
-        </section>
-      )}
-
-      {formOpen && (
-        <div className="identity-modal-backdrop">
-          <section className="identity-modal" role="dialog" aria-modal="true" aria-labelledby="account-form-title">
-            <div className="identity-modal-heading">
-              <div><p className="eyebrow">{editingUser ? 'ACCESS CONTROL' : 'STAFF ONBOARDING'}</p><h2 id="account-form-title">{editingUser ? 'Edit staff access' : 'Create staff account'}</h2></div>
-              <button type="button" className="icon-button" aria-label="Close" onClick={() => setFormOpen(false)}>×</button>
-            </div>
-            {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-            <form onSubmit={submitUser}>
-              <div className="identity-form-grid">
-                {!editingUser && <label><span>Username</span><input autoComplete="off" required value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} /></label>}
-                <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>
-                <label><span>Email address</span><input type="email" required={!editingUser && form.deliveryChannel === 'EMAIL'} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-                <label><span>Phone number</span><input type="tel" required={!editingUser} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
-                {!editingUser && form.deliveryChannel === 'EMAIL' && !form.email && <p className="form-hint">Add an email address to send or prepare an email invitation.</p>}
-                {!editingUser && form.deliveryChannel === 'SMS' && !form.phone && <p className="form-hint">Add a phone number to send or prepare an SMS invitation.</p>}
-                <fieldset className="profile-picker">
-                  <legend>Assign profiles</legend>
-                  <p>Each profile grants its existing actions. Selecting multiple profiles combines those grants.</p>
-                  <div className="profile-picker-grid">
-                    {profiles.map((profile) => (
-                      <label className="profile-option" key={profile.id}>
-                        <input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} />
-                        <span><strong>{profile.name}</strong><small>{profile.roles.join(', ')} · {profile.permissions.length} actions</small></span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                {!!permissions.length && (
-                  <fieldset className="profile-picker permission-picker">
-                    <legend>Optional action restrictions</legend>
-                    <p>Uncheck selected actions to deny them. This cannot add actions outside the assigned profiles.</p>
-                    <div className="permission-list">
-                      {permissions.map((permission) => (
-                        <label key={permission.code}>
-                          <input type="checkbox" checked={!deniedPermissions.includes(permission.code)} onChange={() => toggleDenied(permission.code)} />
-                          <span>{permission.code}</span><small>{permission.portal}</small>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
-                {invite?.invitation?.activationUrl && (
-                  <div className="invitation-link-panel">
-                    <strong>One-use activation link</strong>
-                    <p>Expires {new Date(invite.invitation.expiresAt).toLocaleString()}. Refreshing the page will not extend its expiry.</p>
-                    <input aria-label="Activation link" readOnly value={invite.invitation.activationUrl} onFocus={(event) => event.currentTarget.select()} />
-                    <button type="button" className="text-button" onClick={() => void copyInvitationLink(invite.invitation!.activationUrl!)}>Copy link</button>
-                  </div>
-                )}
-              </div>
-              <div className="identity-modal-actions">
-                <button className="button button-secondary" type="button" onClick={() => setFormOpen(false)}>Cancel</button>
-                {invite?.invitation?.activationUrl ? (
-                  <button className="button button-primary" type="button" onClick={() => setFormOpen(false)}>Done</button>
-                ) : (
-                  <button className="button button-primary" disabled={busy || (!editingUser && !selectedProfiles.length)} type="submit">{busy ? 'Saving…' : editingUser ? 'Save access' : 'Create account & invite'}</button>
-                )}
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
-    </section>
-    <section className="admin-welcome">
-      <header className="admin-welcome">
-        <div>
-          <p className="eyebrow">CLINICCARE ADMINISTRATION</p>
-          <h1>Good day, {user.fullName.split(' ')[0]}.</h1>
-          <p>Manage staff access, review account activation and inspect the immutable audit trail.</p>
-        </div>
-        <div className="admin-welcome-actions">
-          <span className="admin-user-chip">
-            {user.avatarUrl ? (
-              <img src={user.avatarUrl} alt="" className="avatar-chip" />
-            ) : null}
-            {user.fullName} · Admin
-          </span>
-          <button type="button" className="button button-secondary" onClick={onLogout}>Sign out</button>
-        </div>
-      </header>
-
-      <div className="admin-summary">
-        <article><span>Registered users</span><strong>{userPagination.total}</strong><small>Across all assigned profiles</small></article>
-        <article><span>Active accounts</span><strong>{users.filter((item) => item.isActive).length}</strong><small>On this page</small></article>
-        <article><span>Awaiting activation</span><strong>{users.filter((item) => item.activationStatus === 'PENDING').length}</strong><small>On this page</small></article>
-        <article><span>Available profiles</span><strong>{profiles.length}</strong><small>Admin-controlled access bundles</small></article>
-      </div>
-
-      {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-      {notice && <p className="identity-alert identity-alert-success" role="status">{notice}</p>}
-
-      <nav className="admin-tabs" aria-label="Administration sections">
-        <button type="button" className={activeTab === 'users' ? 'active' : ''} onClick={() => setActiveTab('users')}>People & access</button>
-        <button type="button" className={activeTab === 'audit' ? 'active' : ''} onClick={() => {
-          setActiveTab('audit');
-          loadAudit().catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : 'Unable to load audit history.'));
-        }}>Audit history</button>
-        <button type="button" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>User Settings</button>
-        {activeTab === 'users' && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
-      </nav>
-
-      {loading ? <p className="admin-loading" role="status">Loading administration data…</p> : activeTab === 'users' ? (
-        <section className="admin-panel" aria-label="Registered users">
-          <div className="admin-panel-heading">
-            <div><h2>Registered users</h2><p>Profile permissions are restricted to the selected role bundles.</p></div>
-            <label className="admin-search"><span className="sr-only">Search users</span><input placeholder="Search name or username" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
-          </div>
-          <div className="admin-table-scroll">
-            <table className="admin-users-table">
-              <thead><tr><th>Staff member</th><th>Avatar</th><th>Profiles</th><th>Activation</th><th>Account</th><th>Actions</th></tr></thead>
-              <tbody>
-                {filteredUsers.map((item) => (
-                  <tr key={item.userId}>
-                    <td>
-                      <strong>{item.fullName}</strong>
-                      <small>{item.username} · {item.email || item.phone || 'No contact address'}</small>
-                      {item.avatarUrl ? (
-                        <img src={item.avatarUrl} alt="" className="avatar-thumb" />
-                      ) : (
-                        <div className="avatar-placeholder">👤</div>
-                      )}
-                    </td>
-                    <td><div className="admin-profile-pills">{item.profiles.map((profile) => <span key={profile}>{profile}</span>)}</div></td>
-                    <td><span className={`status-pill status-${item.activationStatus.toLowerCase()}`}>{item.activationStatus}</span></td>
-                    <td><span className={`status-pill ${item.isActive ? 'status-active' : 'status-inactive'}`}>{item.isActive ? 'Active' : 'Inactive'}</span></td>
-                    <td><div className="admin-row-actions">
-                      <button type="button" className="text-button" onClick={() => startEdit(item)}>Edit access</button>
-                      {!item.isActive && <button type="button" className="text-button" disabled={busy} onClick={() => resend(item)}>Resend invite</button>}
-                      {item.userId !== user.userId && <button type="button" className="text-button" disabled={busy} onClick={() => toggleActive(item)}>{item.isActive ? 'Deactivate' : 'Activate'}</button>}
-                    </div></td>
-                  </tr>
-                ))}
-                {!filteredUsers.length && <tr><td colSpan={5} className="admin-empty">No users match this search.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="admin-pagination" aria-label="User pages">
-            <span>{userPagination.total} accounts · page {userPagination.page} of {userPagination.totalPages}</span>
-            <button type="button" className="button button-secondary" disabled={userPagination.page <= 1} onClick={() => loadUsers(userPagination.page - 1)}>Previous</button>
-            <button type="button" className="button button-secondary" disabled={userPagination.page >= userPagination.totalPages} onClick={() => loadUsers(userPagination.page + 1)}>Next</button>
-          </div>
-        </section>
-      ) : activeTab === 'settings' ? (
-        <section className="admin-panel" aria-label="User Settings">
-          <div className="admin-panel-heading">
-            <div><h2>{language === 'fr' ? 'Paramètres du profil' : 'Profile Settings'}</h2><p>{language === 'fr' ? 'Gérez votre photo de profil et vos préférences.' : 'Manage your profile photo and preferences.'}</p></div>
-          </div>
-          <div className="settings-panel">
-            <div className="settings-section">
-              <h3>{language === 'fr' ? 'Photo de profil' : 'Profile Photo'}</h3>
-              <div className="avatar-upload-zone">
-                {avatarPreview ? (
-                  <div className="avatar-preview-wrapper">
-                    <img src={avatarPreview} alt={language === 'fr' ? 'Aperçu' : 'Preview'} className="avatar-preview" />
-                    {avatarUploading && (
-                      <div className="upload-overlay">
-                        <div className="upload-spinner" aria-label={language === 'fr' ? 'Téléchargement en cours' : 'Uploading...'} />
-                        <p>{language === 'fr' ? 'Téléchargement en cours...' : 'Uploading...'}</p>
-                      </div>
-                    )}
-                  </div>
-                ) : user.avatarUrl ? (
-                  <div className="avatar-preview-wrapper">
-                    <img src={user.avatarUrl} alt={language === 'fr' ? 'Photo de profil actuelle' : 'Current profile photo'} className="avatar-preview" />
-                  </div>
-                ) : (
-                  <div className="avatar-placeholder-large" aria-label={language === 'fr' ? 'Aucune photo' : 'No photo'}>👤</div>
-                )}
-                <div className="avatar-upload-controls">
-                  <div className="drag-drop-area"
-                    onDragOver={handleDragOver}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click(); }}
-                    aria-label={language === 'fr' ? 'Zone de dépôt pour photo de profil' : 'Profile photo drop zone'}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={handleFileInputChange}
-                      className="file-input"
-                      aria-hidden="true"
-                    />
-                    <div className="drag-drop-content">
-                      <svg aria-hidden="true" width={48} height={48} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="17 8 12 3 7 8" />
-                        <line x1="12" y1="3" x2="12" y2="15" />
-                      </svg>
-                      <p>{language === 'fr' ? 'Déposez une image ici ou cliquez pour choisir' : 'Drop an image here or click to choose'}</p>
-                      <small>{language === 'fr' ? 'JPEG, PNG, WebP ou GIF · Max 5 MB' : 'JPEG, PNG, WebP, or GIF · Max 5 MB'}</small>
-                    </div>
-                  </div>
-                  {avatarUploading && (
-                    <div className="upload-progress">
-                      <div className="progress-bar" role="progressbar" aria-valuenow={avatarUploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={language === 'fr' ? 'Progression du téléchargement' : 'Upload progress'}>
-                        <div className="progress-fill" style={{ width: `${avatarUploadProgress}%` }}></div>
-                      </div>
-                      <span>{avatarUploadProgress}%</span>
-                    </div>
-                  )}
-                  {error && activeTab === 'settings' && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-                  {message && activeTab === 'settings' && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : (
-        <section className="admin-panel" aria-label="Audit history">
-          <div className="admin-panel-heading"><div><h2>Audit history</h2><p>{auditPagination.total} events · append-only activity records.</p></div><button type="button" className="button button-secondary" onClick={() => void exportAudit()}>Export CSV</button></div>
-          <div className="admin-table-scroll">
-            <table className="admin-users-table admin-audit-table">
-              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th></tr></thead>
-              <tbody>
-                {auditRows.map((row, index) => (
-                  <tr key={String(row.auditId ?? row.id ?? index)}>
-                    <td>{String(row.createdAt ?? row.timestamp ?? '—')}</td><td>{String(row.actorUsername ?? row.actorId ?? row.userId ?? 'System')}</td>
-                    <td><strong>{String(row.action ?? '—')}</strong></td><td>{String(row.resourceType ?? '—')} {String(row.resourceId ?? '')}</td>
-                    <td>{String(row.outcome ?? 'SUCCESS')}</td>
-                  </tr>
-                ))}
-                {!auditRows.length && <tr><td colSpan={5} className="admin-empty">No audit events were returned.</td></tr>}
-              </tbody>
-            </table
-          </div>
-          <div className="admin-pagination" aria-label="Audit pages">
-            <span>Page {auditPagination.page} of {auditPagination.totalPages}</span>
-            <button type="button" className="button button-secondary" disabled={auditPagination.page <= 1} onClick={() => loadAudit(auditPagination.page - 1)}>Previous</button>
-            <button type="button" className="button button-secondary" disabled={auditPagination.page >= auditPagination.totalPages} onClick={() => loadAudit(auditPagination.page + 1)}>Next</button>
-          </div>
-        </section>
-      )}
-    </section>
-    {formOpen && (
-      <div className="identity-modal-backdrop">
-        <section className="identity-modal" role="dialog" aria-modal="true" aria-labelledby="account-form-title">
-          <div className="identity-modal-heading">
-            <div><p className="eyebrow">{editingUser ? 'ACCESS CONTROL' : 'STAFF ONBOARDING'}</p><h2 id="account-form-title">{editingUser ? 'Edit staff access' : 'Create staff account'}</h2></div>
-            <button type="button" className="icon-button" aria-label="Close" onClick={() => setFormOpen(false)}>×</button>
-            {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-            <form onSubmit={submitUser}>
-              <div className="identity-form-grid">
-                {!editingUser && <label><span>Username</span><input autoComplete="off" required value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} /></label>}
-                <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} /></label>
-                <label><span>Email address</span><input type="email" required={!editingUser && form.deliveryChannel === 'EMAIL'} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-                <label><span>Phone number</span><input type="tel" required={!editingUser} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
-                {!editingUser && form.deliveryChannel === 'EMAIL' && !form.email && <p className="form-hint">Add an email address to send or prepare an email invitation.</p>}
-                {!editingUser && form.deliveryChannel === 'SMS' && !form.phone && <p className="form-hint">Add a phone number to send or prepare an SMS invitation.</p>}
-                <fieldset className="profile-picker">
-                  <legend>Assign profiles</legend>
-                  <p>Each profile grants its existing actions. Selecting multiple profiles combines those grants.</p>
-                  <div className="profile-picker-grid">
-                    {profiles.map((profile) => (
-                      <label className="profile-option" key={profile.id}>
-                        <input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} />
-                        <span><strong>{profile.name}</strong><small>{profile.roles.join(', ')} · {profile.permissions.length} actions</small></span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                {!!permissions.length && (
-                  <fieldset className="profile-picker permission-picker">
-                    <legend>Optional action restrictions</legend>
-                    <p>Uncheck selected actions to deny them. This cannot add actions outside the assigned profiles.</p>
-                    <div className="permission-list">
-                      {permissions.map((permission) => (
-                        <label key={permission.code}>
-                          <input type="checkbox" checked={!deniedPermissions.includes(permission.code)} onChange={() => toggleDenied(permission.code)} />
-                          <span>{permission.code}</span><small>{permission.portal}</small>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
-                {invite?.invitation?.activationUrl && (
-                  <div className="invitation-link-panel">
-                    <strong>One-use activation link</strong>
-                    <p>Expires {new Date(invite.invitation.expiresAt).toLocaleString()}. Refreshing the page will not extend its expiry.</p>
-                    <input aria-label="Activation link" readOnly value={invite.invitation.activationUrl} onFocus={(event) => event.currentTarget.select()} />
-                    <button type="button" className="text-button" onClick={() => void copyInvitationLink(invite.invitation!.activationUrl!)}>Copy link</button>
-                  </div>
-                )}
-              </div>
-              <div className="identity-modal-actions">
-                <button className="button button-secondary" type="button" onClick={() => setFormOpen(false)}>Cancel</button>
-                {invite?.invitation?.activationUrl ? (
-                  <button className="button button-primary" type="button" onClick={() => setFormOpen(false)}>Done</button>
-                ) : (
-                  <button className="button button-primary" disabled={busy || (!editingUser && !selectedProfiles.length)} type="submit">{busy ? 'Saving…' : editingUser ? 'Save access' : 'Create account & invite'}</button>
-                )}
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
-    </section>
+    </main>
   );
 }
 
-export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogout: () => void }) {
-  const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
+export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogout: () => void }) {  const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
   const [users, setUsers] = useState<Array<IdentityUser>>([]);
   const [profiles, setProfiles] = useState<Array<Profile>>([]);
   const [permissions, setPermissions] = useArrayState<string[]>([]);
@@ -1232,7 +819,183 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
     if (file) handleAvatarFileSelect(file);
   };
 
-  return null;
+
+  return (
+    <section className="admin-welcome">
+      <header className="admin-welcome">
+        <div>
+          <p className="eyebrow">CLINICCARE ADMINISTRATION</p>
+          <h1>Good day, {user.fullName.split(' ')[0]}.</h1>
+          <p>Manage staff access, review account activation and inspect the immutable audit trail.</p>
+        </div>
+        <div className="admin-welcome-actions">
+          <span className="admin-user-chip">
+            {user.avatarUrl ? (
+              <img src={user.avatarUrl} alt="" className="avatar-chip" />
+            ) : null}
+            {user.fullName} · Admin
+          </span>
+          <button type="button" className="button button-secondary" onClick={onLogout}>Sign out</button>
+        </div>
+      </header>
+
+      <div className="admin-summary">
+        <article><span>Registered users</span><strong>{userPagination.total}</strong><small>Across all assigned profiles</small></article>
+        <article><span>Active accounts</span><strong>{users.filter((item) => item.isActive).length}</strong><small>On this page</small></article>
+        <article><span>Awaiting activation</span><strong>{users.filter((item) => item.activationStatus === 'PENDING').length}</strong><small>On this page</small></article>
+        <article><span>Available profiles</span><strong>{profiles.length}</strong><small>Admin-controlled access bundles</small></article>
+      </div>
+
+      {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
+      {notice && <p className="identity-alert identity-alert-success" role="status">{notice}</p>}
+
+      <nav className="admin-tabs" aria-label="Administration sections">
+        <button type="button" className={activeTab === 'users' ? 'active' : ''} onClick={() => setActiveTab('users')}>People & access</button>
+        <button type="button" className={activeTab === 'audit' ? 'active' : ''} onClick={() => {
+          setActiveTab('audit');
+          loadAudit().catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : 'Unable to load audit history.'));
+        }}>Audit history</button>
+        <button type="button" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>User Settings</button>
+        {activeTab === 'users' && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
+      </nav>
+
+      {loading ? <p className="admin-loading" role="status">Loading administration data…</p> : activeTab === 'users' ? (
+        <section className="admin-panel" aria-label="Registered users">
+          <div className="admin-panel-heading">
+            <div><h2>Registered users</h2><p>Profile permissions are restricted to the selected role bundles.</p></div>
+            <label className="admin-search"><span className="sr-only">Search users</span><input placeholder="Search name or username" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+          </div>
+          <div className="admin-table-scroll">
+            <table className="admin-users-table">
+              <thead><tr><th>Staff member</th><th>Avatar</th><th>Profiles</th><th>Activation</th><th>Account</th><th>Actions</th></tr></thead>
+              <tbody>
+                {filteredUsers.map((item) => (
+                  <tr key={item.userId}>
+                    <td>
+                      <strong>{item.fullName}</strong>
+                      <small>{item.username} · {item.email || item.phone || 'No contact address'}</small>
+                      {item.avatarUrl ? (
+                        <img src={item.avatarUrl} alt="" className="avatar-thumb" />
+                      ) : (
+                        <div className="avatar-placeholder">👤</div>
+                      )}
+                    </td>
+                    <td><div className="admin-profile-pills">{item.profiles.map((profile) => <span key={profile}>{profile}</span>)}</div></td>
+                    <td><span className={`status-pill status-${item.activationStatus.toLowerCase()}`}>{item.activationStatus}</span></td>
+                    <td><span className={`status-pill ${item.isActive ? 'status-active' : 'status-inactive'}`}>{item.isActive ? 'Active' : 'Inactive'}</span></td>
+                    <td><div className="admin-row-actions">
+                      <button type="button" className="text-button" onClick={() => startEdit(item)}>Edit access</button>
+                      {!item.isActive && <button type="button" className="text-button" disabled={busy} onClick={() => resend(item)}>Resend invite</button>}
+                      {item.userId !== user.userId && <button type="button" className="text-button" disabled={busy} onClick={() => toggleActive(item)}>{item.isActive ? 'Deactivate' : 'Activate'}</button>}
+                    </div></td>
+                  </tr>
+                ))}
+                {!filteredUsers.length && <tr><td colSpan={5} className="admin-empty">No users match this search.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="admin-pagination" aria-label="User pages">
+            <span>{userPagination.total} accounts · page {userPagination.page} of {userPagination.totalPages}</span>
+            <button type="button" className="button button-secondary" disabled={userPagination.page <= 1} onClick={() => loadUsers(userPagination.page - 1)}>Previous</button>
+            <button type="button" className="button button-secondary" disabled={userPagination.page >= userPagination.totalPages} onClick={() => loadUsers(userPagination.page + 1)}>Next</button>
+          </div>
+        </section>
+      ) : activeTab === 'settings' ? (
+        <section className="admin-panel" aria-label="User Settings">
+          <div className="admin-panel-heading">
+            <div><h2>{language === 'fr' ? 'Paramètres du profil' : 'Profile Settings'}</h2><p>{language === 'fr' ? 'Gérez votre photo de profil et vos préférences.' : 'Manage your profile photo and preferences.'}</p></div>
+          </div>
+          <div className="settings-panel">
+            <div className="settings-section">
+              <h3>{language === 'fr' ? 'Photo de profil' : 'Profile Photo'}</h3>
+              <div className="avatar-upload-zone">
+                {avatarPreview ? (
+                  <div className="avatar-preview-wrapper">
+                    <img src={avatarPreview} alt={language === 'fr' ? 'Aperçu' : 'Preview'} className="avatar-preview" />
+                    {avatarUploading && (
+                      <div className="upload-overlay">
+                        <div className="upload-spinner" aria-label={language === 'fr' ? 'Téléchargement en cours' : 'Uploading...'} />
+                        <p>{language === 'fr' ? 'Téléchargement en cours...' : 'Uploading...'}</p>
+                      </div>
+                    )}
+                  </div>
+                ) : user.avatarUrl ? (
+                  <div className="avatar-preview-wrapper">
+                    <img src={user.avatarUrl} alt={language === 'fr' ? 'Photo de profil actuelle' : 'Current profile photo'} className="avatar-preview" />
+                  </div>
+                ) : (
+                  <div className="avatar-placeholder-large" aria-label={language === 'fr' ? 'Aucune photo' : 'No photo'}>👤</div>
+                )}
+                <div className="avatar-upload-controls">
+                  <div className="drag-drop-area"
+                    onDragOver={handleDragOver}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click(); }}
+                    aria-label={language === 'fr' ? 'Zone de dépôt pour photo de profil' : 'Profile photo drop zone'}
+                  >
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleFileInputChange}
+                      className="file-input"
+                      aria-hidden="true"
+                    />
+                    <div className="drag-drop-content">
+                      <svg aria-hidden="true" width={48} height={48} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                      <p>{language === 'fr' ? 'Déposez une image ici ou cliquez pour choisir' : 'Drop an image here or click to choose'}</p>
+                      <small>{language === 'fr' ? 'JPEG, PNG, WebP ou GIF · Max 5 MB' : 'JPEG, PNG, WebP, or GIF · Max 5 MB'}</small>
+                    </div>
+                  </div>
+                  {avatarUploading && (
+                    <div className="upload-progress">
+                      <div className="progress-bar" role="progressbar" aria-valuenow={avatarUploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={language === 'fr' ? 'Progression du téléchargement' : 'Upload progress'}>
+                        <div className="progress-fill" style={{ width: `${avatarUploadProgress}%` }}></div>
+                      </div>
+                      <span>{avatarUploadProgress}%</span>
+                    </div>
+                  )}
+                  {error && activeTab === 'settings' && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
+                  {message && activeTab === 'settings' && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="admin-panel" aria-label="Audit history">
+          <div className="admin-panel-heading"><div><h2>Audit history</h2><p>{auditPagination.total} events · append-only activity records.</p></div><button type="button" className="button button-secondary" onClick={() => void exportAudit()}>Export CSV</button></div>
+          <div className="admin-table-scroll">
+            <table className="admin-users-table admin-audit-table">
+              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th></tr></thead>
+              <tbody>
+                {auditRows.map((row, index) => (
+                  <tr key={String(row.auditId ?? row.id ?? index)}>
+                    <td>{String(row.createdAt ?? row.timestamp ?? '—')}</td><td>{String(row.actorUsername ?? row.actorId ?? row.userId ?? 'System')}</td>
+                    <td><strong>{String(row.action ?? '—')}</strong></td><td>{String(row.resourceType ?? '—')} {String(row.resourceId ?? '')}</td>
+                    <td>{String(row.outcome ?? 'SUCCESS')}</td>
+                  </tr>
+                ))}
+                {!auditRows.length && <tr><td colSpan={5} className="admin-empty">No audit events were returned.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="admin-pagination" aria-label="Audit pages">
+            <span>Page {auditPagination.page} of {auditPagination.totalPages}</span>
+            <button type="button" className="button button-secondary" disabled={auditPagination.page <= 1} onClick={() => loadAudit(auditPagination.page - 1)}>Previous</button>
+            <button type="button" className="button button-secondary" disabled={auditPagination.page >= auditPagination.totalPages} onClick={() => loadAudit(auditPagination.page + 1)}>Next</button>
+          </div>
+        </section>
+      )}
+    </section>
+  );
 }
 
 export function clearIdentitySession() {

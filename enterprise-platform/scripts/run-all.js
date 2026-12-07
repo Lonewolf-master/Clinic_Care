@@ -36,6 +36,8 @@ function discoverWorkspaces() {
   const envPrefixes = {
     PatientService: 'PATIENT_',
     'appointment-service': 'APPOINTMENT_',
+    'clinical-service': 'CLINICAL_',
+    'laboratory-service': 'LABORATORY_',
     'billing-service': 'BILLING_',
     'identity-service': 'IDENTITY_',
     'maternity-service': 'MATERNITY_',

@@ -1115,6 +1115,7 @@ function AuthenticatedApp({ identityUser, onLogout }: { identityUser: IdentityUs
 export default function App() {
   const [identityUser, setIdentityUser] = useState<IdentityUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [language, setLanguage] = useState<'en' | 'fr'>('en');
   const location = useLocation();
 
   useEffect(() => {
