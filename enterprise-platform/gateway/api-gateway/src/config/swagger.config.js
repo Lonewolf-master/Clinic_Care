@@ -21,7 +21,7 @@ function exclusionReason(service, env = process.env) {
     try { url = new URL(configured || service.target); } catch { return 'its target URL is invalid'; }
     const allowHttp = service.allowHttpEnv && env[service.allowHttpEnv] === 'true';
     if (url.protocol !== 'https:' && !LOOPBACK_HOSTS.has(url.hostname) && !allowHttp) {
-      return `it forwards staff tokens and ${service.targetEnv || 'its target'} is not https (set ${service.allowHttpEnv}=true only on an isolated network)`;
+      return `it forwards staff tokens and its target (${url.origin}) is not https; serve it over https, or set ${service.allowHttpEnv}=true only on an isolated network`;
     }
   }
   return null;
