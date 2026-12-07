@@ -269,19 +269,17 @@ export const STAFF_PORTALS: StaffPortal[] = [
       {
         id: 'patient-invoice',
         title: { en: 'Patient & invoice', fr: 'Patient et facture' },
-        description: { en: 'Find the patient and review outstanding invoices.', fr: 'Recherchez le patient et consultez les factures impayées.' },
+        description: { en: 'Find a patient in the Patient workspace or open Billing to review invoices.', fr: 'Recherchez un patient dans son espace ou ouvrez la facturation pour consulter les factures.' },
         actions: [
           action('patient-search', { en: 'Find a patient', fr: 'Rechercher un patient' }, { en: 'Search patient records before reviewing a bill.', fr: 'Recherchez un patient avant de consulter une facture.' }, 'patients', 'get', '/api/v1/PatientServices'),
-          action('invoice-list', { en: 'Invoice list', fr: 'Liste des factures' }, { en: 'View invoices permitted for your account.', fr: 'Consultez les factures autorisées pour votre compte.' }, 'billing', 'get', '/api/v1/billing/invoices'),
-          action('invoice-detail', { en: 'Invoice details', fr: 'Détails de la facture' }, { en: 'Review an itemized invoice using its ID.', fr: 'Consultez une facture détaillée à partir de son identifiant.' }, 'billing', 'get', '/api/v1/billing/invoices/{id}'),
+          action('billing-workspace', { en: 'Billing workspace', fr: 'Espace de facturation' }, { en: 'Review invoices, balances, supported payments and receipts.', fr: 'Consultez les factures, soldes, paiements pris en charge et reçus.' }, 'billing', 'get', '/api/v1/billing/invoices'),
         ],
       },
       {
         id: 'payments-reports',
-        title: { en: 'Payments & reports', fr: 'Paiements et rapports' },
-        description: { en: 'Record supported payments and view role-scoped financial reports.', fr: 'Consignez les paiements pris en charge et consultez les rapports financiers autorisés.' },
+        title: { en: 'Reports', fr: 'Rapports' },
+        description: { en: 'View role-scoped financial reports.', fr: 'Consultez les rapports financiers autorisés.' },
         actions: [
-          action('record-payment', { en: 'Record a payment', fr: 'Enregistrer un paiement' }, { en: 'Record payment against an invoice and issue a receipt.', fr: 'Enregistrez le paiement d’une facture et émettez un reçu.' }, 'billing', 'post', '/api/v1/billing/invoices/{id}/payments'),
           action('revenue-report', { en: 'Revenue report', fr: 'Rapport des recettes' }, { en: 'View the financial revenue report available to your role.', fr: 'Consultez le rapport de recettes autorisé pour votre rôle.' }, 'reporting', 'get', '/api/v1/reports/financial/revenue'),
         ],
       },

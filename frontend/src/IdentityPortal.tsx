@@ -535,6 +535,9 @@ export function AdminWorkspace({
           <p>Manage staff access, review account activation and inspect the immutable audit trail.</p>
         </div>
         <div className="admin-welcome-actions">
+          {(user.permissions.includes('BILLING_VIEW_TARIFFS') || user.permissions.includes('BILLING_CREATE_TARIFF')) && (
+            <Link to="/billing" className="button button-secondary">Billing tariffs</Link>
+          )}
           <span className="admin-user-chip">{user.fullName} · Admin</span>
           <button type="button" className="button button-secondary" onClick={onLogout}>Sign out</button>
         </div>
