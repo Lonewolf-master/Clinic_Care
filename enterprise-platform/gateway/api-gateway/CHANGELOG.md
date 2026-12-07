@@ -7,6 +7,9 @@
   - Staff bearer tokens are forwarded to it only over https or to loopback (`requireHttps`); plain http needs `MATERNITY_SVC_ALLOW_HTTP=true`, set by docker-compose for the isolated `enterprise-net`. Otherwise the service is left unrouted and a warning is logged.
   - After 20 responses of 401 from `/api/v1/maternity` to one client IP within 15 minutes, the Gateway answers 429 with `Retry-After` without forwarding. Maternity-service durably audits every rejected credential, so unthrottled anonymous requests would each cost a database write. Requests with valid tokens are not counted.
 - Added a 10-per-15-minute login and MFA verification throttle keyed by the resolved client IP. The Gateway trusts private proxy hops and overwrites forwarded-IP headers before proxying.
+### Fixed
+- `.env.example` now lists every service URL in `src/config/services.json`, not just six of them. PatientService, laboratory-service, clinical-service and maternity-service were missing, so a Gateway started from the example file silently left those modules out of routing and out of `/api-docs`. Maternity needs `MATERNITY_SVC_URL` because it is `requireTargetEnv`; without it the module is not routed at all, which is the intended behaviour for a stack that does not deploy it.
+- The `requireHttps` warning named the service URL variable and called it "not https", which read as though the URL were malformed. It now names the offending origin and says how to fix it.
 
 - Added `src/config/openapi.aggregator.js` and `GET /docs/all.json` to merge all microservice OpenAPI contracts into the gateway Swagger UI grouped by ClinicCare module (`M2`–`M9`) with namespaced component `$ref`s.
 - Added `src/config/gateway.openapi.json` and `src/config/services.json` so Swagger UI at `/api-docs` loads immediately and dynamically lists registered microservices.
