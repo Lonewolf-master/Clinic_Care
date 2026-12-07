@@ -122,6 +122,53 @@ services:
         condition: service_healthy
     networks: [clinic-internal]
 
+  maternity-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-maternity-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 8008
+      DATABASE_URL: ${MATERNITY_DATABASE_URL:?Set MATERNITY_DATABASE_URL to the maternity-service runtime URL}
+      API_DOCS_ENABLED: "false"
+      # Staff tokens are RS256, verified against identity-service's public keys (JWKS). Plain http stays inside the
+      # isolated clinic-internal network, as the Gateway's own hops do.
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWKS_ALLOW_HTTP: "true"
+      JWT_ISSUER: identity-svc
+      STAFF_JWT_AUDIENCE: cliniccare-staff-apis
+      # Patient lookup before enrolment forwards the caller's token: internal network only.
+      PATIENT_SERVICE_URL: http://patient-service:8002
+      PATIENT_SERVICE_ALLOW_HTTP: "true"
+      # No service consumes maternity events yet: they are kept in the outbox as UNROUTED.
+      EVENT_BUS_OPTIONAL: "true"
+      CLINIC_TIMEZONE: Africa/Douala
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      patient-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8008/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  maternity-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-maternity-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["node", "src/db/migrate-cli.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${MATERNITY_MIGRATION_DATABASE_URL:?Set MATERNITY_MIGRATION_DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
   api-gateway:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-api-gateway:${IMAGE_TAG:-latest}
     environment:
@@ -129,6 +176,10 @@ services:
       PORT: 8000
       IDENTITY_SERVICE_URL: http://identity-service:3002
       PATIENT_SERVICE_URL: http://patient-service:8002
+      # The maternity route forwards staff tokens, so the Gateway refuses plain http unless allowed explicitly;
+      # this hop stays inside the isolated clinic-internal network.
+      MATERNITY_SVC_URL: http://maternity-service:8008
+      MATERNITY_SVC_ALLOW_HTTP: "true"
       TRUST_PROXY: 172.30.240.0/24
     depends_on:
       identity-service:

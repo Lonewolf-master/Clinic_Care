@@ -3,6 +3,9 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Deployment
+- maternity-service is deployed to EC2: `.github/workflows/ci.yml` gains a `test-maternity-service` job (the deploy waits for it), builds and pushes `clinic-care-maternity-service`, and runs `maternity-migrator` after the PatientService migrations, restoring the shared services if it fails. `docker-compose.prod.yml` adds `maternity-service`, `maternity-migrator`, and the Gateway's `MATERNITY_SVC_URL`, so `/api/v1/maternity` is routed in production. Requires two new production secrets, `PROD_MATERNITY_DATABASE_URL` and `PROD_MATERNITY_MIGRATION_DATABASE_URL`, and two database roles: see `services/maternity-service/docs/05-operations/deployment.md`. The deployment stops before touching the host until they exist.
+
 ### Security
 - Replaced the shared PostgreSQL bootstrap credential with separate IdentityService and PatientService runtime/migration roles, injected Identity's pinned public signing key into PatientService, and aligned staff JWTs on the `cliniccare-staff-apis` audience.
 ### Changed
