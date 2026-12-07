@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+// Opt-in flags: only the exact value `true` enables them; empty (as left by an env template) means unset.
+const optInFlag = z.enum(['true', 'false', '']).default('');
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -10,7 +12,7 @@ const schema = z.object({
   // secret is kept only for local development and tests without identity-service.
   JWKS_URL: z.string().optional().default(''),
   JWT_ISSUER: z.string().optional().default(''),
-  JWKS_ALLOW_HTTP: z.enum(['true', 'false']).default('false'),
+  JWKS_ALLOW_HTTP: optInFlag,
   STAFF_JWT_SECRET: z.string().optional().default('')
     .refine((value) => !value || Buffer.byteLength(value) >= 32, 'STAFF_JWT_SECRET must contain at least 32 bytes'),
   STAFF_JWT_AUDIENCE: z.string().optional().default(''),
@@ -18,7 +20,8 @@ const schema = z.object({
   PATIENT_SERVICE_URL: z.string().url().default('http://localhost:8002'),
   EVENT_BUS_URL: z.string().default(''),
   EVENT_BUS_TOKEN: z.string().optional().default(''),
-  EVENT_BUS_OPTIONAL: z.enum(['true', 'false']).default('false'),
+  EVENT_BUS_OPTIONAL: optInFlag,
+  EVENT_BUS_ALLOW_HTTP: optInFlag,
   API_DOCS_ENABLED: z.enum(['true', 'false']).optional(),
   CLINIC_TIMEZONE: z.string().default('Africa/Douala'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -86,6 +89,13 @@ export function loadConfig(env = process.env) {
   const value = parsed.data;
   if (value.EVENT_BUS_URL && !z.string().url().safeParse(value.EVENT_BUS_URL).success) {
     throw new Error('Invalid configuration: EVENT_BUS_URL');
+  }
+  // The bearer token must not cross the network in clear text: https, this host, or an explicit isolated-network opt-in.
+  if (value.EVENT_BUS_URL && value.EVENT_BUS_TOKEN) {
+    const busUrl = new URL(value.EVENT_BUS_URL);
+    if (busUrl.protocol !== 'https:' && !LOOPBACK_HOSTS.includes(busUrl.hostname) && value.EVENT_BUS_ALLOW_HTTP !== 'true') {
+      throw new Error('Invalid configuration: EVENT_BUS_URL must use https when EVENT_BUS_TOKEN is set (or EVENT_BUS_ALLOW_HTTP=true on an isolated network)');
+    }
   }
   try {
     new Intl.DateTimeFormat('en', { timeZone: value.CLINIC_TIMEZONE });

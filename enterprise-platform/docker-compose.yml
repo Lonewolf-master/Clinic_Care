@@ -231,6 +231,8 @@ services:
       # Plain-http JWKS on enterprise-net (isolated local network) is accepted explicitly; use https elsewhere.
       JWKS_ALLOW_HTTP: "true"
       JWT_ISSUER: identity-svc
+      # Explicitly empty: identity tokens carry no `aud`, so no inherited audience may be checked.
+      STAFF_JWT_AUDIENCE: ""
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       APPOINTMENT_SVC_URL: http://appointment-service:3001

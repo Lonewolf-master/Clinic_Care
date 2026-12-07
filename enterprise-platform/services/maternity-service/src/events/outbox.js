@@ -88,8 +88,26 @@ export class OutboxDispatcher {
     }
   }
 
+  /**
+   * Events written while no transport was configured were parked as UNROUTED with reason NO_EVENT_BUS_URL and are
+   * never claimed again (only PENDING rows are). Once a transport exists, put exactly those back in the queue. Rows
+   * a consumer refused (4xx, also UNROUTED) are left alone. Returns the number of requeued events.
+   */
+  async requeueParkedForMissingTransport() {
+    if (!this.eventBus.url) return 0;
+    const { rowCount } = await this.pool.query(
+      `UPDATE outbox_events SET status = 'PENDING', next_attempt_at = now(), locked_until = NULL, last_error = NULL
+        WHERE status = 'UNROUTED' AND last_error = 'NO_EVENT_BUS_URL'`,
+    );
+    if (rowCount) this.logger.info({ requeued: rowCount }, 'Maternity outbox events parked without a transport requeued');
+    return rowCount;
+  }
+
   start() {
     if (this.timer) return;
+    this.recovery = this.requeueParkedForMissingTransport().catch((error) => {
+      this.logger.error({ err: error?.message }, 'Could not requeue parked maternity outbox events');
+    });
     this.timer = setInterval(() => this.wake(), this.intervalMs);
     this.timer.unref?.();
   }
@@ -97,6 +115,7 @@ export class OutboxDispatcher {
   async stop() {
     clearInterval(this.timer);
     this.timer = null;
+    await this.recovery;
     await this.current;
   }
 }
