@@ -73,7 +73,9 @@ Rules worth knowing: role/profile/action changes and deactivation revoke refresh
 
 ### Invitation onboarding and profile grants
 
-`POST /api/v1/users` requires `username`, `fullName`, one or more `profiles`, `deliveryChannel` (`EMAIL` or `SMS`), and the matching contact (`email` or `phone`). It creates an inactive account and returns a fixed 24-hour activation invitation. The notification callback is optional; when it is unavailable, the response contains an `activationUrl` for the Admin to share securely. The plaintext token is never stored or audited. `POST /api/v1/auth/activate` accepts `{ token, password }`; it is one-use and does not issue a session, so the user signs in afterward.
+`POST /api/v1/users` requires `username`, `fullName`, one or more `profiles`, `deliveryChannel` (`EMAIL`, `SMS`, or `WHATSAPP`), and the matching contact (`email` or `phone`). It creates an inactive account and returns a fixed 24-hour activation invitation. The notification callback is optional; when it is unavailable, the response contains an `activationUrl` for the Admin to share securely. The plaintext token is never stored or audited. `POST /api/v1/auth/activate` accepts `{ token, password }`; it is one-use and does not issue a session, so the user signs in afterward.
+
+**Delivery providers:** Email uses Brevo (`BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME`). SMS and WhatsApp use WhatsSMS.io (`WHATSSMS_API_SECRET`, `WHATSSMS_API_URL`, `WHATSSMS_SMS_MODE`, `WHATSSMS_SIM`, `WHATSSMS_WHATSAPP_ACCOUNT_ID`). If a provider is not configured, the response returns `deliveryStatus: "manual"` with the `activationUrl` for manual delivery.
 
 Profiles are `ADMIN`, `DOCTOR`, `NURSE`, `RECEPTION`, `LABORATORY`, `PHARMACY`, and `CASHIER`. The `RECEPTION` profile maps to the backend `NURSE` role but has a narrower allow-list. A user can receive multiple profiles; their effective grants are the union of those profiles minus `deniedPermissions`. Admins can only deny actions already present in the selected profiles. `GET /api/v1/users/permissions?profiles=...` returns the available profiles and action catalog; `PUT /api/v1/users/{id}` updates profiles and denials. `POST /api/v1/users/{id}/invitation` revokes earlier pending invitations and issues a new 24-hour link. `GET /api/v1/auth/me` returns the signed-in user and grants; `POST /api/v1/auth/switch-role` changes the active assigned backend role without extending the session.
 
@@ -98,7 +100,7 @@ curl -s -X POST http://localhost:8000/api/v1/auth/mfa/verify -H 'content-type: a
 ```
 Wrong codes count towards the 5-attempt lockout; each code works once; an enrolled authenticator can only be replaced after an Admin calls `reset-mfa`.
 
-**Not yet implemented:** SMS OTP (OD-02/OD-05); PDF export (`format=pdf` returns 422); published events (`identity.*.v1`, transport blocked on OD-08).
+**Not yet implemented:** PDF export (`format=pdf` returns 422); published events (`identity.*.v1`, transport blocked on OD-08). SMS OTP and WhatsApp OTP are now implemented via WhatsSMS.io (OD-02/OD-05 addressed for password reset and invitation flows).
 
 **Example (cURL):**
 ```bash

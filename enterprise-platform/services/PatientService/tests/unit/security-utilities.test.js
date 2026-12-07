@@ -32,6 +32,8 @@ describe('security utility behavior', () => {
       staffApiAudience: 'cliniccare-staff-apis',
       jwtIssuer: 'identity-svc'
     });
+    expect(readConfig({ ...production, IDENTITY_JWT_PUBLIC_KEY: undefined, JWT_PUBLIC_KEY: identityPublicKey }))
+      .toMatchObject({ identityJwtPublicKey: identityPublicKey });
     expect(() => readConfig({ ...production, IDENTITY_JWT_PUBLIC_KEY: 'not a public key' }))
       .toThrow('IDENTITY_JWT_PUBLIC_KEY');
     expect(() => readConfig({ ...production, IDENTITY_JWT_PUBLIC_KEY: '' })).toThrow('IDENTITY_JWT_PUBLIC_KEY');

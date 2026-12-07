@@ -10,6 +10,7 @@
 ### Fixed
 - `.env.example` now lists every service URL in `src/config/services.json`, not just six of them. PatientService, laboratory-service, clinical-service and maternity-service were missing, so a Gateway started from the example file silently left those modules out of routing and out of `/api-docs`. Maternity needs `MATERNITY_SVC_URL` because it is `requireTargetEnv`; without it the module is not routed at all, which is the intended behaviour for a stack that does not deploy it.
 - The `requireHttps` warning named the service URL variable and called it "not https", which read as though the URL were malformed. It now names the offending origin and says how to fix it.
+- Corrected the local PatientService target to port 8002; port 3003 belongs to Clinical Service and caused its OpenAPI document to shadow PatientService in the unified gateway contract.
 
 - Added `src/config/openapi.aggregator.js` and `GET /docs/all.json` to merge all microservice OpenAPI contracts into the gateway Swagger UI grouped by ClinicCare module (`M2`–`M9`) with namespaced component `$ref`s.
 - Added `src/config/gateway.openapi.json` and `src/config/services.json` so Swagger UI at `/api-docs` loads immediately and dynamically lists registered microservices.

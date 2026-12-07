@@ -13,6 +13,7 @@ import {
   resetMfa,
   resetPassword,
   unlockUser,
+  updateAvatar,
   updateUser,
 } from '../users/service.js';
 
@@ -20,6 +21,7 @@ import {
 export function userRoutes(deps) {
   const router = express.Router();
   const admin = [authenticate(deps), authorize('ADMIN')];
+  const auth = [authenticate(deps)];
   const run = (fn, status = 200) => asyncHandler(async (req, res) => sendSuccess(req, res, await fn(req), status));
 
   router.get('/permissions', admin, run((req) => listPermissions(deps, req.query.profiles)));
@@ -37,5 +39,9 @@ export function userRoutes(deps) {
   router.post('/:id/reset-mfa', [...admin, authorizePermission('IDENTITY_RESET_MFA')], run((req) => resetMfa(deps, req.params.id, req.user, auditContext(req))));
   router.post('/:id/invitation', [...admin, authorizePermission('IDENTITY_RESEND_INVITATION')], run((req) =>
     resendInvitation(deps, req.params.id, req.body, auditContext(req))));
+
+  // Authenticated user endpoints
+  router.patch('/me/avatar', auth, run((req) => updateAvatar(deps, req.user.userId, req.body, auditContext(req))));
+
   return router;
 }

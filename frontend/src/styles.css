@@ -3802,6 +3802,148 @@ a.portal-card:hover {
 .admin-search{width:min(280px,100%)}
 .admin-table-scroll{overflow-x:auto}
 .admin-pagination{display:flex;align-items:center;gap:10px;padding:14px 18px}
+
+/* Responsive admin tables - card layout for mobile */
+@media (max-width: 650px) {
+  .admin-table-scroll {
+    overflow-x: visible;
+  }
+
+  .admin-users-table,
+  .admin-audit-table {
+    display: block;
+  }
+
+  .admin-users-table thead,
+  .admin-audit-table thead {
+    display: none;
+  }
+
+  .admin-users-table tbody,
+  .admin-audit-table tbody {
+    display: block;
+  }
+
+  .admin-users-table tr,
+  .admin-audit-table tr {
+    display: block;
+    background: #fff;
+    border: 1px solid #edf1f1;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    padding: 16px;
+    box-shadow: var(--shadow-card);
+  }
+
+  .admin-users-table td,
+  .admin-audit-table td {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 0;
+    border: none;
+    border-bottom: 1px solid #f0f3f3;
+  }
+
+  .admin-users-table td:last-child,
+  .admin-audit-table td:last-child {
+    border-bottom: none;
+  }
+
+  .admin-users-table td::before,
+  .admin-audit-table td::before {
+    content: attr(data-label);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #728188;
+    margin-bottom: 4px;
+  }
+
+  .admin-users-table td strong,
+  .admin-users-table td small,
+  .admin-audit-table td strong,
+  .admin-audit-table td small {
+    display: inline;
+  }
+
+  .admin-users-table td small {
+    margin-top: 2px;
+  }
+
+  .admin-row-actions {
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #f0f3f3;
+  }
+
+  .admin-row-actions .text-button {
+    text-align: left;
+    padding: 8px 0;
+  }
+
+  .admin-profile-pills {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .status-pill {
+    align-self: flex-start;
+  }
+}
+
+/* Tablet responsive - compact table */
+@media (min-width: 651px) and (max-width: 900px) {
+  .admin-users-table th,
+  .admin-users-table td,
+  .admin-audit-table th,
+  .admin-audit-table td {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  .admin-users-table th {
+    font-size: 10px;
+  }
+
+  .admin-row-actions {
+    gap: 6px;
+  }
+
+  .text-button {
+    font-size: 11px;
+    padding: 4px;
+  }
+
+  .admin-profile-pills span,
+  .status-pill {
+    padding: 4px 7px;
+    font-size: 9px;
+  }
+}
+
+/* Fluid font scaling for admin tables */
+.admin-users-table td,
+.admin-audit-table td {
+  font-size: clamp(12px, 1.4vw, 13px);
+}
+
+.admin-users-table th,
+.admin-audit-table th {
+  font-size: clamp(10px, 1.1vw, 11px);
+}
+
+.admin-pagination span {
+  font-size: clamp(11px, 1.3vw, 12px);
+}
+
+.admin-pagination .button {
+  font-size: clamp(9px, 1.1vw, 10px);
+  min-height: clamp(34px, 4vw, 38px);
+  padding: 0 clamp(10px, 1.5vw, 14px);
+}
 .admin-pagination span{margin-right:auto;color:#728188;font-size:12px}
 .admin-users-table{width:100%;border-collapse:collapse;text-align:left}
 .admin-users-table th,.admin-users-table td{padding:14px 18px;border-bottom:1px solid #edf1f1;vertical-align:middle}
@@ -3916,6 +4058,15 @@ a.portal-card:hover {
 .mfa-setup-panel p{margin:0;color:#6b7c75;line-height:1.55}
 .mfa-setup-panel code{overflow-wrap:anywhere;padding:8px;border-radius:6px;background:#e8f2ed;color:#335447}
 
+.password-input-wrapper{display:grid;gap:7px}
+.password-input-wrapper span{color:#3a4b52;font-size:13px;font-weight:700}
+.password-input-group{display:flex;align-items:center;gap:8px;width:100%;border:1px solid #dce5e4;border-radius:9px;background:#fff;padding-right:10px}
+.password-input-group input{flex:1;border:none;padding:10px 13px;margin:0;min-height:46px;background:transparent}
+.password-toggle{display:flex;align-items:center;justify-content:center;padding:0;width:36px;height:36px;border:none;background:transparent;cursor:pointer}
+.password-toggle svg{width:18px;height:18px;color:#78868d}
+.login-actions{margin-top:-5px;margin-bottom:10px}
+.identity-forgot{color:#3a4b52;font-size:12px;text-decoration:underline;cursor:pointer;background:none;border:none;padding:0}
+.identity-forgot:hover{color:var(--deep)}
 /* Maternity & ANC workspace — reuses the patient registration panel, form grid and table styles. */
 .maternity-privacy{margin:0;padding:16px 22px 0}
 .maternity-step>h2{margin-bottom:4px}

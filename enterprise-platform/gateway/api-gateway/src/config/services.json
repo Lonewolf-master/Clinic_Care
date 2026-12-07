@@ -89,7 +89,7 @@
     "name": "M1 — Patient Management",
     "module": "M1 — Patient Management",
     "slug": "patient-service",
-    "target": "http://localhost:3003",
+    "target": "http://localhost:8002",
     "targetEnv": "PATIENT_SERVICE_URL",
     "openApiPath": "/docs/openapi.json",
     "openApiFile": "../../../../services/PatientService/openapi/openapi.yaml",

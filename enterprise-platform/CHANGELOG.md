@@ -3,6 +3,12 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Changed
+- Added production Compose blocks, image builds, and CI migration steps for the local application services, and normalized shared secret names. Deployment remains blocked: Reporting's documented database/migration contract conflicts with the shared `clinic_care` URL, Billing migration is explicitly unapproved, and init scripts do not provision an existing EC2 volume. Recorded the decision in `docs/open-decisions.md`; do not deploy this stack until resolved. Focused PatientService tests passed (63); production Compose rendered with placeholders; PostgreSQL bootstrap passed `bash -n`.
+- The all-services CI test job now starts a healthy PostgreSQL 16 service on the `localhost:5433` endpoint expected by database-backed workspace tests, preventing connection-refused failures when the pipeline runs `npm test`.
+- Updated source documentation and reconciliation guidance for the approved account-lockout, payment-idempotency, offline-cash, conflict-review, and clinical-immutability decisions. Changed local PostgreSQL to 16, made Billing/Reporting local TLS settings explicit, corrected PatientService `.env` loading, and secured Brevo utilities by loading API keys from configuration.
+- `scripts/run-all.js` now uses a shared root `DATABASE_URL` as a fallback; service-local and service-prefixed `*_DATABASE_URL` values take precedence. It fans universal auth/configuration values into local services while retaining service-prefixed overrides. Production database URLs remain service-specific where least privilege requires it.
+
 ### Deployment
 - maternity-service is deployed to EC2: `.github/workflows/ci.yml` gains a `test-maternity-service` job (the deploy waits for it), builds and pushes `clinic-care-maternity-service`, and runs `maternity-migrator` after the PatientService migrations, restoring the shared services if it fails. `docker-compose.prod.yml` adds `maternity-service`, `maternity-migrator`, and the Gateway's `MATERNITY_SVC_URL`, so `/api/v1/maternity` is routed in production. Requires two new production secrets, `PROD_MATERNITY_DATABASE_URL` and `PROD_MATERNITY_MIGRATION_DATABASE_URL`, and two database roles: see `services/maternity-service/docs/05-operations/deployment.md`. The deployment stops before touching the host until they exist.
 
@@ -15,6 +21,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 - A re-run of a failed deployment may proceed when its commit is no longer the tip of `main`, but only to resume its own release: the deploy job requires the `.clinic-care-release` marker written by host preparation to still name that commit, and refuses on a different release, a missing marker, a running PatientService, or a failed `docker compose ps`. A release displaced by an unfinished successor keeps its claim in `.clinic-care-release.previous`, so takeover begins at the successor's host preparation rather than at its success, and the start step waits for health before clearing either marker. A rerun of a current-tip run skips the ownership gate so ordinary retries stay possible. A new `workflow_dispatch` cannot bypass the check. The PatientService runbook now names who owns that recovery and requires migration 005's state to be established first.
 - The superseded-release check bounds its GitHub API call with `--connect-timeout 10 --max-time 30`, so a hung request fails the deploy job through the existing error handler instead of stalling it.
 ### Added
+- Forgot-password and OTP verification flow (identity-service): new endpoints `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code` for password reset via 6-digit OTP (Email/SMS only per OD-11).
 - Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and verifies staff API tokens with pinned IdentityService key material; portal JWTs and PatientService secrets remain separate.
 - Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
 ### Fixed
@@ -29,6 +36,9 @@ All notable platform-wide changes and infrastructure updates will be documented 
 
 ### Added
 - Identity invitation delivery supports direct Brevo transactional email; production deployment sources the API key from a GitHub Actions secret and sender identity/activation base URL from production variables.
+
+### Changed
+- Brevo sender email updated from `noreply@divinewisdomorima.com` to `divinewisdomorima@gmail.com` (verified single sender in Brevo) across `.env`, `.env.example`, `docker-compose.yml`, `test-brevo-delivery.js`, and documentation; production GitHub Actions variable `PROD_IDENTITY_BREVO_SENDER_EMAIL` must be updated to `divinewisdomorima@gmail.com` in the `production` environment.
 
 ### Fixed
 - docker-compose: the gateway gets `APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL` (the names `services.json` reads); with the old `*_SVC_URL` names it fell back to `localhost` inside Docker and could not reach any service.

@@ -3,9 +3,22 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Security / Fixed
+- Rebuilt password recovery around opaque challenge IDs, server-keyed six-digit OTP verification, delivery-before-challenge activation, per-user challenge serialization, public account-independent responses, post-commit attempt auditing, and trusted server configuration. Added migration 015 for delivery activation, one-active-challenge enforcement, and 2048-character avatar storage; aligned recovery OpenAPI and avatar validation.
+
 ### Security
 - Identity access-token verification now requires the configured `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Full access tokens issued at login, refresh, role switch, and after password change, as well as restricted password-change and MFA-challenge JWTs, carry that audience. Previously issued tokens without `aud` are rejected, including still-unexpired challenges. A valid refresh token can obtain a replacement access token for a regular session; users in restricted password-change or MFA-challenge flows must restart authentication.
 ### Added
+- WhatsSMS.io integration for SMS and WhatsApp OTP/notification delivery (replaces Brevo for SMS/WhatsApp channels). Brevo retained for email only.
+  - Config: `WHATSSMS_API_URL` (default `https://app.whatssms.io/api`), `WHATSSMS_API_SECRET`, `WHATSSMS_SMS_MODE` (`devices`|`credits`, default `devices`), `WHATSSMS_SIM` (default `1`), `WHATSSMS_WHATSAPP_ACCOUNT_ID`.
+  - Pipeline: GitHub Actions reads the `PROD_IDENTITY_WHATSSMS_*` names from the GitHub `production` environment, then writes the corresponding `IDENTITY_WHATSSMS_*` names into the generated `.env` at deploy.
+  - Docker Compose: `docker-compose.prod.yml` passes WhatsSMS env vars to identity-svc container.
+  - `src/auth/password-reset.js`: `deliverOtp()` uses WhatsSMS `/send/sms` for SMS and `/send/whatsapp` for WhatsApp; Brevo remains for EMAIL channel.
+  - `src/users/invitations.js`: `deliverInvitation()` uses WhatsSMS for SMS and WhatsApp channels; Brevo remains for EMAIL channel.
+  - OpenAPI: `deliveryChannel` enum extended with `WHATSAPP`; forgot-password endpoints documented with WhatsSMS provider mapping.
+  - Tests: `test/invitations.test.js` covers custom-provider delivery and Brevo email delivery; password reset has no dedicated test file yet.
+- Forgot-password and OTP verification flow (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code`): allows users to request a 6-digit OTP via Email, SMS, or WhatsApp, verify the code within a 2-minute window (with resend support up to 3 times), and securely set a new password meeting complexity rules while revoking all existing refresh tokens.
+- Migrations `012_password_reset_tokens.sql` and `013_password_reset_sessions.sql` for secure single-use OTP and session token persistence.
 - maternity-svc action codes in the permission catalogue (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`,
   `RECORD_LABOUR`), matching maternity-svc (`services/maternity-service/src/permissions.js`). The DOCTOR and NURSE
   profiles get them; the ADMIN and RECEPTION profiles get none, so maternity-svc refuses accounts holding only those
@@ -36,6 +49,7 @@ All notable changes to this service. Format: Keep a Changelog.
 - Added the Identity Service to the main-only EC2 image deployment with health-gated Gateway routing, a Postgres-derived DB URL, and GitHub-secret-backed RS256 and bootstrap Admin configuration.
 - Production deployment now passes Brevo email settings from the GitHub `production` environment; the API key is supplied as a secret and sender/frontend values as variables.
 - Removed per-account failed-login lockout in favor of Gateway throttling (10 requests per client IP per 15 minutes). Migration `010_remove_account_lockout.sql` clears legacy locks and records system audit entries.
+- Brevo sender email updated from `noreply@divinewisdomorima.com` to `divinewisdomorima@gmail.com` (verified single sender in Brevo); configuration reads from `BREVO_SENDER_EMAIL` env var (`.env`, `.env.example`, `docker-compose.yml`, GitHub Actions variable `PROD_IDENTITY_BREVO_SENDER_EMAIL`).
 
 ### Added
 - Direct Brevo transactional-email delivery for one-time account activation invitations, with a ClinicCare welcome page and activation button. Brevo is keyed by `BREVO_API_KEY`; the sender name/email come from `BREVO_SENDER_EMAIL` and `BREVO_SENDER_NAME`.

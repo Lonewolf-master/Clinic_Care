@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Restored Identity recovery phases and submit controls, separated recovery challenge/session state, added real resend/account/audit actions, and aligned the Admin table with six headers/cells plus mobile labels.
+
 ### Added
 - Added a bilingual Billing workspace in the Cashier portal for status-filtered invoice search/details, supported tariff-item append, cashier payment collection, payment history and printable structured receipt details; Admin tariff management is exposed only when the signed Billing permissions allow it.
 - Added a Gateway-backed Billing API client for the service's implemented tariff, invoice, invoice-item and payment operations, including response validation, bounded pagination, exact whole-XAF handling, secure idempotency keys and explicit retry/error states.

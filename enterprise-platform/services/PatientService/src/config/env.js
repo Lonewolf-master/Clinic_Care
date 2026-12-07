@@ -24,7 +24,7 @@ export function readConfig(env = process.env) {
   const patientSecret = requiredSecret('PATIENT_JWT_SECRET');
   const otpSecret = requiredSecret('OTP_HMAC_SECRET');
   if (staffSecret === patientSecret) throw new Error('Invalid configuration: JWT secrets must differ');
-  const identityJwtPublicKey = env.IDENTITY_JWT_PUBLIC_KEY?.replace(/\\n/g, '\n') ?? '';
+  const identityJwtPublicKey = (env.JWT_PUBLIC_KEY || env.IDENTITY_JWT_PUBLIC_KEY)?.replace(/\\n/g, '\n') ?? '';
   const jwtIssuer = env.JWT_ISSUER || undefined;
   const identityServiceUrl = env.IDENTITY_SVC_URL ?? '';
   const internalServiceToken = env.INTERNAL_SERVICE_TOKEN ?? '';

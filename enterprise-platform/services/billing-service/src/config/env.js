@@ -18,8 +18,9 @@ export function loadConfig(env = process.env) {
   if (!['postgres:', 'postgresql:'].includes(databaseUrlParsed.protocol)) {
     throw new Error('DATABASE_URL must use PostgreSQL.');
   }
-  if (databaseUrlParsed.searchParams.get('sslmode') !== 'require') {
-    throw new Error('DATABASE_URL must retain sslmode=require.');
+  const sslMode = databaseUrlParsed.searchParams.get('sslmode');
+  if (nodeEnv !== 'development' && sslMode !== 'require') {
+    throw new Error('DATABASE_URL must retain sslmode=require outside local development.');
   }
 
   const docsEnabled = env.API_DOCS_ENABLED === undefined
@@ -34,7 +35,7 @@ export function loadConfig(env = process.env) {
   if (!['https:', 'http:'].includes(jwksUrl.protocol)) {
     throw new Error('JWT_JWKS_URL must use HTTP or HTTPS.');
   }
-  if (jwksUrl.protocol === 'http:' && !['localhost', '127.0.0.1', '::1'].includes(jwksUrl.hostname)) {
+  if (jwksUrl.protocol === 'http:' && !['localhost', '127.0.0.1', '::1', 'identity-service'].includes(jwksUrl.hostname)) {
     throw new Error('JWT_JWKS_URL must use HTTPS outside localhost.');
   }
 

@@ -1,7 +1,7 @@
 # Enterprise Platform (Node.js + Express MVC Microservices)
 
 ## Quick Start
-1. Copy `.env.example` to `.env` and set your local database URLs and secrets. The root `.env` holds namespaced settings for the gateway and each service.
+1. Copy `.env.example` to `.env` and set local credentials and secrets. `DATABASE_URL` is a fallback shared by `npm run dev:all`; a service-local `DATABASE_URL` or service-prefixed `<SERVICE>_DATABASE_URL` takes precedence. One `INTERNAL_SERVICE_TOKEN` is shared by internal service calls; CI supplies the production value from `PROD_INTERNAL_SERVICE_TOKEN`. Universal JWT, OTP, provider, event, and PHI keys are passed to every local service; service-prefixed keys remain accepted as compatibility overrides.
 2. Run `npm install` at the root.
 3. Start the API Gateway and all backend microservices concurrently: `npm run dev:all`
 4. Open the unified Swagger UI at: `http://localhost:8000/api-docs/`

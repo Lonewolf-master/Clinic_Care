@@ -23,6 +23,7 @@ export function toUser(row) {
     lastLoginAt: row.last_login_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
+    avatarUrl: row.avatar_url ?? null,
   };
 }
 
