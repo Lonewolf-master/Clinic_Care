@@ -4,12 +4,22 @@ const http = require('node:http');
 const express = require('express');
 const app = require('../../src/app');
 const routes = require('../../src/routes');
+const patientServiceConfig = require('../../src/config/services.json')
+  .find((service) => service.slug === 'patient-service');
+const maternityServiceConfig = require('../../src/config/services.json')
+  .find((service) => service.slug === 'maternity-service');
+const { exclusionReason } = require('../../src/config/swagger.config');
+const createAuthFailureThrottle = require('../../src/middlewares/auth-failure-throttle.middleware');
 
 describe('API Gateway unit tests', () => {
   let server;
   let baseUrl;
   let mockServiceServer;
   let mockServicePort;
+  let patientGatewayServer;
+  let patientGatewayBaseUrl;
+  let maternityGatewayServer;
+  let maternityGatewayBaseUrl;
 
   before(async () => {
     const mockApp = express();
@@ -27,6 +37,9 @@ describe('API Gateway unit tests', () => {
         correlationId: req.headers['x-correlation-id'] || null,
         forwardedFor: req.headers['x-forwarded-for'] || null,
       });
+    });
+    mockApp.use((req, res) => {
+      res.json({ path: req.originalUrl, authorization: req.headers.authorization || null });
     });
 
     await new Promise((resolve) => {
@@ -56,6 +69,36 @@ describe('API Gateway unit tests', () => {
       },
     ]);
 
+    const patientRoutes = express.Router();
+    routes.registerServiceRoutes(patientRoutes, [{
+      ...patientServiceConfig,
+      target: `http://127.0.0.1:${mockServicePort}`,
+      targetEnv: null,
+    }]);
+    const patientGatewayApp = express();
+    patientGatewayApp.use(patientRoutes);
+    await new Promise((resolve) => {
+      patientGatewayServer = http.createServer(patientGatewayApp).listen(0, '127.0.0.1', () => {
+        patientGatewayBaseUrl = `http://127.0.0.1:${patientGatewayServer.address().port}`;
+        resolve();
+      });
+    });
+
+    const maternityRoutes = express.Router();
+    routes.registerServiceRoutes(maternityRoutes, [{
+      ...maternityServiceConfig,
+      target: `http://127.0.0.1:${mockServicePort}`,
+      targetEnv: null,
+    }]);
+    const maternityGatewayApp = express();
+    maternityGatewayApp.use(maternityRoutes);
+    await new Promise((resolve) => {
+      maternityGatewayServer = http.createServer(maternityGatewayApp).listen(0, '127.0.0.1', () => {
+        maternityGatewayBaseUrl = `http://127.0.0.1:${maternityGatewayServer.address().port}`;
+        resolve();
+      });
+    });
+
     await new Promise((resolve) => {
       server = app.listen(0, '127.0.0.1', () => {
         const { port } = server.address();
@@ -67,6 +110,8 @@ describe('API Gateway unit tests', () => {
 
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => patientGatewayServer.close(resolve));
+    await new Promise((resolve) => maternityGatewayServer.close(resolve));
     await new Promise((resolve) => mockServiceServer.close(resolve));
   });
 
@@ -104,6 +149,8 @@ describe('API Gateway unit tests', () => {
     assert.ok(allSpec.paths['/health']);
     assert.ok(allSpec.paths['/api/v1/appointments']);
     assert.ok(allSpec.paths['/api/v1/auth/login']);
+    assert.ok(allSpec.paths['/api/v1/PatientServices']?.get);
+    assert.ok(allSpec.paths['/api/v1/PatientServices']?.post);
     assert.ok(allSpec.paths['/api/v1/drugs']);
     assert.ok(allSpec.paths['/api/v1/billing/invoices']);
     assert.ok(allSpec.paths['/api/v1/reports/dashboard']);
@@ -139,6 +186,82 @@ describe('API Gateway unit tests', () => {
     const spoofedIpBody = await spoofedIpRes.json();
     assert.equal(spoofedIpRes.status, 200);
     assert.notEqual(spoofedIpBody.forwardedFor, '203.0.113.99');
+  });
+
+  it('rewrites the staff patient route while preserving patient auth and portal prefixes', async () => {
+    assert.deepEqual(patientServiceConfig.routePrefixes, [
+      '/api/v1/PatientServices',
+      '/api/v1/patient-auth',
+      '/api/v1/patient-portal',
+    ]);
+
+    const paths = [
+      ['/api/v1/PatientServices', '/api/v1/patients'],
+      ['/api/v1/patient-auth/login', '/api/v1/patient-auth/login'],
+      ['/api/v1/patient-portal/me', '/api/v1/patient-portal/me'],
+    ];
+    for (const [incomingPath, expectedPath] of paths) {
+      const response = await fetch(`${patientGatewayBaseUrl}${incomingPath}`);
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.path, expectedPath);
+    }
+  });
+
+  it('forwards the full maternity path, query and bearer token to maternity-service unchanged', async () => {
+    const response = await fetch(`${maternityGatewayBaseUrl}/api/v1/maternity/pregnancies?patientId=p-1&page=2`, {
+      headers: { authorization: 'Bearer staff-token' },
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.path, '/api/v1/maternity/pregnancies?patientId=p-1&page=2');
+    assert.equal(body.authorization, 'Bearer staff-token');
+  });
+
+  it('serves maternity only when its URL is set, and only over https unless plain http is opted in', () => {
+    assert.match(exclusionReason(maternityServiceConfig, {}), /MATERNITY_SVC_URL is not set/);
+    assert.match(exclusionReason(maternityServiceConfig, { MATERNITY_SVC_URL: 'http://maternity-service:8008' }), /not https/);
+    assert.match(exclusionReason(maternityServiceConfig, { MATERNITY_SVC_URL: 'http://maternity-service:8008', MATERNITY_SVC_ALLOW_HTTP: '1' }), /not https/);
+    assert.equal(exclusionReason(maternityServiceConfig, { MATERNITY_SVC_URL: 'http://maternity-service:8008', MATERNITY_SVC_ALLOW_HTTP: 'true' }), null);
+    assert.equal(exclusionReason(maternityServiceConfig, { MATERNITY_SVC_URL: 'https://maternity.internal' }), null);
+    assert.equal(exclusionReason(maternityServiceConfig, { MATERNITY_SVC_URL: 'http://localhost:8008' }), null);
+    assert.equal(exclusionReason(patientServiceConfig, {}), null);
+  });
+
+  it('stops forwarding to a protected prefix after repeated 401s from one client, without counting valid requests', async () => {
+    const throttleApp = express();
+    throttleApp.use(createAuthFailureThrottle({ prefixes: ['/api/v1/maternity'], limit: 2 }));
+    throttleApp.use('/api/v1/maternity', (req, res) => res.status(req.headers.authorization ? 200 : 401).json({}));
+    throttleApp.use('/other', (_req, res) => res.status(401).json({}));
+    const throttleServer = http.createServer(throttleApp);
+    await new Promise((resolve) => throttleServer.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${throttleServer.address().port}`;
+    try {
+      assert.equal((await fetch(`${url}/api/v1/maternity/x`, { headers: { authorization: 'Bearer ok' } })).status, 200);
+      assert.equal((await fetch(`${url}/api/v1/maternity/x`)).status, 401);
+      assert.equal((await fetch(`${url}/other`)).status, 401);
+      assert.equal((await fetch(`${url}/api/v1/maternity/x`)).status, 401);
+      const limited = await fetch(`${url}/api/v1/maternity/x`, { headers: { authorization: 'Bearer ok' } });
+      assert.equal(limited.status, 429);
+      assert.ok(Number(limited.headers.get('retry-after')) > 0);
+    } finally {
+      await new Promise((resolve) => throttleServer.close(resolve));
+    }
+  });
+
+  it('routes maternity under /api/v1/maternity unchanged and lists its contract from the bundled fallback', async () => {
+    const { buildUnifiedGatewaySpec } = require('../../src/config/openapi.aggregator');
+    const maternity = maternityServiceConfig;
+    assert.deepEqual(maternity.routePrefixes, ['/api/v1/maternity']);
+    assert.equal(maternity.rewritePrefixFrom, undefined);
+    assert.equal(maternity.targetEnv, 'MATERNITY_SVC_URL');
+    const offline = { ...maternity, target: 'http://127.0.0.1:9', targetEnv: undefined };
+    const spec = await buildUnifiedGatewaySpec({ paths: {} }, [offline]);
+    for (const path of ['/api/v1/maternity/pregnancies', '/api/v1/maternity/pregnancies/{pregnancyId}/visits',
+      '/api/v1/maternity/labour-episodes', '/api/v1/maternity/pregnancies/{pregnancyId}/delivery']) {
+      assert.ok(spec.paths[path], `${path} is in the gateway contract`);
+    }
+    assert.equal(spec.paths['/api/v1/health/live'], undefined);
   });
 
   it('falls back to registered service YAML OpenAPI spec when upstream service is offline', async () => {

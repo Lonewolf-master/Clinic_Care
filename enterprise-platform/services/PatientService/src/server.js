@@ -17,9 +17,13 @@ import { createEventBus } from './events/event-bus.emitter.js';
 import { historyProvider } from './adapters/history-provider.stub.js';
 import { createDiskPhotoStorage } from './adapters/photo-storage.disk.js';
 import { createNotificationSender } from './adapters/notification-sender.stub.js';
+import { createIdentityTokenValidator } from './adapters/identity-token-validator.js';
 import { hashPassword } from './lib/password.js';
 
 const config = readConfig();
+const identityTokenValidator = config.identityJwtPublicKey && config.identityServiceUrl && config.internalServiceToken
+  ? createIdentityTokenValidator(config)
+  : undefined;
 const database = await createDatabase(config);
 const models = createModels(database);
 const tokens = createTokenService(config);
@@ -34,7 +38,7 @@ const portalService = createPatientPortalService({
 const eventBus = createEventBus();
 const outbox = createOutboxPublisher({ outboxEvent: models.outboxEvent, eventPublisher: eventBus, config, logger });
 const photoStorage = createDiskPhotoStorage(config.photoStorageDir);
-const app = createApp({ config, models, tokens, patientService, offlineService, historyService, portalService, photoStorage, logger });
+const app = createApp({ config, models, tokens, patientService, offlineService, historyService, portalService, photoStorage, logger, identityTokenValidator });
 const server = app.listen(config.port, () => {
   outbox.start();
   logger.info({ port: config.port }, 'PatientService started');

@@ -1,8 +1,11 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { ApiOperationEntry } from './types';
 import { API_DOCS_URL, isProposedOperation, MODULES } from './api';
 import { getPortal, STAFF_PORTALS, type PortalAction, type StaffPortal } from './portals';
+import { PatientSearchPage } from './PatientSearch';
+import { PatientRegistrationPage } from './PatientRegistration';
+import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -104,7 +107,14 @@ function countActions(portal: StaffPortal, operations: ApiOperationEntry[], cont
   }, { ready: 0, proposed: 0, unavailable: 0 });
 }
 
-function requiredPermission(action: PortalAction) {
+const MATERNITY_TABS: Record<string, MaternityMode> = {
+  'maternity-records': 'records',
+  'maternity-enrol': 'enrol',
+  'maternity-visit': 'visit',
+  'maternity-labour': 'labour',
+};
+
+function requiredPermission(action: PortalAction): string | string[] | null {
   const endpoint = action.endpoint;
   if (!endpoint) return null;
   const { moduleId, method, path } = endpoint;
@@ -140,9 +150,23 @@ function requiredPermission(action: PortalAction) {
     return 'VIEW_FORMULARY';
   }
   if (moduleId === 'billing') {
-    if (path.includes('/tariff')) return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
-    if (path.includes('/payment')) return 'BILLING_RECORD_PAYMENT';
-    return 'BILLING_LIST_INVOICES';
+    if (path === '/api/v1/billing/tariffs') {
+      return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
+    }
+    if (path.includes('/tariffs/')) return 'BILLING_UPDATE_TARIFF';
+    if (path.endsWith('/payments')) return 'BILLING_RECORD_PAYMENT';
+    if (path.endsWith('/items')) return 'BILLING_ADD_INVOICE_ITEM';
+    if (path === '/api/v1/billing/invoices') return 'BILLING_LIST_INVOICES';
+    if (path.includes('/invoices/')) return 'BILLING_GET_INVOICE';
+    return null;
+  }
+  if (moduleId === 'maternity') {
+    // Same codes maternity-service enforces from the signed token (Reception and Admin profiles do not hold them).
+    // Visit and labour screens start from the pregnancy list, so they also need VIEW_PREGNANCY; enrolment does not.
+    if (path.includes('/labour-episodes') || path.includes('/delivery')) return [MATERNITY_PERMISSIONS.labour, MATERNITY_PERMISSIONS.view];
+    if (path.includes('/visits') && method === 'post') return [MATERNITY_PERMISSIONS.visit, MATERNITY_PERMISSIONS.view];
+    if (method === 'post') return MATERNITY_PERMISSIONS.enrol;
+    return MATERNITY_PERMISSIONS.view;
   }
   if (moduleId === 'reporting') {
     if (path.includes('/financial')) return 'REPORT_FINANCIAL_REVENUE';
@@ -157,7 +181,8 @@ function requiredPermission(action: PortalAction) {
 function isActionAllowed(action: PortalAction, permissions: string[]) {
   if (!action.endpoint) return true;
   const required = requiredPermission(action);
-  return required !== null && permissions.includes(required);
+  if (required === null) return false;
+  return (Array.isArray(required) ? required : [required]).every((code) => permissions.includes(code));
 }
 
 function PortalIllustration({ portal, hero = false, language }: { portal: StaffPortal; hero?: boolean; language: Language }) {
@@ -446,12 +471,59 @@ export function PortalWorkspacePage({
   permissions: string[];
 }) {
   const { portalId, areaId } = useParams();
+  const [searchParams] = useSearchParams();
   const portal = getPortal(portalId);
   const copy = text[language];
   const area = portal?.areas.find((item) => item.id === areaId);
 
   if (!portal || portal.selectionDisabled || !area) {
     return <PortalNotFound language={language} />;
+  }
+
+  const patientSearchAction = area.actions.find((item) => item.id === 'patient-search');
+  const patientSearchAllowed = patientSearchAction !== undefined
+    && isActionAllowed(patientSearchAction, permissions)
+    && actionState(patientSearchAction, operations, contractAvailable) === 'ready';
+  if (searchParams.get('tab') === 'patient-search') {
+    if (!patientSearchAllowed) return <PortalNotFound language={language} />;
+    return (
+      <PatientSearchPage
+        language={language}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
+  const patientCreateAction = area.actions.find((item) => item.id === 'patient-create');
+  const patientRegistrationAllowed = patientCreateAction !== undefined
+    && isActionAllowed(patientCreateAction, permissions)
+    && actionState(patientCreateAction, operations, contractAvailable) === 'ready';
+  if (searchParams.get('tab') === 'patient-register') {
+    if (!patientRegistrationAllowed) return <PortalNotFound language={language} />;
+    return (
+      <PatientRegistrationPage
+        language={language}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
+  const maternityTab = searchParams.get('tab');
+  if (maternityTab && MATERNITY_TABS[maternityTab]) {
+    const maternityAction = area.actions.find((item) => item.id === maternityTab);
+    const allowed = maternityAction !== undefined
+      && isActionAllowed(maternityAction, permissions)
+      && actionState(maternityAction, operations, contractAvailable) === 'ready';
+    if (!allowed) return <PortalNotFound language={language} />;
+    return (
+      <MaternityPage
+        key={maternityTab}
+        language={language}
+        mode={MATERNITY_TABS[maternityTab]}
+        permissions={permissions}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
   }
 
   return (
@@ -479,9 +551,17 @@ export function PortalWorkspacePage({
           const operation = item.endpoint && operations.find((entry) =>
             entry.method === item.endpoint?.method && entry.path === item.endpoint.path);
           const module = item.endpoint && MODULES.find((entry) => entry.id === item.endpoint?.moduleId);
-          const destination = operation && module
-            ? `/developer/api/modules/${module.id}?op=${encodeURIComponent(`${operation.method.toUpperCase()} ${operation.path}`)}`
-            : undefined;
+          const destination = item.id === 'patient-search'
+            ? `/portals/${portal.id}/work/${area.id}?tab=patient-search`
+            : item.id === 'patient-create'
+              ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
+              : item.id === 'billing-workspace'
+                ? '/billing'
+              : MATERNITY_TABS[item.id]
+              ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
+              : operation && module
+              ? `/developer/api/modules/${module.id}?op=${encodeURIComponent(`${operation.method.toUpperCase()} ${operation.path}`)}`
+              : undefined;
           const statusText = status === 'ready' ? copy.ready : status === 'proposed' ? copy.proposed : copy.unavailable;
 
           return (
@@ -539,6 +619,7 @@ function PortalGlyph({ name }: { name: string }) {
     billing: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 7h8M8 11h8M8 15h4" /></>,
     reporting: <><path d="M4 19V5M4 19h17M7 15l4-4 3 2 6-7" /></>,
     calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+    maternity: <><circle cx="12" cy="8" r="4" /><path d="M5 21c0-5 3-8 7-8s7 3 7 8M12 14v4M10 16h4" /></>,
   };
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

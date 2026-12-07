@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 import { ACCESS_TOKEN_KEY } from './api';
+import type { IdentityUser } from './IdentityPortal';
 
 const signedInUser = {
   userId: '00000000-0000-4000-8000-000000000001',
@@ -21,6 +22,20 @@ const signedInUser = {
   activatedAt: new Date().toISOString(),
   activationStatus: 'ACTIVE',
 };
+const cashierUser: IdentityUser = {
+  ...signedInUser,
+  role: 'CASHIER',
+  roles: ['CASHIER'],
+  profiles: ['CASHIER'],
+  permissions: [
+    'BILLING_LIST_INVOICES',
+    'BILLING_GET_INVOICE',
+    'BILLING_VIEW_TARIFFS',
+    'BILLING_RECORD_PAYMENT',
+    'BILLING_ADD_INVOICE_ITEM',
+  ],
+};
+let currentUser: IdentityUser = signedInUser;
 
 const contract = {
   openapi: '3.0.3',
@@ -30,6 +45,10 @@ const contract = {
       get: {
         tags: ['M1 — Patient Management'],
         summary: 'Search for patients',
+      },
+      post: {
+        tags: ['M1 — Patient Management'],
+        summary: 'Register a new patient',
       },
     },
     '/api/v1/appointments': {
@@ -49,18 +68,25 @@ const contract = {
         'x-decision-status': 'proposed',
       },
     },
+    '/api/v1/billing/invoices': {
+      get: {
+        tags: ['M6 — Billing & Invoicing'],
+        summary: 'List invoices',
+      },
+    },
   },
 };
 
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
+  currentUser = signedInUser;
   sessionStorage.clear();
   sessionStorage.setItem(ACCESS_TOKEN_KEY, 'test-access-token');
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url.endsWith('/api/v1/auth/me')) {
-      return new Response(JSON.stringify({ status: 'success', data: { user: signedInUser } }), {
+      return new Response(JSON.stringify({ status: 'success', data: { user: currentUser } }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -71,12 +97,22 @@ beforeEach(() => {
         headers: { 'Content-Type': 'application/json' },
       });
     }
+    if (url.includes('/api/v1/billing/invoices')) {
+      return new Response(JSON.stringify({
+        data: [],
+        meta: {
+          correlationId: '00000000-0000-4000-8000-000000000001',
+          page: { limit: 25, offset: 0, total: '0' },
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
     return new Response(JSON.stringify({ status: 'OK' }), { status: 200 });
   });
   vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -107,6 +143,44 @@ describe('ClinicCare staff portals', () => {
     expect(screen.getByText(/contract marks this operation as proposed/i)).toBeTruthy();
   });
 
+  it('opens the patient search tab from the nurse registration workflow', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
+    expect(await screen.findByRole('heading', { name: 'Patient registration' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('link', { name: /open workflow/i })[0]);
+
+    expect(await screen.findByRole('heading', { name: 'Search patient records' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Search' })).toBeTruthy();
+  });
+
+  it('opens the patient registration tab from the nurse registration workflow', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
+    expect(await screen.findByRole('heading', { name: 'Patient registration' })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('link', { name: /open workflow/i })[1]);
+
+    expect(await screen.findByRole('heading', { name: 'Register a patient' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /First name/ })).toBeTruthy();
+  });
+
   it('keeps portal guidance available when the Gateway contract cannot load', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -131,5 +205,26 @@ describe('ClinicCare staff portals', () => {
     expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
     expect(screen.getByText(/Gateway contract could not be loaded/i)).toBeTruthy();
     expect(screen.getByRole('link', { name: /laboratory/i })).toBeTruthy();
+  });
+
+  it('opens the permission-scoped Billing workspace from the Cashier portal', async () => {
+    currentUser = cashierUser;
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /Cashier & billing/i }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to Cashier & billing' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /Patient & invoice/i }));
+    expect(await screen.findByRole('heading', { name: 'Patient & invoice' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /Open workflow/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Billing workspace' })).toBeTruthy();
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/v1/billing/invoices?'))).toBe(true);
+    });
   });
 });

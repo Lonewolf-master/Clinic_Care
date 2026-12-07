@@ -108,6 +108,7 @@ export function loadConfig(env = process.env) {
       privateKey: pem(env.JWT_PRIVATE_KEY),
       keyId: env.JWT_KEY_ID || null,
       issuer: env.JWT_ISSUER || 'identity-svc',
+      audience: env.ACCESS_TOKEN_AUDIENCE || 'cliniccare-staff-apis',
     },
     // SRS-SEC-01 / OD-09 [PROPOSED]: 15 min access, 8 h refresh; idle timeout is enforced by clients.
     accessTokenTtlSec: intAtLeast('ACCESS_TOKEN_TTL_SEC', env.ACCESS_TOKEN_TTL_SEC, 900, 60),

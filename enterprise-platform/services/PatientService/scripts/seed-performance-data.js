@@ -32,7 +32,7 @@ export async function seedPatients(db, count = 50000, year = 2026) {
       const offset = rowIndex * row.length;
       return `($${offset + 1}::uuid,$${offset + 2},$${offset + 3},$${offset + 4},$${offset + 5},$${offset + 6}::date,$${offset + 7},$${offset + 8},$${offset + 9},$${offset + 10},$${offset + 11},$${offset + 12},$${offset + 13},$${offset + 14}::uuid)`;
     }).join(',');
-    await db.query(`INSERT INTO patient_db.patients
+    await db.query(`INSERT INTO patient_svc.patients
       (patient_id,clinic_id,first_name,last_name,name_normalized,date_of_birth,sex,phone_number,village_neighbourhood,
        next_of_kin_name,next_of_kin_phone,registration_channel,status,registered_by)
       VALUES ${tuples} ON CONFLICT(clinic_id) DO NOTHING`, values);
@@ -41,7 +41,7 @@ export async function seedPatients(db, count = 50000, year = 2026) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const db = await createDatabase(readConfig());
   await seedPatients(db, 50000);
-  await db.query('ANALYZE patient_db.patients');
+  await db.query('ANALYZE patient_svc.patients');
   await db.close();
   console.info('Seeded performance dataset.');
 }

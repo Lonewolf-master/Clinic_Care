@@ -3,17 +3,28 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Security
+- Identity access-token verification now requires the configured `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Full access tokens issued at login, refresh, role switch, and after password change, as well as restricted password-change and MFA-challenge JWTs, carry that audience. Previously issued tokens without `aud` are rejected, including still-unexpired challenges. A valid refresh token can obtain a replacement access token for a regular session; users in restricted password-change or MFA-challenge flows must restart authentication.
 ### Added
 - WhatsSMS.io integration for SMS and WhatsApp OTP/notification delivery (replaces Brevo for SMS/WhatsApp channels). Brevo retained for email only.
   - Config: `WHATSSMS_API_URL` (default `https://app.whatssms.io/api`), `WHATSSMS_API_SECRET`, `WHATSSMS_SMS_MODE` (`devices`|`credits`, default `devices`), `WHATSSMS_SIM` (default `1`), `WHATSSMS_WHATSAPP_ACCOUNT_ID`.
-  - Pipeline: GitHub Actions `ci.yml` injects `IDENTITY_WHATSSMS_API_SECRET`, `IDENTITY_WHATSSMS_API_URL`, `IDENTITY_WHATSSMS_SMS_MODE`, `IDENTITY_WHATSSMS_SIM`, `IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID` from GitHub `production` environment secrets/variables into the generated `.env` at deploy.
+  - Pipeline: GitHub Actions reads the `PROD_IDENTITY_WHATSSMS_*` names from the GitHub `production` environment, then writes the corresponding `IDENTITY_WHATSSMS_*` names into the generated `.env` at deploy.
   - Docker Compose: `docker-compose.prod.yml` passes WhatsSMS env vars to identity-svc container.
   - `src/auth/password-reset.js`: `deliverOtp()` uses WhatsSMS `/send/sms` for SMS and `/send/whatsapp` for WhatsApp; Brevo remains for EMAIL channel.
   - `src/users/invitations.js`: `deliverInvitation()` uses WhatsSMS for SMS and WhatsApp channels; Brevo remains for EMAIL channel.
   - OpenAPI: `deliveryChannel` enum extended with `WHATSAPP`; forgot-password endpoints documented with WhatsSMS provider mapping.
-  - Tests: `test/forgot-password.test.js` covers SMS/WhatsApp delivery paths (mocked WhatsSMS fetch).
+  - Tests: `test/invitations.test.js` covers custom-provider delivery and Brevo email delivery; password reset has no dedicated test file yet.
 - Forgot-password and OTP verification flow (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/verify-reset-code`, `POST /api/v1/auth/reset-password`, `POST /api/v1/auth/resend-reset-code`): allows users to request a 6-digit OTP via Email, SMS, or WhatsApp, verify the code within a 2-minute window (with resend support up to 3 times), and securely set a new password meeting complexity rules while revoking all existing refresh tokens.
 - Migrations `012_password_reset_tokens.sql` and `013_password_reset_sessions.sql` for secure single-use OTP and session token persistence.
+- maternity-svc action codes in the permission catalogue (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`,
+  `RECORD_LABOUR`), matching maternity-svc (`services/maternity-service/src/permissions.js`). The DOCTOR and NURSE
+  profiles get them; the ADMIN and RECEPTION profiles get none, so maternity-svc refuses accounts holding only those
+  profiles (FR-ANC-01). An Admin account explicitly given a Doctor or Nurse profile gets that profile's codes.
+  Signed `permissions` in access tokens change at next login or refresh.
+- Migration `012_maternity_permissions.sql`: extends the default-profile trigger (latest body from 011) and appends the
+  codes to existing accounts holding the DOCTOR or NURSE profile, skipping denied codes. Repeat-safe. Run with or before
+  the maternity-svc release that enforces the allow-list; see `docs/05-operations/migrations.md` "Rolling out 012".
+  A rollback must also delete 012's row from `schema_migrations` so the re-upgrade reinstalls its trigger body.
 - clinical-svc action codes in the permission catalogue (`CREATE_ENCOUNTER`, `VIEW_ENCOUNTER`, `WRITE_SOAP`, `RECORD_VITALS`,
   `MANAGE_DIAGNOSES`, `SEARCH_ICD10`, `CREATE_PRESCRIPTION`, `CREATE_LAB_REQUEST`, `CREATE_REFERRAL`, `FINALISE_ENCOUNTER`,
   `UNLOCK_ENCOUNTER`), matching clinical-svc roles. DOCTOR and NURSE profiles get theirs; the ADMIN profile gets

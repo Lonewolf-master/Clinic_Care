@@ -829,6 +829,9 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
           <p>Manage staff access, review account activation and inspect the immutable audit trail.</p>
         </div>
         <div className="admin-welcome-actions">
+          {(user.permissions.includes('BILLING_VIEW_TARIFFS') || user.permissions.includes('BILLING_CREATE_TARIFF')) && (
+            <Link to="/billing" className="button button-secondary">Billing tariffs</Link>
+          )}
           <span className="admin-user-chip">
             {user.avatarUrl ? (
               <img src={user.avatarUrl} alt="" className="avatar-chip" />

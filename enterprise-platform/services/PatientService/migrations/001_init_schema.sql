@@ -1,6 +1,15 @@
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE SCHEMA IF NOT EXISTS patient_db;
-CREATE SCHEMA IF NOT EXISTS patient_auth_db;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') THEN
+    EXECUTE 'CREATE EXTENSION pg_trgm';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'patient_db') THEN
+    EXECUTE 'CREATE SCHEMA patient_db';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'patient_auth_db') THEN
+    EXECUTE 'CREATE SCHEMA patient_auth_db';
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS patient_db.clinic_id_counters (
   year integer PRIMARY KEY,

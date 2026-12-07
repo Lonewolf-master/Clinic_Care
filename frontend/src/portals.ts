@@ -49,6 +49,14 @@ const unavailable = (id: string, title: Copy, description: Copy, comingSoon: Cop
   comingSoon,
 });
 
+/** One definition for every portal that offers maternity work (Nurse and Doctor), so both stay in step. */
+const maternityActions = (): PortalAction[] => [
+  action('maternity-records', { en: 'Pregnancy records', fr: 'Dossiers de grossesse' }, { en: 'Open a patient’s pregnancy record, antenatal visits and risk status.', fr: 'Ouvrez le dossier de grossesse, les visites prénatales et le risque d’une patiente.' }, 'maternity', 'get', '/api/v1/maternity/pregnancies'),
+  action('maternity-enrol', { en: 'Enrol a pregnancy', fr: 'Inscrire une grossesse' }, { en: 'Open an antenatal record for a registered patient.', fr: 'Ouvrez un dossier prénatal pour une patiente enregistrée.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies'),
+  action('maternity-visit', { en: 'Record an ANC visit', fr: 'Consigner une visite prénatale' }, { en: 'Record observations, risk and the next visit for an enrolled pregnancy.', fr: 'Consignez observations, risque et prochaine visite d’une grossesse inscrite.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies/{pregnancyId}/visits'),
+  action('maternity-labour', { en: 'Labour & delivery', fr: 'Travail et accouchement' }, { en: 'Open a labour episode, record the partograph and the delivery outcome.', fr: 'Ouvrez un épisode de travail, consignez le partogramme et l’accouchement.' }, 'maternity', 'post', '/api/v1/maternity/labour-episodes'),
+];
+
 export const STAFF_PORTALS: StaffPortal[] = [
   {
     id: 'admin',
@@ -120,6 +128,14 @@ export const STAFF_PORTALS: StaffPortal[] = [
         ],
       },
       {
+        id: 'maternity',
+        title: { en: 'Maternity & antenatal care', fr: 'Maternité et soins prénatals' },
+        description: { en: 'Pregnancy records, antenatal visits, labour and delivery.', fr: 'Dossiers de grossesse, visites prénatales, travail et accouchement.' },
+        actions: [
+          ...maternityActions(),
+        ],
+      },
+      {
         id: 'consultation',
         title: { en: 'Consultation & results', fr: 'Consultation et résultats' },
         description: { en: 'Clinical notes, diagnoses, vitals and lab requests belong in the clinical record.', fr: 'Les notes cliniques, diagnostics, constantes et demandes d’analyse relèvent du dossier clinique.' },
@@ -170,7 +186,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Clinical triage and antenatal workflows.', fr: 'Triage clinique et suivi prénatal.' },
         actions: [
           unavailable('triage', { en: 'Triage & vital signs', fr: 'Triage et constantes' }, { en: 'Capture triage and vital signs within the clinical workflow.', fr: 'Saisissez le triage et les constantes dans le flux clinique.' }, { en: 'Clinical / EMR API is not registered in the Gateway.', fr: 'L’API clinique / DME n’est pas enregistrée dans la passerelle.' }),
-          unavailable('anc', { en: 'Antenatal care', fr: 'Soins prénatals' }, { en: 'Review pregnancies, enroll patients and record ANC visits.', fr: 'Consultez les grossesses, inscrivez les patientes et consignez les visites.' }, { en: 'Maternity API is not registered in the Gateway.', fr: 'L’API maternité n’est pas enregistrée dans la passerelle.' }),
+          ...maternityActions(),
         ],
       },
     ],
@@ -253,19 +269,17 @@ export const STAFF_PORTALS: StaffPortal[] = [
       {
         id: 'patient-invoice',
         title: { en: 'Patient & invoice', fr: 'Patient et facture' },
-        description: { en: 'Find the patient and review outstanding invoices.', fr: 'Recherchez le patient et consultez les factures impayées.' },
+        description: { en: 'Find a patient in the Patient workspace or open Billing to review invoices.', fr: 'Recherchez un patient dans son espace ou ouvrez la facturation pour consulter les factures.' },
         actions: [
           action('patient-search', { en: 'Find a patient', fr: 'Rechercher un patient' }, { en: 'Search patient records before reviewing a bill.', fr: 'Recherchez un patient avant de consulter une facture.' }, 'patients', 'get', '/api/v1/PatientServices'),
-          action('invoice-list', { en: 'Invoice list', fr: 'Liste des factures' }, { en: 'View invoices permitted for your account.', fr: 'Consultez les factures autorisées pour votre compte.' }, 'billing', 'get', '/api/v1/billing/invoices'),
-          action('invoice-detail', { en: 'Invoice details', fr: 'Détails de la facture' }, { en: 'Review an itemized invoice using its ID.', fr: 'Consultez une facture détaillée à partir de son identifiant.' }, 'billing', 'get', '/api/v1/billing/invoices/{id}'),
+          action('billing-workspace', { en: 'Billing workspace', fr: 'Espace de facturation' }, { en: 'Review invoices, balances, supported payments and receipts.', fr: 'Consultez les factures, soldes, paiements pris en charge et reçus.' }, 'billing', 'get', '/api/v1/billing/invoices'),
         ],
       },
       {
         id: 'payments-reports',
-        title: { en: 'Payments & reports', fr: 'Paiements et rapports' },
-        description: { en: 'Record supported payments and view role-scoped financial reports.', fr: 'Consignez les paiements pris en charge et consultez les rapports financiers autorisés.' },
+        title: { en: 'Reports', fr: 'Rapports' },
+        description: { en: 'View role-scoped financial reports.', fr: 'Consultez les rapports financiers autorisés.' },
         actions: [
-          action('record-payment', { en: 'Record a payment', fr: 'Enregistrer un paiement' }, { en: 'Record payment against an invoice and issue a receipt.', fr: 'Enregistrez le paiement d’une facture et émettez un reçu.' }, 'billing', 'post', '/api/v1/billing/invoices/{id}/payments'),
           action('revenue-report', { en: 'Revenue report', fr: 'Rapport des recettes' }, { en: 'View the financial revenue report available to your role.', fr: 'Consultez le rapport de recettes autorisé pour votre rôle.' }, 'reporting', 'get', '/api/v1/reports/financial/revenue'),
         ],
       },
@@ -312,7 +326,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Some requested reporting workflows are not approved or connected.', fr: 'Certains rapports demandés ne sont pas approuvés ou connectés.' },
         actions: [
           unavailable('district-reports', { en: 'District Health export', fr: 'Export pour le District de santé' }, { en: 'Prepare an official monthly statistical submission.', fr: 'Préparez un rapport statistique mensuel officiel.' }, { en: 'The District Health format is still to be approved.', fr: 'Le format du District de santé reste à approuver.' }),
-          unavailable('maternity-reports', { en: 'Maternity statistics', fr: 'Statistiques de maternité' }, { en: 'View antenatal and maternity activity.', fr: 'Consultez l’activité prénatale et de maternité.' }, { en: 'Maternity routes are not registered in the Gateway.', fr: 'Les routes maternité ne sont pas enregistrées dans la passerelle.' }),
+          unavailable('maternity-reports', { en: 'Maternity statistics', fr: 'Statistiques de maternité' }, { en: 'View antenatal and maternity activity.', fr: 'Consultez l’activité prénatale et de maternité.' }, { en: 'No maternity report exists in the reporting service yet.', fr: 'Aucun rapport de maternité n’existe encore dans le service de rapports.' }),
         ],
       },
     ],

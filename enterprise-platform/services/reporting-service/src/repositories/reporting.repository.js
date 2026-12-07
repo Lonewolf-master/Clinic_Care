@@ -1,3 +1,4 @@
+import { missingReadModelObjects } from '../db/read-model.js';
 import { AppError } from '../utils/errors.js';
 
 const EMPTY_PROJECTION = { status: 'NO_EVENTS', lastEventProcessedAt: null, eventCount: '0' };
@@ -8,18 +9,9 @@ export class ReportingRepository {
   }
 
   async checkReady() {
-    const result = await this.pool.query(`
-      SELECT
-        to_regclass('public.reporting_event_inbox') IS NOT NULL AS inbox,
-        to_regclass('public.daily_patient_registration_facts') IS NOT NULL AS registrations,
-        to_regclass('public.daily_clinical_facts') IS NOT NULL AS clinical,
-        to_regclass('public.daily_lab_facts') IS NOT NULL AS lab,
-        to_regclass('public.daily_pharmacy_facts') IS NOT NULL AS pharmacy,
-        to_regclass('public.daily_revenue_facts') IS NOT NULL AS revenue,
-        to_regclass('public.report_export_logs') IS NOT NULL AS exports,
-        to_regclass('public.report_generation_logs') IS NOT NULL AS generations
-    `);
-    if (Object.values(result.rows[0]).some((exists) => !exists)) {
+    // Tables and their append-only triggers: a read model without its integrity controls is not ready.
+    const missing = await missingReadModelObjects(this.pool);
+    if (missing.length) {
       throw new Error('Reporting schema migration is missing');
     }
     return true;

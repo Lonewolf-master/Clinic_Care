@@ -89,7 +89,7 @@
     "name": "M1 — Patient Management",
     "module": "M1 — Patient Management",
     "slug": "patient-service",
-    "target": "http://localhost:3003",
+    "target": "http://localhost:8002",
     "targetEnv": "PATIENT_SERVICE_URL",
     "openApiPath": "/docs/openapi.json",
     "openApiFile": "../../../../services/PatientService/openapi/openapi.yaml",
@@ -98,7 +98,9 @@
       "/api/v1/PatientServices",
       "/api/v1/patient-auth",
       "/api/v1/patient-portal"
-    ]
+    ],
+    "rewritePrefixFrom": "/api/v1/PatientServices",
+    "rewritePrefixTo": "/api/v1/patients"
   },
   {
     "name": "M4 — Laboratory",
@@ -127,5 +129,22 @@
       "/api/v1/encounters",
       "/api/v1/icd10"
     ]
+  },
+  {
+    "name": "M10 — Maternity & ANC",
+    "module": "M10 — Maternity & ANC",
+    "slug": "maternity-service",
+    "target": "http://localhost:8008",
+    "targetEnv": "MATERNITY_SVC_URL",
+    "openApiPath": "/docs/openapi.json",
+    "openApiFile": "../../../../services/maternity-service/docs/openapi/openapi.yaml",
+    "swaggerServerUrl": "/api/v1",
+    "routePrefixes": [
+      "/api/v1/maternity"
+    ],
+    "requireTargetEnv": true,
+    "requireHttps": true,
+    "allowHttpEnv": "MATERNITY_SVC_ALLOW_HTTP",
+    "throttleAuthFailures": true
   }
 ]

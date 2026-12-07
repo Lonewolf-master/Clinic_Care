@@ -2,7 +2,27 @@
 
 ## [Unreleased]
 
+### Added
+- Added a bilingual Billing workspace in the Cashier portal for status-filtered invoice search/details, supported tariff-item append, cashier payment collection, payment history and printable structured receipt details; Admin tariff management is exposed only when the signed Billing permissions allow it.
+- Added a Gateway-backed Billing API client for the service's implemented tariff, invoice, invoice-item and payment operations, including response validation, bounded pagination, exact whole-XAF handling, secure idempotency keys and explicit retry/error states.
+- Added tests for Billing API contract handling, payment retry safety, permission-scoped workflows, invoice/payment screens, tariff-item append, and tariff creation/update.
+- Kept patient UUIDs out of invoice-list URLs by omitting the optional UUID filter until the API supports a non-URL transport.
+- Added bilingual Maternity & ANC screens to the Nurse portal (Triage & maternity) and a new Maternity area in the Doctor portal, calling maternity-service through the Gateway (`/api/v1/maternity/*`) with the signed-in bearer token:
+  - **Pregnancy records:** find the patient (registry search or patient ID), list her pregnancies, and open the record with EDD, gravidity/parity, latest risk, ANC schedule and visit history.
+  - **Enrol a pregnancy:** LMP with EDD entered or calculated as LMP + 280 days, gravidity, parity, and free-text blood group, rhesus and history (vocabularies pending OD-MAT-01). Eligibility and patient-not-found refusals are shown as such.
+  - **Record an ANC visit:** visit number and gestational age prefilled from the history and LMP, the approved observation fields, risk flag with description, and next visit. A visit earlier than the schedule asks for explicit confirmation and a reason before it is resubmitted.
+  - **Labour & delivery:** open a labour episode (an episode already open for the pregnancy is resumed, never duplicated), record partograph observations and the delivery outcome. Partograph and delivery are separate server approvals; a refused step (`ERR_DECISION_REQUIRED`) is switched off on its own, with the other step left usable. The portal shows this workflow as "Needs confirmation" until the maternity contract marks it approved.
+  - Each write's `Idempotency-Key` is derived from the operation and the exact submitted content, so retrying the same entry (after a lost response, a reload or returning to the screen) replays the stored result instead of recording it twice; an edited entry gets a new key.
+  - Forms are locked while a save is in flight; the visit number is suggested from the visit list reloaded after the last save; gestational age is counted between calendar dates; an early-visit confirmation is withdrawn as soon as the warned visit is edited.
+  - Patient lookup pages through all matches, and the results and paging stay tied to the submitted search.
+- Operations whose `x-decision-status` begins with `implemented` are now treated as available, like `approved` ones: the service performs them today with documented defaults for open decisions.
+- Maternity workflows appear only for accounts whose signed permissions hold the matching code (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`); ANC visit and labour also require `VIEW_PREGNANCY`, because they start from the pregnancy list. Direct links without the codes show "Portal not found". Reception and Admin accounts do not see them. Maternity-service enforces the same codes on every request.
+- Added a bilingual patient-record search tab to existing staff workflows. It calls `GET /api/v1/PatientServices` with the implementation's `q`, `page`, and `pageSize` parameters, uses the signed-in bearer token, requires a search term, and displays paginated patient ID, name, and status results.
+- Added a bilingual patient-registration tab using `POST /api/v1/PatientServices` and the current implementation's validated fields. It handles validation responses and possible duplicates, allowing selection of an existing record only; proceed-as-new, merge, and link actions are not offered.
+
 ### Fixed
+- Preserved the original registration submission through duplicate resolution, confirmed existing-record results by HTTP 200 and matching patient ID, treated HTTP 201 as a new record, and surfaced stale-selection conflicts.
+- Documented the Gateway rewrite from `/api/v1/PatientServices` to `/api/v1/patients`; patient-auth and patient-portal prefixes remain separate.
 - Preserved incoming `X-Forwarded-Proto` in `frontend/nginx.conf` when proxying `/api/`, `/health`, `/api-docs`, and `/docs/` to `api-gateway:8000` behind Caddy (`sslip.io`) or a Cloudflare Tunnel.
 
 ## 2026-12-05

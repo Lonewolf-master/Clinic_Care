@@ -22,11 +22,13 @@ services:
       PORT: 3002
       DATABASE_URL: ${IDENTITY_DATABASE_URL:?Set IDENTITY_DATABASE_URL to the Compose Postgres URL}
       DB_SCHEMA: identity_svc
-      RUN_MIGRATIONS: "true"
+      RUN_MIGRATIONS: "false"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN for service-to-service authentication}
       API_DOCS_ENABLED: "false"
       JWT_ALG: RS256
       JWT_PRIVATE_KEY: ${IDENTITY_JWT_PRIVATE_KEY:?Set IDENTITY_JWT_PRIVATE_KEY}
       JWT_ISSUER: identity-svc
+      ACCESS_TOKEN_AUDIENCE: cliniccare-staff-apis
       BOOTSTRAP_ADMIN_USERNAME: ${IDENTITY_BOOTSTRAP_ADMIN_USERNAME:?Set IDENTITY_BOOTSTRAP_ADMIN_USERNAME}
       BOOTSTRAP_ADMIN_PASSWORD: ${IDENTITY_BOOTSTRAP_ADMIN_PASSWORD:?Set IDENTITY_BOOTSTRAP_ADMIN_PASSWORD}
       BOOTSTRAP_ADMIN_FULL_NAME: ${IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME:-Wisdom}
@@ -54,12 +56,137 @@ services:
     restart: unless-stopped
     networks: [clinic-internal]
 
+  identity-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-identity-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["npm", "run", "migrate"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${IDENTITY_MIGRATION_DATABASE_URL:?Set IDENTITY_MIGRATION_DATABASE_URL}
+      DB_SCHEMA: identity_svc
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  patient-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-patient-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 8002
+      DATABASE_URL: ${PATIENT_DATABASE_URL:?Set PATIENT_DATABASE_URL to the PatientService runtime URL}
+      DB_DRIVER: pg
+      API_DOCS_ENABLED: "false"
+      IDENTITY_JWT_PUBLIC_KEY: ${IDENTITY_JWT_PUBLIC_KEY:?Set IDENTITY_JWT_PUBLIC_KEY}
+      JWT_ISSUER: identity-svc
+      STAFF_API_AUDIENCE: cliniccare-staff-apis
+      IDENTITY_SVC_URL: http://identity-service:3002
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN for service-to-service authentication}
+      STAFF_JWT_SECRET: ${PATIENT_STAFF_JWT_SECRET:?Set PATIENT_STAFF_JWT_SECRET}
+      PATIENT_JWT_SECRET: ${PATIENT_PATIENT_JWT_SECRET:?Set PATIENT_PATIENT_JWT_SECRET}
+      OTP_HMAC_SECRET: ${PATIENT_OTP_HMAC_SECRET:?Set PATIENT_OTP_HMAC_SECRET}
+      STAFF_JWT_AUDIENCE: cliniccare-staff-portal
+      PATIENT_JWT_AUDIENCE: cliniccare-patient-portal
+      BCRYPT_COST: "12"
+      ALLOWED_ORIGINS: https://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN}
+      STAFF_LOGIN_URL: /auth/login
+      TRUST_PROXY: "1"
+      PHOTO_STORAGE_DIR: /app/data/photos
+      DOB_MAX_AGE_YEARS: "150"
+      SEARCH_MAX_PAGE_SIZE: "100"
+      DEFAULT_LANGUAGE: en
+      CLINIC_TIMEZONE: Africa/Douala
+      OUTBOX_POLL_MS: "1000"
+      OUTBOX_MAX_ATTEMPTS: "5"
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    volumes:
+      - patient_photos:/app/data/photos
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  patient-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-patient-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["node", "scripts/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${PATIENT_MIGRATION_DATABASE_URL:?Set PATIENT_MIGRATION_DATABASE_URL}
+      DB_DRIVER: pg
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  maternity-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-maternity-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 8008
+      DATABASE_URL: ${MATERNITY_DATABASE_URL:?Set MATERNITY_DATABASE_URL to the maternity-service runtime URL}
+      API_DOCS_ENABLED: "false"
+      # Staff tokens are RS256, verified against identity-service's public keys (JWKS). Plain http stays inside the
+      # isolated clinic-internal network, as the Gateway's own hops do.
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWKS_ALLOW_HTTP: "true"
+      JWT_ISSUER: identity-svc
+      STAFF_JWT_AUDIENCE: cliniccare-staff-apis
+      # Patient lookup before enrolment forwards the caller's token: internal network only.
+      PATIENT_SERVICE_URL: http://patient-service:8002
+      PATIENT_SERVICE_ALLOW_HTTP: "true"
+      # No service consumes maternity events yet: they are kept in the outbox as UNROUTED.
+      EVENT_BUS_OPTIONAL: "true"
+      CLINIC_TIMEZONE: Africa/Douala
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      patient-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8008/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  maternity-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-maternity-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["node", "src/db/migrate-cli.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${MATERNITY_MIGRATION_DATABASE_URL:?Set MATERNITY_MIGRATION_DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
   api-gateway:
     image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-api-gateway:${IMAGE_TAG:-latest}
     environment:
       NODE_ENV: ${APP_ENV:-production}
       PORT: 8000
       IDENTITY_SERVICE_URL: http://identity-service:3002
+      PATIENT_SERVICE_URL: http://patient-service:8002
+      # The maternity route forwards staff tokens, so the Gateway refuses plain http unless allowed explicitly;
+      # this hop stays inside the isolated clinic-internal network.
+      MATERNITY_SVC_URL: http://maternity-service:8008
+      MATERNITY_SVC_ALLOW_HTTP: "true"
       TRUST_PROXY: 172.30.240.0/24
     depends_on:
       identity-service:
@@ -105,6 +232,7 @@ services:
 
 volumes:
   pgdata:
+  patient_photos:
   caddy_data:
   caddy_config:
 

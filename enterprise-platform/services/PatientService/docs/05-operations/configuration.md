@@ -11,9 +11,11 @@ Configuration is loaded by `src/config/env.js`. Copy `.env.example` for local de
 | `STAFF_JWT_SECRET` | Required | Staff token signing key, at least 32 bytes. |
 | `PATIENT_JWT_SECRET` | Required | Patient token signing key, distinct and at least 32 bytes. |
 | `OTP_HMAC_SECRET` | Required | OTP HMAC key, at least 32 bytes. |
-| `STAFF_JWT_AUDIENCE` | `cliniccare-staff-portal` | Expected staff JWT audience. |
+| `IDENTITY_JWT_PUBLIC_KEY` | Required in production | Pinned IdentityService RS256 public key; the service does not fetch staff keys over the network. |
+| `STAFF_API_AUDIENCE` | `cliniccare-staff-apis` | Expected audience for IdentityService staff API tokens. |
+| `STAFF_JWT_AUDIENCE` | `cliniccare-staff-portal` | Expected audience for the local HS256 staff-token realm. |
 | `PATIENT_JWT_AUDIENCE` | `cliniccare-patient-portal` | Expected patient JWT audience. |
-| `JWT_ISSUER` | Empty | Optional expected issuer. |
+| `JWT_ISSUER` | Empty | Expected IdentityService issuer; required in production. |
 | `PATIENT_ACCESS_TOKEN_TTL_SECONDS` | `900` | Patient access-token lifetime. |
 | `PATIENT_REFRESH_TOKEN_TTL_DAYS` | `7` | Patient refresh-token lifetime. |
 | `BCRYPT_COST` | `12` | Password hash cost; production minimum is 12. |
@@ -32,4 +34,4 @@ Configuration is loaded by `src/config/env.js`. Copy `.env.example` for local de
 | `OUTBOX_MAX_ATTEMPTS` | `5` | Retry threshold before DEAD status. |
 | `LOG_LEVEL` | `info` | Pino log level. |
 
-Validation rejects unknown enum values, invalid integers/time zones, short secrets, identical staff/patient JWT secrets, and production bcrypt costs below 12. Store production credentials in a managed secret store, not source control.
+Validation rejects unknown enum values, invalid integers/time zones, short secrets, identical staff/patient JWT secrets, invalid pinned public keys, and production bcrypt costs below 12. Store production credentials in a managed secret store, not source control.

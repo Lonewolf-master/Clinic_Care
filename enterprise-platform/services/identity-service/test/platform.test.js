@@ -125,7 +125,8 @@ describe('configuration guards (configuration.md, SRS-SEC-08, OD-02)', () => {
 
   it('defaults follow the [PROPOSED] SRS values', () => {
     expect(loadConfig({})).toMatchObject({
-      accessTokenTtlSec: 900, refreshTokenTtlSec: 28_800, idleTimeoutSec: 1800, bcryptCost: 12, mfaMethod: 'NONE',
+      accessTokenTtlSec: 900, refreshTokenTtlSec: 28_800, idleTimeoutSec: 1800, bcryptCost: 12,
+      mfaMethod: 'NONE', jwt: { audience: 'cliniccare-staff-apis' },
     });
   });
 
