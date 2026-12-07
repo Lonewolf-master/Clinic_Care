@@ -22,6 +22,7 @@ const schema = z.object({
   EVENT_BUS_TOKEN: z.string().optional().default(''),
   EVENT_BUS_OPTIONAL: optInFlag,
   EVENT_BUS_ALLOW_HTTP: optInFlag,
+  PATIENT_SERVICE_ALLOW_HTTP: optInFlag,
   API_DOCS_ENABLED: z.enum(['true', 'false']).optional(),
   CLINIC_TIMEZONE: z.string().default('Africa/Douala'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -89,6 +90,12 @@ export function loadConfig(env = process.env) {
   const value = parsed.data;
   if (value.EVENT_BUS_URL && !z.string().url().safeParse(value.EVENT_BUS_URL).success) {
     throw new Error('Invalid configuration: EVENT_BUS_URL');
+  }
+  // Patient lookups forward the caller's identity-service access token, a credential other services accept too: it is
+  // sent only over https, to this host, or with an explicit isolated-network opt-in (PATIENT_SERVICE_ALLOW_HTTP=true).
+  const patientUrl = new URL(value.PATIENT_SERVICE_URL);
+  if (patientUrl.protocol !== 'https:' && !LOOPBACK_HOSTS.includes(patientUrl.hostname) && value.PATIENT_SERVICE_ALLOW_HTTP !== 'true') {
+    throw new Error('Invalid configuration: PATIENT_SERVICE_URL must use https (it receives staff tokens), or PATIENT_SERVICE_ALLOW_HTTP=true on an isolated network');
   }
   // The bearer token must not cross the network in clear text: https, this host, or an explicit isolated-network opt-in.
   if (value.EVENT_BUS_URL && value.EVENT_BUS_TOKEN) {

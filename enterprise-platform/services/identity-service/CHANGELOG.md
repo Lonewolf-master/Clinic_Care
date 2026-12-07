@@ -12,6 +12,7 @@ All notable changes to this service. Format: Keep a Changelog.
 - Migration `012_maternity_permissions.sql`: extends the default-profile trigger (latest body from 011) and appends the
   codes to existing accounts holding the DOCTOR or NURSE profile, skipping denied codes. Repeat-safe. Run with or before
   the maternity-svc release that enforces the allow-list; see `docs/05-operations/migrations.md` "Rolling out 012".
+  A rollback must also delete 012's row from `schema_migrations` so the re-upgrade reinstalls its trigger body.
 - clinical-svc action codes in the permission catalogue (`CREATE_ENCOUNTER`, `VIEW_ENCOUNTER`, `WRITE_SOAP`, `RECORD_VITALS`,
   `MANAGE_DIAGNOSES`, `SEARCH_ICD10`, `CREATE_PRESCRIPTION`, `CREATE_LAB_REQUEST`, `CREATE_REFERRAL`, `FINALISE_ENCOUNTER`,
   `UNLOCK_ENCOUNTER`), matching clinical-svc roles. DOCTOR and NURSE profiles get theirs; the ADMIN profile gets

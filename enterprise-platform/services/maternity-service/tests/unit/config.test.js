@@ -65,6 +65,15 @@ describe('configuration decisions', () => {
     expect(loadConfig({ ...base, EVENT_BUS_URL: 'http://events.internal:9000/events' }).eventBusUrl).toMatch(/events\.internal/);
   });
 
+  it('forwards staff tokens to PatientService only over https, to localhost, or with an explicit opt-in', () => {
+    expect(loadConfig(base).patientServiceUrl).toBe('http://localhost:8002');
+    expect(() => loadConfig({ ...base, PATIENT_SERVICE_URL: 'http://patient-service:8002' })).toThrow(/PATIENT_SERVICE_URL must use https/);
+    expect(() => loadConfig({ ...base, PATIENT_SERVICE_URL: 'http://patient-service:8002', PATIENT_SERVICE_ALLOW_HTTP: '' })).toThrow(/must use https/);
+    expect(loadConfig({ ...base, PATIENT_SERVICE_URL: 'http://patient-service:8002', PATIENT_SERVICE_ALLOW_HTTP: 'true' }).patientServiceUrl)
+      .toBe('http://patient-service:8002');
+    expect(loadConfig({ ...base, PATIENT_SERVICE_URL: 'https://patients.example.test' }).patientServiceUrl).toBe('https://patients.example.test');
+  });
+
   it('needs JWKS_URL or a local secret, and JWKS_URL plus an issuer in production', () => {
     expect(() => loadConfig({ DATABASE_URL: base.DATABASE_URL })).toThrow(/JWKS_URL is required/);
     expect(loadConfig(base).staffJwtAudience).toBe('cliniccare-staff-portal');

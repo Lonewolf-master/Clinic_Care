@@ -3,6 +3,7 @@ export class OutboxDispatcher {
     Object.assign(this, { pool, eventBus, logger, intervalMs, maxAttempts, baseDelayMs, maxDelayMs });
     this.timer = null;
     this.current = null;
+    this.recovered = false;
   }
 
   async claimBatch(limit = 20) {
@@ -83,6 +84,16 @@ export class OutboxDispatcher {
   }
 
   async drain() {
+    // Recovery of parked events is retried on every tick until it succeeds once (a transient database error at start
+    // must not leave them parked for good); a failure never blocks delivery of the rest of the queue.
+    if (!this.recovered) {
+      try {
+        await this.requeueParkedForMissingTransport();
+        this.recovered = true;
+      } catch (error) {
+        this.logger.error({ errorType: error?.name }, 'Could not requeue parked maternity outbox events; will retry');
+      }
+    }
     while ((await this.runOnce()) > 0) {
       // Continue while another due batch exists.
     }
@@ -105,17 +116,14 @@ export class OutboxDispatcher {
 
   start() {
     if (this.timer) return;
-    this.recovery = this.requeueParkedForMissingTransport().catch((error) => {
-      this.logger.error({ err: error?.message }, 'Could not requeue parked maternity outbox events');
-    });
     this.timer = setInterval(() => this.wake(), this.intervalMs);
     this.timer.unref?.();
+    this.wake();
   }
 
   async stop() {
     clearInterval(this.timer);
     this.timer = null;
-    await this.recovery;
     await this.current;
   }
 }

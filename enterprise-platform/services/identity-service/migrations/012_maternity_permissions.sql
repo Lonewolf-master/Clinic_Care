@@ -17,7 +17,9 @@
 -- Do not run pre-012 identity-svc code against this database: its account edits drop maternity grants and denials.
 -- Repeat-safe: CREATE OR REPLACE; the backfill only appends missing, non-denied codes.
 -- Rollback / forward recovery: do not subtract codes. Deploy the previous identity-svc and maternity-svc code, restore
--- 011's function body, and recompute affected accounts from profiles minus denials with that code.
+-- 011's function body, recompute affected accounts from profiles minus denials with that code, and delete this file's
+-- row from schema_migrations so the re-upgrade runs 012 again (repeat-safe) and reinstalls its trigger body. Leaving
+-- the row would keep 011's trigger after re-upgrade: later legacy DOCTOR/NURSE inserts would miss the maternity codes.
 -- Extra maternity codes are inert for a maternity-svc that does not enforce the allow-list.
 
 CREATE OR REPLACE FUNCTION set_user_default_access_profile()

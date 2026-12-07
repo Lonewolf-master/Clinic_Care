@@ -128,6 +128,17 @@ test('authentication accepts identity-service tokens and builds reporting roles 
   assert.deepEqual((await run(withAudience, await sign({ role: 'DOCTOR' }, { audience: 'reporting' }))).roles, ['Doctor']);
 });
 
+test('export enforces the report action grant and denial, not only REPORT_EXPORT and the role', () => {
+  const doctor = (extra = {}) => ({ roles: ['Doctor'], permissions: ['REPORT_EXPORT', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY'], deniedPermissions: [], ...extra });
+  assert.doesNotThrow(() => requireExportRole(doctor(), 'clinical_morbidity'));
+  assert.throws(() => requireExportRole(doctor({ deniedPermissions: ['REPORT_CLINICAL_MORBIDITY'] }), 'clinical_morbidity'), { status: 403 });
+  assert.doesNotThrow(() => requireExportRole(doctor({ deniedPermissions: ['REPORT_CLINICAL_MORBIDITY'] }), 'clinical_attendance'));
+  assert.throws(() => requireExportRole(doctor({ permissions: ['REPORT_EXPORT', 'REPORT_CLINICAL_ATTENDANCE'] }), 'clinical_morbidity'), { status: 403 });
+  // tokens without a permissions claim keep the role rule; unknown report types are refused
+  assert.doesNotThrow(() => requireExportRole({ roles: ['Admin'], deniedPermissions: [] }, 'financial_revenue'));
+  assert.throws(() => requireExportRole({ roles: ['Admin'], deniedPermissions: [] }, 'something_else'), { status: 403 });
+});
+
 test('identity-service role codes map onto the reporting role names', async () => {
   const { toReportingRole } = await import('../src/middleware/auth.js');
   assert.deepEqual(['ADMIN', 'DOCTOR', 'LABORATORY', 'PHARMACY', 'NURSE', 'CASHIER'].map(toReportingRole),

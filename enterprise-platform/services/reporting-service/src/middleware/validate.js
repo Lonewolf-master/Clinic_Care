@@ -93,11 +93,28 @@ export function validateExportBody(body) {
   };
 }
 
+/** The view action each exportable report is guarded by: exporting a report needs it as well as REPORT_EXPORT. */
+export const EXPORT_REPORT_ACTIONS = Object.freeze({
+  clinical_attendance: 'REPORT_CLINICAL_ATTENDANCE',
+  clinical_morbidity: 'REPORT_CLINICAL_MORBIDITY',
+  financial_revenue: 'REPORT_FINANCIAL_REVENUE',
+  lab_tat: 'REPORT_LAB_TAT',
+  pharmacy: 'REPORT_PHARMACY',
+  queue_wait_times: 'REPORT_WAIT_TIMES',
+});
+
 export function requireExportRole(user, reportType) {
   const allowed = reportType.startsWith('clinical_')
     ? ['Admin', 'Doctor']
     : ['Admin'];
-  if (!user.roles.some((role) => allowed.includes(role))) {
+  // Same rule as requireRoles for the report's own action: a file must not carry data the caller may not view
+  // (signed allow-list, when present, must hold it; an explicit denial refuses it).
+  const action = EXPORT_REPORT_ACTIONS[reportType];
+  const refused = !user.roles.some((role) => allowed.includes(role))
+    || !action
+    || (Array.isArray(user.permissions) && !user.permissions.includes(action))
+    || Boolean(user.deniedPermissions?.includes(action));
+  if (refused) {
     throw new AppError(403, 'ERR_FORBIDDEN', 'You are not authorized to export this report');
   }
 }

@@ -237,13 +237,18 @@ services:
       IDENTITY_SVC_URL: http://identity-service:3002
       APPOINTMENT_SVC_URL: http://appointment-service:3001
       PATIENT_SVC_URL: http://patient-service:8002
-      # maternity-service reads PATIENT_SERVICE_URL (the patient lookup before enrolment).
+      # maternity-service reads PATIENT_SERVICE_URL (the patient lookup before enrolment). The lookup forwards the
+      # caller's identity access token, which other services accept too; plain http is accepted explicitly for this
+      # isolated local network only. Outside it, serve PatientService over https.
       PATIENT_SERVICE_URL: http://patient-service:8002
+      PATIENT_SERVICE_ALLOW_HTTP: "true"
       NOTIFICATION_SVC_URL: http://notification-service:3008
       REPORTING_SVC_URL: http://reporting-service:3007
       # No service consumes maternity events yet: without EVENT_BUS_URL they are kept in the outbox as UNROUTED.
       EVENT_BUS_URL: ${MATERNITY_EVENT_BUS_URL:-}
       EVENT_BUS_TOKEN: ${MATERNITY_EVENT_BUS_TOKEN:-}
+      # The token is sent only over https or to localhost unless this is true (isolated network).
+      EVENT_BUS_ALLOW_HTTP: ${MATERNITY_EVENT_BUS_ALLOW_HTTP:-}
       EVENT_BUS_OPTIONAL: ${MATERNITY_EVENT_BUS_OPTIONAL:-true}
     ports:
       - "127.0.0.1:8008:8008"
