@@ -1,8 +1,18 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { AppError } from '../utils/errors.js';
 
+/**
+ * identity-service issues upper-case role codes (ADMIN, DOCTOR, LABORATORY, PHARMACY, NURSE, CASHIER); this service's
+ * role lists use its own names. Map them once here; any other value is kept as-is (and matches no report).
+ */
+const IDENTITY_ROLE_NAMES = Object.freeze({
+  ADMIN: 'Admin', DOCTOR: 'Doctor', LABORATORY: 'Laboratory', PHARMACY: 'Pharmacist', NURSE: 'Nurse', CASHIER: 'Cashier',
+});
+export const toReportingRole = (role) => IDENTITY_ROLE_NAMES[role] ?? role;
+
 export function createAuthMiddleware(config) {
-  const jwks = createRemoteJWKSet(new URL(config.jwksUrl));
+  // `config.jwks` may supply a key resolver directly (tests); otherwise identity's JWKS is fetched.
+  const jwks = config.jwks ?? createRemoteJWKSet(new URL(config.jwksUrl));
 
   return async function authenticate(req, res, next) {
     const header = req.get('authorization');
@@ -11,9 +21,12 @@ export function createAuthMiddleware(config) {
 
     try {
       const { payload } = await jwtVerify(match[1], jwks, {
+        algorithms: ['RS256'],
         issuer: config.jwtIssuer,
-        audience: config.jwtAudience,
+        ...(config.jwtAudience ? { audience: config.jwtAudience } : {}),
       });
+      // A password-change or MFA-challenge token carries `scope`: it is not a staff session.
+      if (payload.scope !== undefined) throw new AppError(401, 'ERR_UNAUTHENTICATED', 'Bearer token is invalid');
       if (typeof payload.sub !== 'string' || !/^[A-Za-z0-9._:@+-]{1,200}$/.test(payload.sub)) {
         throw new AppError(401, 'ERR_UNAUTHENTICATED', 'Token subject is invalid');
       }
@@ -32,7 +45,7 @@ export function createAuthMiddleware(config) {
       }
       req.user = {
         id: payload.sub,
-        roles: [...new Set(roles)],
+        roles: [...new Set(roles.map(toReportingRole))],
         ...(payload.permissions === undefined ? {} : { permissions: payload.permissions }),
         deniedPermissions,
       };
