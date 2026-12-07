@@ -116,6 +116,8 @@ interface MutationRecord {
   key: string;
 }
 
+type MutationRecords = Record<string, MutationRecord[]>;
+
 const STORAGE_KEY = 'cliniccare.billing.pending-mutations.v1';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const XAF_PATTERN = /^(0|[1-9][0-9]*)$/;
@@ -126,6 +128,10 @@ const PAYMENT_METHODS: PaymentMethod[] = ['CASH_XAF', 'MTN_MOMO', 'ORANGE_MONEY'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isMutationRecord(value: unknown): value is MutationRecord {
+  return isRecord(value) && typeof value.fingerprint === 'string' && typeof value.key === 'string';
 }
 
 function invalidResponse(status: number, language: BillingLanguage): BillingApiError {
@@ -167,7 +173,7 @@ function readFailure(payload: unknown, status: number, language: BillingLanguage
   });
 }
 
-function readMutationRecords(): Record<string, MutationRecord> {
+function readMutationRecords(): MutationRecords {
   let raw: string | null;
   try {
     raw = sessionStorage.getItem(STORAGE_KEY);
@@ -200,9 +206,10 @@ function readMutationRecords(): Record<string, MutationRecord> {
       retryable: false,
     });
   }
-  const records: Record<string, MutationRecord> = {};
+  const records: MutationRecords = {};
   for (const [namespace, value] of Object.entries(parsed)) {
-    if (!isRecord(value) || typeof value.fingerprint !== 'string' || typeof value.key !== 'string') {
+    const savedRecords = Array.isArray(value) ? value : [value];
+    if (!savedRecords.every(isMutationRecord)) {
       throw new BillingApiError({
         status: 0,
         code: 'ERR_IDEMPOTENCY_STORAGE',
@@ -210,12 +217,12 @@ function readMutationRecords(): Record<string, MutationRecord> {
         retryable: false,
       });
     }
-    records[namespace] = { fingerprint: value.fingerprint, key: value.key };
+    records[namespace] = savedRecords;
   }
   return records;
 }
 
-function writeMutationRecords(records: Record<string, MutationRecord>) {
+function writeMutationRecords(records: MutationRecords) {
   try {
     if (Object.keys(records).length === 0) sessionStorage.removeItem(STORAGE_KEY);
     else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(records));
@@ -252,24 +259,35 @@ function randomKey(): string {
 async function getIdempotencyKey(namespace: string, body: unknown): Promise<string> {
   const fingerprint = await requestFingerprint(body);
   const records = readMutationRecords();
-  const previous = records[namespace];
-  if (previous?.fingerprint === fingerprint) return previous.key;
+  const previous = records[namespace]?.find((record) => record.fingerprint === fingerprint);
+  if (previous) return previous.key;
   const key = randomKey();
-  records[namespace] = { fingerprint, key };
+  records[namespace] = [...(records[namespace] ?? []), { fingerprint, key }];
   writeMutationRecords(records);
   return key;
 }
 
-function clearIdempotencyKey(namespace: string, key: string): string | undefined {
+function clearIdempotencyKey(namespace: string, key: string, language: BillingLanguage): string | undefined {
   try {
     const records = readMutationRecords();
-    if (records[namespace]?.key === key) {
-      delete records[namespace];
+    const namespaceRecords = records[namespace];
+    const matchingIndex = namespaceRecords?.findIndex((record) => record.key === key) ?? -1;
+    if (namespaceRecords && matchingIndex >= 0) {
+      namespaceRecords.splice(matchingIndex, 1);
+      if (namespaceRecords.length === 0) delete records[namespace];
       writeMutationRecords(records);
     }
     return undefined;
   } catch {
-    return 'The request succeeded, but its saved retry key could not be cleared. Refresh the invoice before starting an identical new payment.';
+    const isPayment = namespace.endsWith('/payments');
+    if (language === 'fr') {
+      return isPayment
+        ? 'Le paiement a réussi, mais la clé de nouvelle tentative n’a pas pu être effacée. Vérifiez le reçu dans l’historique de la facture, puis demandez à un responsable de facturation d’effacer uniquement l’entrée de nouvelle tentative correspondante de cette session avant tout paiement identique. Ne réessayez pas tant que le paiement n’a pas été rapproché.'
+        : 'La modification a réussi, mais sa clé de nouvelle tentative n’a pas pu être effacée. Rapprochez le résultat avec le dossier de facturation, puis demandez à un responsable d’effacer uniquement l’entrée correspondante de cette session avant de répéter la même opération.';
+    }
+    return isPayment
+      ? 'The payment succeeded, but its retry key could not be cleared. Reconcile the receipt against the invoice payment history, then ask a Billing administrator to clear only the matching retry entry from this browser session before another identical payment. Do not retry until the payment is reconciled.'
+      : 'The billing change succeeded, but its retry key could not be cleared. Reconcile the result with its billing record, then ask a Billing administrator to clear only the matching retry entry from this browser session before repeating the same operation.';
   }
 }
 
@@ -487,7 +505,7 @@ async function call<T>(
     const data = parse(payload.data);
     let cleanupWarning: string | undefined;
     if (options.mutationNamespace && idempotencyKey) {
-      cleanupWarning = clearIdempotencyKey(options.mutationNamespace, idempotencyKey);
+      cleanupWarning = clearIdempotencyKey(options.mutationNamespace, idempotencyKey, language);
     }
     return {
       data,
@@ -522,12 +540,11 @@ export function formatXaf(value: string, language: BillingLanguage): string {
 }
 
 export function listInvoices(
-  input: { patientId?: string; status?: InvoiceStatus; limit: number; offset: number },
+  input: { status?: InvoiceStatus; limit: number; offset: number },
   language: BillingLanguage,
   signal?: AbortSignal,
 ) {
   const query = new URLSearchParams({ limit: String(input.limit), offset: String(input.offset) });
-  if (input.patientId) query.set('patientId', input.patientId);
   if (input.status) query.set('status', input.status);
   return call(
     `/api/v1/billing/invoices?${query.toString()}`,

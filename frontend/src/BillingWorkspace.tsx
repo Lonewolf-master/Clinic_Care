@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   appendInvoiceItem,
@@ -7,7 +8,6 @@ import {
   createTariff,
   formatXaf,
   getInvoice,
-  isUuid,
   isXafAmount,
   listInvoices,
   listTariffs,
@@ -37,14 +37,11 @@ const copy = {
     tariffs: 'Tariffs',
     invoiceList: 'Invoice register',
     invoiceHint: 'Billing records contain patient identifiers only; patient names are not available in this service.',
-    patientId: 'Patient ID (optional)',
-    patientIdPlaceholder: 'Enter the patient UUID',
     invoiceStatus: 'Invoice status',
     allStatuses: 'All statuses',
     search: 'Apply filters',
     searching: 'Loading invoices…',
     noInvoices: 'No invoices match these filters.',
-    patientIdInvalid: 'Enter a valid patient UUID or clear the filter.',
     invoiceNumber: 'Invoice',
     patient: 'Patient ID',
     status: 'Status',
@@ -148,7 +145,7 @@ const copy = {
     xaf: 'XAF',
     createdAt: 'Created',
     idempotentReplay: 'This is the original result for the safely retried request.',
-    cleanupWarning: 'The request succeeded, but saved retry information could not be cleared. Refresh before starting an identical new payment.',
+    cleanupWarning: 'The payment succeeded, but its retry key could not be cleared. Reconcile the receipt against invoice payment history, then ask a Billing administrator to clear only the matching retry entry from this browser session before another identical payment. Do not retry until reconciled.',
   },
   fr: {
     eyebrow: 'M6 · FACTURATION',
@@ -159,14 +156,11 @@ const copy = {
     tariffs: 'Tarifs',
     invoiceList: 'Registre des factures',
     invoiceHint: 'Les factures contiennent uniquement des identifiants de patient ; ce service ne fournit pas les noms.',
-    patientId: 'Identifiant patient (facultatif)',
-    patientIdPlaceholder: 'Saisissez l’UUID du patient',
     invoiceStatus: 'État de la facture',
     allStatuses: 'Tous les états',
     search: 'Appliquer les filtres',
     searching: 'Chargement des factures…',
     noInvoices: 'Aucune facture ne correspond à ces filtres.',
-    patientIdInvalid: 'Saisissez un UUID valide ou effacez le filtre.',
     invoiceNumber: 'Facture',
     patient: 'Identifiant patient',
     status: 'État',
@@ -270,17 +264,29 @@ const copy = {
     xaf: 'XAF',
     createdAt: 'Créée le',
     idempotentReplay: 'Voici le résultat initial de cette opération réessayée de façon sécurisée.',
-    cleanupWarning: 'La requête a réussi, mais les informations de nouvelle tentative n’ont pas pu être effacées. Actualisez avant de lancer un paiement identique.',
+    cleanupWarning: 'Le paiement a réussi, mais sa clé de nouvelle tentative n’a pas pu être effacée. Rapprochez le reçu avec l’historique des paiements de la facture, puis demandez à un responsable de facturation d’effacer uniquement l’entrée correspondante de cette session avant tout paiement identique. Ne réessayez pas avant le rapprochement.',
   },
 } as const;
 
-type Copy = typeof copy.en;
-type InvoiceFilters = { patientId: string; status: InvoiceStatus | '' };
+type Copy = (typeof copy)[BillingLanguage];
+type InvoiceFilters = { status: InvoiceStatus | '' };
 type ConfirmAction =
   | { kind: 'payment'; invoiceId: string; body: { amountXaf: string; paymentMethod: PaymentMethod; externalRef?: string } }
   | { kind: 'item'; invoiceId: string; body: { serviceCode: string; quantity: number } }
   | { kind: 'create-tariff'; body: { serviceCode: string; category: TariffCategory; nameEn: string; nameFr: string; unitPriceXaf: string } }
   | { kind: 'update-tariff'; serviceCode: string; body: { nameEn?: string; nameFr?: string; unitPriceXaf?: string; isActive?: boolean; reason: string } };
+
+function emptyTariffForm() {
+  return {
+    serviceCode: '',
+    category: '' as TariffCategory | '',
+    nameEn: '',
+    nameFr: '',
+    unitPriceXaf: '',
+    reason: '',
+    isActive: true,
+  };
+}
 
 function hasPermission(permissions: string[], permission: string) {
   return permissions.includes(permission);
@@ -373,9 +379,8 @@ export function BillingWorkspacePage({
   const canAccess = canReadBilling && BILLING_ENTRY_PERMISSIONS.some((permission) => permissions.includes(permission));
 
   const [activeTab, setActiveTab] = useState<'invoices' | 'tariffs'>(() => canListInvoices ? 'invoices' : 'tariffs');
-  const [filterDraft, setFilterDraft] = useState<InvoiceFilters>({ patientId: '', status: '' });
-  const [filters, setFilters] = useState<InvoiceFilters>({ patientId: '', status: '' });
-  const [filterError, setFilterError] = useState('');
+  const [filterDraft, setFilterDraft] = useState<InvoiceFilters>({ status: '' });
+  const [filters, setFilters] = useState<InvoiceFilters>({ status: '' });
   const [invoiceRows, setInvoiceRows] = useState<InvoiceSummary[]>([]);
   const [invoicePage, setInvoicePage] = useState<BillingPageMeta>({ limit: PAGE_SIZE, offset: 0, total: '0' });
   const [invoiceOffset, setInvoiceOffset] = useState(0);
@@ -394,16 +399,9 @@ export function BillingWorkspacePage({
   const [tariffReload, setTariffReload] = useState(0);
   const [tariffLoading, setTariffLoading] = useState(false);
   const [tariffError, setTariffError] = useState('');
-  const [tariffForm, setTariffForm] = useState({
-    serviceCode: '',
-    category: '' as TariffCategory | '',
-    nameEn: '',
-    nameFr: '',
-    unitPriceXaf: '',
-    reason: '',
-    isActive: true,
-  });
+  const [tariffForm, setTariffForm] = useState(emptyTariffForm);
   const [editingCode, setEditingCode] = useState('');
+  const [editingBaseline, setEditingBaseline] = useState<ServiceTariff | null>(null);
   const [tariffFormError, setTariffFormError] = useState('');
   const [itemCode, setItemCode] = useState('');
   const [itemQuantity, setItemQuantity] = useState('1');
@@ -419,6 +417,31 @@ export function BillingWorkspacePage({
   const [notice, setNotice] = useState('');
   const [receipt, setReceipt] = useState<PaymentReceipt | null>(null);
   const [receiptCleanupWarning, setReceiptCleanupWarning] = useState('');
+  const detailRequestSequence = useRef(0);
+  const confirmationDialogRef = useRef<HTMLElement | null>(null);
+  const confirmationControls = useRef({
+    cancel: () => {},
+    mutationLoading: false,
+    mutationRetryable: false,
+  });
+  confirmationControls.current = {
+    ...confirmationControls.current,
+    mutationLoading,
+    mutationRetryable,
+  };
+
+  useEffect(() => {
+    setItemCode('');
+    setItemQuantity('1');
+    setItemError('');
+    setPaymentAmount('');
+    setPaymentMethod('');
+    setExternalRef('');
+    setPaymentError('');
+    setDetailError('');
+    setNotice('');
+    setReceipt(null);
+  }, [selectedInvoiceId]);
 
   useEffect(() => {
     if (activeTab !== 'invoices' || !canListInvoices) return undefined;
@@ -426,7 +449,6 @@ export function BillingWorkspacePage({
     setInvoiceLoading(true);
     setInvoiceError('');
     listInvoices({
-      patientId: filters.patientId || undefined,
       status: filters.status || undefined,
       limit: PAGE_SIZE,
       offset: invoiceOffset,
@@ -469,17 +491,25 @@ export function BillingWorkspacePage({
       return undefined;
     }
     const controller = new AbortController();
+    const requestSequence = ++detailRequestSequence.current;
     setDetailLoading(true);
     setDetailError('');
     getInvoice(selectedInvoiceId, language, controller.signal)
-      .then((result) => setInvoiceDetail(result.data))
+      .then((result) => {
+        if (requestSequence === detailRequestSequence.current) setInvoiceDetail(result.data);
+      })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setDetailError(errorMessage(error, text));
+        if (!controller.signal.aborted && requestSequence === detailRequestSequence.current) {
+          setDetailError(errorMessage(error, text));
+        }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setDetailLoading(false);
+        if (!controller.signal.aborted && requestSequence === detailRequestSequence.current) setDetailLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (requestSequence === detailRequestSequence.current) detailRequestSequence.current += 1;
+    };
   }, [canGetInvoice, detailReload, language, selectedInvoiceId]);
 
   const invoicePageNumber = Math.floor(invoiceOffset / PAGE_SIZE) + 1;
@@ -491,14 +521,8 @@ export function BillingWorkspacePage({
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const patientId = filterDraft.patientId.trim();
-    if (patientId && !isUuid(patientId)) {
-      setFilterError(text.patientIdInvalid);
-      return;
-    }
-    setFilterError('');
     setSelectedInvoiceId('');
-    setFilters({ patientId, status: filterDraft.status });
+    setFilters({ status: filterDraft.status });
     setInvoiceOffset(0);
   }
 
@@ -622,6 +646,7 @@ export function BillingWorkspacePage({
 
   function beginEdit(tariff: ServiceTariff) {
     setEditingCode(tariff.serviceCode);
+    setEditingBaseline({ ...tariff });
     setTariffForm({
       serviceCode: tariff.serviceCode,
       category: tariff.category,
@@ -654,8 +679,8 @@ export function BillingWorkspacePage({
       setTariffFormError(text.priceInvalid);
       return;
     }
-    const original = tariffs.find((tariff) => tariff.serviceCode === editingCode);
-    if (!original) {
+    const original = editingBaseline;
+    if (!original || original.serviceCode !== editingCode) {
       setTariffFormError(text.invalidResponse);
       return;
     }
@@ -678,6 +703,12 @@ export function BillingWorkspacePage({
 
   async function submitConfirmedAction() {
     if (!confirmAction || mutationLoading) return;
+    const invoiceMutation = confirmAction.kind === 'item' || confirmAction.kind === 'payment';
+    if (invoiceMutation) {
+      detailRequestSequence.current += 1;
+      setDetailLoading(false);
+      setDetailError('');
+    }
     setMutationLoading(true);
     setMutationRetryable(false);
     setMutationError('');
@@ -708,7 +739,7 @@ export function BillingWorkspacePage({
         const result = await createTariff(confirmAction.body, language);
         setTariffReload((value) => value + 1);
         setConfirmAction(null);
-        setTariffForm({ serviceCode: '', category: '', nameEn: '', nameFr: '', unitPriceXaf: '', reason: '', isActive: true });
+        setTariffForm(emptyTariffForm());
         setNotice(text.successTariffCreate);
         if (result.cleanupWarning) setReceiptCleanupWarning(result.cleanupWarning);
       } else {
@@ -716,7 +747,8 @@ export function BillingWorkspacePage({
         setTariffReload((value) => value + 1);
         setConfirmAction(null);
         setEditingCode('');
-        setTariffForm({ serviceCode: '', category: '', nameEn: '', nameFr: '', unitPriceXaf: '', reason: '', isActive: true });
+        setEditingBaseline(null);
+        setTariffForm(emptyTariffForm());
         setNotice(text.successTariffUpdate);
         if (result.cleanupWarning) setReceiptCleanupWarning(result.cleanupWarning);
       }
@@ -736,6 +768,60 @@ export function BillingWorkspacePage({
     setMutationError('');
     setMutationRetryable(false);
   }
+
+  confirmationControls.current.cancel = cancelConfirmation;
+
+  useEffect(() => {
+    if (!confirmAction) return undefined;
+    const dialog = confirmationDialogRef.current;
+    if (!dialog) return undefined;
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const backgroundElements = Array.from(document.body.children)
+      .filter((element) => !element.contains(dialog))
+      .map((element) => ({ element, wasInert: element.hasAttribute('inert') }));
+    backgroundElements.forEach(({ element }) => element.setAttribute('inert', ''));
+
+    const focusableElements = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ));
+    focusableElements()[0]?.focus();
+
+    function keepFocusInDialog(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        const controls = confirmationControls.current;
+        if (!controls.mutationLoading && !controls.mutationRetryable) controls.cancel();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const focusable = focusableElements();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', keepFocusInDialog);
+    return () => {
+      document.removeEventListener('keydown', keepFocusInDialog);
+      backgroundElements.forEach(({ element, wasInert }) => {
+        if (!wasInert) element.removeAttribute('inert');
+      });
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [confirmAction]);
 
   const confirmMessage = confirmAction?.kind === 'item'
     ? text.confirmItem(confirmAction.body.serviceCode, confirmAction.body.quantity)
@@ -800,16 +886,6 @@ export function BillingWorkspacePage({
               </div>
               <form className="billing-filter-form" onSubmit={applyFilters}>
                 <label>
-                  <span>{text.patientId}</span>
-                  <input
-                    value={filterDraft.patientId}
-                    onChange={(event) => setFilterDraft((value) => ({ ...value, patientId: event.target.value }))}
-                    placeholder={text.patientIdPlaceholder}
-                    aria-invalid={Boolean(filterError)}
-                    aria-describedby={filterError ? 'billing-filter-error' : undefined}
-                  />
-                </label>
-                <label>
                   <span>{text.invoiceStatus}</span>
                   <select
                     value={filterDraft.status}
@@ -824,7 +900,6 @@ export function BillingWorkspacePage({
                 </label>
                 <button className="button button-primary" type="submit">{text.search}</button>
               </form>
-              {filterError && <p className="identity-alert identity-alert-error" id="billing-filter-error" role="alert">{filterError}</p>}
               {invoiceError && (
                 <div className="identity-alert identity-alert-error" role="alert">
                   <span>{invoiceError}</span>
@@ -1047,7 +1122,7 @@ export function BillingWorkspacePage({
               <button type="button" className="billing-inline-button" onClick={() => setTariffReload((value) => value + 1)}>{text.retry}</button>
             </div>
           )}
-          {canCreateTariff && (
+          {canCreateTariff && !editingCode && (
             <form className="billing-mutation-card billing-tariff-form" onSubmit={validateCreateTariff}>
               <h3>{text.createTariff}</h3>
               <div className="billing-form-grid billing-form-grid-3">
@@ -1083,7 +1158,12 @@ export function BillingWorkspacePage({
               {tariffFormError && <p className="patient-field-error" role="alert">{tariffFormError}</p>}
               <div className="billing-form-actions">
                 <button className="button button-primary" type="submit">{text.saveUpdate}</button>
-                <button className="button button-secondary" type="button" onClick={() => { setEditingCode(''); setTariffFormError(''); }}>{text.cancel}</button>
+                <button className="button button-secondary" type="button" onClick={() => {
+                  setEditingCode('');
+                  setEditingBaseline(null);
+                  setTariffForm(emptyTariffForm());
+                  setTariffFormError('');
+                }}>{text.cancel}</button>
               </div>
             </form>
           )}
@@ -1119,12 +1199,20 @@ export function BillingWorkspacePage({
         </div>
       )}
 
-      {confirmAction && (
+      {confirmAction && createPortal(
         <div className="billing-dialog-backdrop">
-          <section className="billing-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="billing-confirm-title">
+          <section
+            ref={confirmationDialogRef}
+            className="billing-confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="billing-confirm-title"
+            aria-describedby="billing-confirm-message"
+            tabIndex={-1}
+          >
             <p className="eyebrow">{text.eyebrow}</p>
             <h2 id="billing-confirm-title">{text.confirmTitle}</h2>
-            <p>{confirmMessage}</p>
+            <p id="billing-confirm-message">{confirmMessage}</p>
             {mutationError && <p className="identity-alert identity-alert-error" role="alert">{mutationError}</p>}
             <div className="billing-form-actions">
               <button type="button" className="button button-primary" onClick={submitConfirmedAction} disabled={mutationLoading}>
@@ -1133,7 +1221,8 @@ export function BillingWorkspacePage({
               <button type="button" className="button button-secondary" onClick={cancelConfirmation} disabled={mutationLoading || mutationRetryable}>{text.cancel}</button>
             </div>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </section>
   );

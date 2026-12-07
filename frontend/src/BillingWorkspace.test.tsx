@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ACCESS_TOKEN_KEY } from './api';
@@ -7,6 +7,7 @@ import type { InvoiceDetail, InvoiceSummary } from './billingApi';
 
 const INVOICE_ID = '11111111-1111-4111-8111-111111111111';
 const PATIENT_ID = '22222222-2222-4222-8222-222222222222';
+const SECOND_INVOICE_ID = '77777777-7777-4777-8777-777777777777';
 const CASHIER_PERMISSIONS = [
   'BILLING_LIST_INVOICES',
   'BILLING_GET_INVOICE',
@@ -174,6 +175,34 @@ describe('Billing workspace', () => {
     expect(screen.queryByText('ignored by the UI')).toBeNull();
   });
 
+  it('keeps focus inside the confirmation modal and restores focus on close', async () => {
+    listAndInvoiceDetails();
+    const { container } = renderWorkspace();
+    await screen.findByText('INV-2026-000001');
+    fireEvent.click(screen.getByRole('button', { name: 'View invoice' }));
+    await screen.findByRole('heading', { name: 'Invoice details' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Amount (XAF)' }), { target: { value: '2500' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Payment method' }), { target: { value: 'CASH_XAF' } });
+    const reviewButton = screen.getByRole('button', { name: 'Review payment' });
+    reviewButton.focus();
+    fireEvent.click(reviewButton);
+
+    const confirmButton = await screen.findByRole('button', { name: 'Confirm payment' });
+    const cancelButton = screen.getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(confirmButton);
+    expect(container.hasAttribute('inert')).toBe(true);
+
+    cancelButton.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(confirmButton);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(cancelButton);
+
+    fireEvent.click(cancelButton);
+    expect(container.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(reviewButton);
+  });
+
   it('rejects a payment larger than the current balance without calling the API', async () => {
     listAndInvoiceDetails();
     renderWorkspace();
@@ -191,6 +220,124 @@ describe('Billing workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
     expect(await screen.findByText('Enter the Mobile Money provider reference.')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('resets invoice-specific drafts and validation when opening a different invoice', async () => {
+    const secondInvoice: InvoiceDetail = {
+      ...invoice,
+      invoiceId: SECOND_INVOICE_ID,
+      invoiceNumber: 'INV-2026-000002',
+    };
+    const secondSummary: InvoiceSummary = { ...summary, ...secondInvoice };
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/billing/invoices' && url.searchParams.has('limit')) {
+        return success([summary, secondSummary], { page: { limit: 25, offset: 0, total: '2' } });
+      }
+      if (url.pathname === `/api/v1/billing/invoices/${INVOICE_ID}`) return success(invoice);
+      if (url.pathname === `/api/v1/billing/invoices/${SECOND_INVOICE_ID}`) return success(secondInvoice);
+      return new Response('{}', { status: 404 });
+    });
+
+    renderWorkspace();
+    await screen.findByText('INV-2026-000001');
+    fireEvent.click(screen.getAllByRole('button', { name: 'View invoice' })[0]);
+    await screen.findByRole('heading', { name: 'Invoice details' });
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tariff service code' }), { target: { value: 'bad code' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review item' }));
+    expect(await screen.findByText('Use 1–80 letters, numbers, dots, underscores, or hyphens.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Amount (XAF)' }), { target: { value: 'invalid' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Payment method' }), { target: { value: 'MTN_MOMO' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'External reference' }), { target: { value: 'pending-ref' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+    expect(await screen.findByText('Enter a positive whole-XAF amount.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to invoice list' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'View invoice' })[1]);
+    expect(await screen.findByText(/INV-2026-000002/)).toBeTruthy();
+
+    expect((screen.getByRole('textbox', { name: 'Tariff service code' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('spinbutton', { name: 'Quantity' }) as HTMLInputElement).value).toBe('1');
+    expect((screen.getByRole('textbox', { name: 'Amount (XAF)' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('combobox', { name: 'Payment method' }) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByRole('textbox', { name: 'External reference' }) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('Use 1–80 letters, numbers, dots, underscores, or hyphens.')).toBeNull();
+    expect(screen.queryByText('Enter a positive whole-XAF amount.')).toBeNull();
+  });
+
+  it('prevents a detail read started before payment from replacing the post-payment invoice', async () => {
+    let holdDetailRead = false;
+    let paymentCompleted = false;
+    let resolveStaleRead: ((response: Response) => void) | undefined;
+    const paidInvoice: InvoiceDetail = {
+      ...invoice,
+      status: 'PARTIALLY_PAID',
+      amountPaidXaf: '2500',
+      balanceDueXaf: '5000',
+      payments: [{
+        paymentId: '44444444-4444-4444-8444-444444444444',
+        receiptNumber: 'REC-2026-000003',
+        amountXaf: '2500',
+        paymentMethod: 'CASH_XAF',
+        externalRef: null,
+        collectedBy: '55555555-5555-4555-8555-555555555555',
+        paidAt: '2026-12-01T11:00:00.000Z',
+      }],
+    };
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (init?.method === 'POST' && url.pathname.endsWith('/payments')) {
+        paymentCompleted = true;
+        return success({
+          invoice: paidInvoice,
+          payment: paidInvoice.payments[0],
+          receiptHtml: '<html></html>',
+          idempotentReplay: false,
+        });
+      }
+      if (url.pathname === '/api/v1/billing/invoices' && url.searchParams.has('limit')) {
+        return success([summary], { page: { limit: 25, offset: 0, total: '1' } });
+      }
+      if (url.pathname === `/api/v1/billing/invoices/${INVOICE_ID}`) {
+        if (holdDetailRead) {
+          return new Promise<Response>((resolve) => {
+            resolveStaleRead = resolve;
+          });
+        }
+        return success(paymentCompleted ? paidInvoice : invoice);
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    renderWorkspace();
+    await screen.findByText('INV-2026-000001');
+    fireEvent.click(screen.getByRole('button', { name: 'View invoice' }));
+    await screen.findByRole('heading', { name: 'Invoice details' });
+
+    holdDetailRead = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(resolveStaleRead).toBeDefined());
+    fireEvent.change(screen.getByRole('textbox', { name: 'Amount (XAF)' }), { target: { value: '2500' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Payment method' }), { target: { value: 'CASH_XAF' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm payment' }));
+    expect(await screen.findByText('Payment recorded and receipt issued.')).toBeTruthy();
+
+    await act(async () => {
+      resolveStaleRead?.(success(invoice));
+    });
+    await waitFor(() => expect(screen.getByText('Partially paid')).toBeTruthy());
+    expect(screen.getAllByText('REC-2026-000003').length).toBeGreaterThan(0);
+
+    holdDetailRead = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([input]) => (
+        new URL(String(input), 'http://localhost').pathname === `/api/v1/billing/invoices/${INVOICE_ID}`
+      ))).toHaveLength(3);
+    });
+    expect((await screen.findAllByText('REC-2026-000003')).length).toBeGreaterThan(0);
   });
 
   it('appends only a service code and quantity after confirming the financial change', async () => {
@@ -375,6 +522,75 @@ describe('Billing workspace', () => {
     expect(updateCall.url.pathname).toBe('/api/v1/billing/tariffs/CONSULT-01');
     expect(updateCall.body).toEqual({ unitPriceXaf: '8000', reason: 'Approved annual review' });
     expect(updateCall.headers?.['Idempotency-Key']).toMatch(/^billing-[a-f0-9]{32}$/);
+  });
+
+  it('keeps the creation draft separate from tariff editing and resets it when switching modes', async () => {
+    const activeTariff = {
+      serviceCode: 'CONSULT-01',
+      category: 'CONSULTATION',
+      nameEn: 'Consultation',
+      nameFr: 'Consultation',
+      unitPriceXaf: '7500',
+      isActive: true,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+    fetchMock.mockResolvedValue(success([activeTariff], { page: { limit: 100, offset: 0, total: '1' } }));
+
+    renderWorkspace(['BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF'], { isAdmin: true });
+    expect(await screen.findByText('CONSULT-01')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tariff service code' }), { target: { value: 'UNSAVED-CREATE' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name (English)' }), { target: { value: 'Unsaved name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(screen.queryByRole('heading', { name: 'Create tariff' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Update tariff: CONSULT-01' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Name (English)' }) as HTMLInputElement).value).toBe('Consultation');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { name: 'Create tariff' })).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Tariff service code' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('textbox', { name: 'Name (English)' }) as HTMLInputElement).value).toBe('');
+  });
+
+  it('compares tariff edits to the begin-edit snapshot after the catalogue refreshes', async () => {
+    const activeTariff = {
+      serviceCode: 'CONSULT-01',
+      category: 'CONSULTATION',
+      nameEn: 'Consultation',
+      nameFr: 'Consultation',
+      unitPriceXaf: '7500',
+      isActive: true,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+    let catalogueReads = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (init?.method === 'PATCH') {
+        return success({ ...activeTariff, nameEn: 'General consultation' });
+      }
+      if (url.pathname === '/api/v1/billing/tariffs') {
+        catalogueReads += 1;
+        const current = catalogueReads > 1 ? { ...activeTariff, unitPriceXaf: '9000' } : activeTariff;
+        return success([current], { page: { limit: 100, offset: 0, total: '1' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    renderWorkspace(['BILLING_VIEW_TARIFFS', 'BILLING_UPDATE_TARIFF'], { isAdmin: true });
+    expect(await screen.findByText('CONSULT-01')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(catalogueReads).toBe(2));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name (English)' }), { target: { value: 'General consultation' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Audit reason' }), { target: { value: 'Name review' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await screen.findByText('Tariff updated.');
+    const updateCall = fetchCall(fetchMock.mock.calls.findIndex(([, init]) => init?.method === 'PATCH'));
+    expect(updateCall.body).toEqual({ nameEn: 'General consultation', reason: 'Name review' });
   });
 
   it('does not expose billing data when the user has no billing permission', () => {

@@ -26,7 +26,7 @@ The implemented service operations are:
 | `GET /api/v1/billing/tariffs` | Cashier/Admin list tariffs; inactive tariffs are Admin-only. |
 | `POST /api/v1/billing/tariffs` | Admin creates a tariff; requires an idempotency key. |
 | `PATCH /api/v1/billing/tariffs/{serviceCode}` | Admin updates or deactivates a tariff with a reason; requires an idempotency key. |
-| `GET /api/v1/billing/invoices` | Cashier/Admin list invoices with supported patient ID, status, and bounded pagination filters. |
+| `GET /api/v1/billing/invoices` | Cashier/Admin list invoices with status and bounded pagination filters. |
 | `GET /api/v1/billing/invoices/{id}` | Cashier/Admin retrieve invoice details and payments. |
 | `POST /api/v1/billing/invoices/{id}/items` | Cashier/Admin append an active tariff to an unpaid invoice; the service determines the price. |
 | `POST /api/v1/billing/invoices/{id}/payments` | Cashier records a supported payment; Mobile Money requires an external reference. Returns payment/invoice data and receipt HTML. |
@@ -167,6 +167,9 @@ reported with their blockers.
 - Kept patient identifiers opaque, avoided storing payment bodies or
   references, and rendered receipt content as text rather than injecting
   service-provided HTML into the application DOM.
+- Omitted the optional patient UUID filter from the frontend because the
+  current API accepts it only as a URL query parameter; no body-based filter
+  transport is defined by the contract.
 - Integrated the workspace into the existing portal navigation and added
   responsive and print-specific presentation.
 - Updated `frontend/CHANGELOG.md` and added `TO_COME_API.md` for unsupported
