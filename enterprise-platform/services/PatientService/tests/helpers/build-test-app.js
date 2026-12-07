@@ -42,6 +42,9 @@ export async function buildTestApp(options = {}) {
     models, patientService, tokens, config, notifications, clock,
     dummyPasswordHash: await hashPassword('ClinicCare-dummy-password-42', 4)
   });
-  const deps = { config, models, tokens, patientService, offlineService, historyService, photoStorage, notifications, portalService, logger, clock };
+  const deps = {
+    config, models, tokens, patientService, offlineService, historyService, photoStorage, notifications, portalService, logger, clock,
+    identityTokenValidator: options.identityTokenValidator
+  };
   return { app: createApp(deps), deps };
 }

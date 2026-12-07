@@ -23,7 +23,9 @@ describe('security utility behavior', () => {
       ...valid,
       NODE_ENV: 'production',
       IDENTITY_JWT_PUBLIC_KEY: identityPublicKey,
-      JWT_ISSUER: 'identity-svc'
+      JWT_ISSUER: 'identity-svc',
+      IDENTITY_SVC_URL: 'http://identity-service:3002',
+      INTERNAL_SERVICE_TOKEN: 'internal-service-token-that-is-long-enough'
     };
     expect(readConfig(production)).toMatchObject({
       identityJwtPublicKey: identityPublicKey,
@@ -34,6 +36,8 @@ describe('security utility behavior', () => {
       .toThrow('IDENTITY_JWT_PUBLIC_KEY');
     expect(() => readConfig({ ...production, IDENTITY_JWT_PUBLIC_KEY: '' })).toThrow('IDENTITY_JWT_PUBLIC_KEY');
     expect(() => readConfig({ ...production, JWT_ISSUER: '' })).toThrow('JWT_ISSUER');
+    expect(() => readConfig({ ...production, IDENTITY_SVC_URL: '' })).toThrow('IDENTITY_SVC_URL');
+    expect(() => readConfig({ ...production, INTERNAL_SERVICE_TOKEN: 'short' })).toThrow('INTERNAL_SERVICE_TOKEN');
   });
   it('parses and safely serializes strict cookies', () => {
     expect(parseCookies('a=hello%20there; b=value')).toEqual({ a: 'hello there', b: 'value' });

@@ -146,7 +146,6 @@ export function createPatientPortalService({ models, patientService, tokens, con
       return { resetToken: tokens.signPatient(account.patientId, 'password-reset', 600) };
     },
     async resetPassword(input, actor = {}) {
-      requireOtpDelivery();
       validatePassword(input.newPassword);
       const claims = tokens.verifyReset(input.resetToken);
       const account = await models.patientPortalAccount.findByPatientId(claims.sub);

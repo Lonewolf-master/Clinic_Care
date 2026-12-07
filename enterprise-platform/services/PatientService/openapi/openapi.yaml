@@ -18,6 +18,7 @@ info:
     **Auth.** Every `/api/v1/patient*` and `/patient-auth/*` operation needs an Identity Service access token:
     log in at identity-svc `POST /api/v1/auth/login` (staff) or patient-auth endpoints (patient); copy `data.accessToken`, click **Authorize**.
     Roles: `ADMIN`, `NURSE`, `DOCTOR`, `PHARMACY`, `CASHIER`. Patient tokens are rejected for staff operations.
+    Production staff API requests check current account state with IdentityService on every request; IdentityService unavailability returns 503.
 
     **Idempotency.** Optional `Idempotency-Key` header (1–128 printable ASCII) for `POST /api/v1/PatientServices`, `POST /patient-auth/register`, `POST /patient-auth/otp/request`, `POST /patient-auth/password/reset` to enable retry-safe create operations.
 
@@ -345,6 +346,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
     put:
       tags: [PatientService]
       operationId: uploadPatientPhoto
@@ -388,6 +390,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v1/PatientServices/{patientId}/barcode:
     get:
       tags: [PatientService]
@@ -419,6 +422,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v1/PatientServices/{patientId}/history:
     get:
       tags: [PatientService]
@@ -635,10 +639,9 @@ paths:
       operationId: portalResetPassword
       summary: Reset patient password
       description: |
-        Initiates a password reset workflow. Sends a reset link or code to the patient's email.
+        Completes a password reset using a valid, unexpired reset token issued after OTP verification. The token remains usable without a configured notification sender because this operation does not deliver messages.
         **Who:** PATIENT.
-        **Preconditions:** patient must have a verified email.
-        In production, a configured notification sender is required; otherwise this operation returns 503.
+        **Preconditions:** caller must present a valid, unexpired password-reset token.
       x-requirements: [FR-PAT-13, SRS-INT-33]
       security: []  # Public
       requestBody:
@@ -665,7 +668,6 @@ paths:
                   timestamp: '2026-03-03T08:55:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/refresh:
     post:
       tags: [PatientPortal]
@@ -1459,7 +1461,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     DependencyUnavailable:
-      description: Database or external provider dependency unavailable
+      description: Database, IdentityService, or external provider dependency unavailable
       content:
         application/json:
           schema:

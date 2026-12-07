@@ -44,7 +44,7 @@ describe('photo and portal APIs', () => {
     expect(profile.body.data.clinicId).toBe(created.body.data.clinicId);
     expect(profile.body.data).not.toHaveProperty('patientId');
   });
-  it('returns 503 for OTP-dependent flows in production without a configured sender', async () => {
+  it('returns 503 for OTP delivery flows in production without a configured sender', async () => {
     const notifications = { isConfigured: false, async send() {} };
     const { app } = await buildTestApp({ config: { nodeEnv: 'production' }, notifications });
     const registration = { ...makeValidRegistration(), preferredLanguage: 'en', password: 'StrongPass42' };
@@ -60,6 +60,6 @@ describe('photo and portal APIs', () => {
         resetToken: 'unused', newPassword: 'StrongPass42'
       })
     ]);
-    expect(responses.map((response) => response.status)).toEqual([503, 503, 503, 503]);
+    expect(responses.map((response) => response.status)).toEqual([503, 503, 503, 401]);
   });
 });

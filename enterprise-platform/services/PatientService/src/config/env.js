@@ -26,12 +26,18 @@ export function readConfig(env = process.env) {
   if (staffSecret === patientSecret) throw new Error('Invalid configuration: JWT secrets must differ');
   const identityJwtPublicKey = env.IDENTITY_JWT_PUBLIC_KEY?.replace(/\\n/g, '\n') ?? '';
   const jwtIssuer = env.JWT_ISSUER || undefined;
+  const identityServiceUrl = env.IDENTITY_SVC_URL ?? '';
+  const internalServiceToken = env.INTERNAL_SERVICE_TOKEN ?? '';
   if (identityJwtPublicKey) {
     try { createPublicKey(identityJwtPublicKey); }
     catch { throw new Error('Invalid configuration: IDENTITY_JWT_PUBLIC_KEY'); }
   }
   if (nodeEnv === 'production' && !identityJwtPublicKey) throw new Error('Invalid configuration: IDENTITY_JWT_PUBLIC_KEY');
   if (nodeEnv === 'production' && !jwtIssuer) throw new Error('Invalid configuration: JWT_ISSUER');
+  if (nodeEnv === 'production' && !identityServiceUrl) throw new Error('Invalid configuration: IDENTITY_SVC_URL');
+  if (nodeEnv === 'production' && Buffer.byteLength(internalServiceToken) < 32) {
+    throw new Error('Invalid configuration: INTERNAL_SERVICE_TOKEN');
+  }
   const integer = (key, fallback, min = 1) => {
     const value = Number(env[key] ?? fallback);
     if (!Number.isInteger(value) || value < min) throw new Error(`Invalid configuration: ${key}`);
@@ -48,6 +54,7 @@ export function readConfig(env = process.env) {
     nodeEnv, port: integer('PORT', 8002), dbDriver, databaseUrl,
     staffJwtSecret: staffSecret, patientJwtSecret: patientSecret, otpHmacSecret: otpSecret,
     identityJwtPublicKey: identityJwtPublicKey || undefined,
+    identityServiceUrl, internalServiceToken,
     staffApiAudience: env.STAFF_API_AUDIENCE || 'cliniccare-staff-apis',
     staffJwtAudience: env.STAFF_JWT_AUDIENCE ?? 'cliniccare-staff-portal',
     patientJwtAudience: env.PATIENT_JWT_AUDIENCE ?? 'cliniccare-patient-portal',

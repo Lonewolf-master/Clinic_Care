@@ -109,6 +109,7 @@ jobs:
           PATIENT_STAFF_JWT_SECRET: ${{ secrets.PROD_PATIENT_STAFF_JWT_SECRET }}
           PATIENT_PATIENT_JWT_SECRET: ${{ secrets.PROD_PATIENT_PATIENT_JWT_SECRET }}
           PATIENT_OTP_HMAC_SECRET: ${{ secrets.PROD_PATIENT_OTP_HMAC_SECRET }}
+          INTERNAL_SERVICE_TOKEN: ${{ secrets.PROD_INTERNAL_SERVICE_TOKEN }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -180,6 +181,10 @@ jobs:
             echo "::error::Set PROD_PATIENT_STAFF_JWT_SECRET, PROD_PATIENT_PATIENT_JWT_SECRET, and PROD_PATIENT_OTP_HMAC_SECRET in the production environment."
             exit 1
           fi
+          if [[ ! "$INTERNAL_SERVICE_TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Set PROD_INTERNAL_SERVICE_TOKEN to 32 random bytes encoded as 64 hexadecimal characters."
+            exit 1
+          fi
           if [[ ! "$PATIENT_STAFF_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
                 ! "$PATIENT_PATIENT_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
                 ! "$PATIENT_OTP_HMAC_SECRET" =~ ^[[:xdigit:]]{64}$ ]]; then
@@ -245,10 +250,12 @@ jobs:
             printf 'PATIENT_STAFF_JWT_SECRET=%s\n' "$PATIENT_STAFF_JWT_SECRET"
             printf 'PATIENT_PATIENT_JWT_SECRET=%s\n' "$PATIENT_PATIENT_JWT_SECRET"
             printf 'PATIENT_OTP_HMAC_SECRET=%s\n' "$PATIENT_OTP_HMAC_SECRET"
+            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$INTERNAL_SERVICE_TOKEN"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
       - name: Prepare production deployment on EC2
+        id: prepare_deployment
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
@@ -267,9 +274,7 @@ jobs:
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi"
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
+            "cd '${VM_DIR}' && set -e && patient=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && identity=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && : > .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then printf '%s\n' patient-service >> .clinic-care-stopped-services; fi && if [ -n \"\$identity\" ]; then printf '%s\n' identity-service >> .clinic-care-stopped-services; fi && chmod 600 .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi && if [ -n \"\$identity\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
 
       - name: Run IdentityService migrations
         id: identity_migration
@@ -279,7 +284,7 @@ jobs:
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator"
+            "cd '${VM_DIR}' && rm -f .clinic-care-stopped-services && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator"
 
       - name: Recover IdentityService after migration failure
         if: ${{ always() && (steps.identity_migration.outcome == 'failure' || steps.identity_migration.outcome == 'cancelled') }}
@@ -289,7 +294,7 @@ jobs:
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
+            "cd '${VM_DIR}' && rm -f .clinic-care-stopped-services && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
 
       - name: Run PatientService migrations
         id: patient_migration
@@ -319,3 +324,13 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --remove-orphans"
+
+      - name: Restore previously running services after preparation failure
+        if: ${{ always() && (steps.prepare_deployment.outcome == 'failure' || steps.prepare_deployment.outcome == 'cancelled' || (steps.prepare_deployment.outcome == 'success' && steps.identity_migration.outcome == 'skipped')) }}
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && if [ -f .clinic-care-stopped-services ]; then set -e; while IFS= read -r service; do case \"\$service\" in patient-service|identity-service) docker compose -f docker-compose.prod.yml start --wait --wait-timeout 60 \"\$service\" ;; *) echo \"Invalid recovery service: \$service\" >&2; exit 1 ;; esac; done < .clinic-care-stopped-services && rm -f .clinic-care-stopped-services; fi"

@@ -156,7 +156,11 @@ describe('configuration and in-memory adapter behavior', () => {
       [{ ...validEnv(), DB_DRIVER: 'sqlite' }, 'DB_DRIVER'],
       [{ ...validEnv(), DEFAULT_LANGUAGE: 'es' }, 'DEFAULT_LANGUAGE'],
       [{ ...validEnv(), CLINIC_TIMEZONE: 'Invalid/Zone' }, 'CLINIC_TIMEZONE'],
-      [{ ...validEnv(), NODE_ENV: 'production', IDENTITY_JWT_PUBLIC_KEY: identityPublicKey, JWT_ISSUER: 'identity-svc', BCRYPT_COST: '4' }, 'BCRYPT_COST']
+      [{
+        ...validEnv(), NODE_ENV: 'production', IDENTITY_JWT_PUBLIC_KEY: identityPublicKey, JWT_ISSUER: 'identity-svc',
+        IDENTITY_SVC_URL: 'http://identity-service:3002', INTERNAL_SERVICE_TOKEN: 'internal-service-token-that-is-long-enough',
+        BCRYPT_COST: '4'
+      }, 'BCRYPT_COST']
     ];
     for (const [env, message] of invalid) expect(() => readConfig(env)).toThrow(message);
     expect(readDatabaseConfig({ DATABASE_URL: 'postgres://patient_migrator@db/patient', DB_DRIVER: 'pg' }))

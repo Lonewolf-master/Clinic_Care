@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { buildTestApp } from '../helpers/build-test-app.js';
@@ -52,6 +52,20 @@ describe('IdentityService pinned-key staff authentication', () => {
     const denied = await request(app).post('/api/v1/patients')
       .set('Authorization', `Bearer ${deniedToken}`).send(makeValidRegistration());
     expect(denied.status).toBe(403);
+  });
+
+  it('rejects a validly signed staff token when IdentityService reports the account inactive', async () => {
+    const validateIdentityToken = vi.fn(async () => false);
+    const { app: inactiveApp } = await buildTestApp({
+      config: { identityJwtPublicKey: publicKey, jwtIssuer: issuer, staffApiAudience: audience },
+      identityTokenValidator: validateIdentityToken
+    });
+    const token = await identityToken();
+    const response = await request(inactiveApp).get('/api/v1/patients?q=Test')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(401);
+    expect(validateIdentityToken).toHaveBeenCalledWith(token);
   });
 
   it('rejects restricted-scope, wrong-issuer, missing-audience, and wrong-audience tokens', async () => {

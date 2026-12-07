@@ -78,7 +78,7 @@ export function createApp(deps) {
       return next(new AppError('ERR_UNSUPPORTED_MEDIA_TYPE', 'JSON request bodies are required.'));
     }
     next();
-  }, staffRoutes(controller, authenticateStaffApi(deps.tokens)));
+  }, staffRoutes(controller, authenticateStaffApi(deps.tokens, deps.identityTokenValidator)));
   app.use((req, res, next) => next(new AppError('ERR_NOT_FOUND', 'Route not found.')));
   app.use(errorHandler(deps.logger));
   return app;

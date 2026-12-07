@@ -9,7 +9,7 @@
 | `DATABASE_URL` | `postgres://clinic:clinic@localhost:5433/clinic_care` (local Docker; Neon URI with `sslmode=require` in production) | Connects `appointment-svc` to shared Postgres scoped to private schema `appointment_svc` |
 | `DB_SCHEMA` | `appointment_svc` | Target schema for migrations & queries |
 | `CLINIC_TIMEZONE` | `Africa/Douala` *(Cameroon WAT, UTC+1)* | Used for daily queue rollover, past-date checks, and `NO_SHOW` time comparisons (`OD-M2-15`) |
-| `IDENTITY_JWT_PUBLIC_KEY` | `APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY` in the root `.env` | Pinned IdentityService RS256 public key; preferred for Compose. Literal `\n` line breaks are supported. |
+| `IDENTITY_JWT_PUBLIC_KEY` | `APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY` in the root `.env` | Required by Enterprise Compose: pinned IdentityService RS256 public key; literal `\n` line breaks are supported. Derive it from IdentityService's signing private key before starting the stack. |
 | `JWKS_URL` | Optional IdentityService JWKS endpoint | Alternative RS256/ES256 key source when a pinned key is not configured. |
 | `STAFF_API_AUDIENCE` | `cliniccare-staff-apis` | Must match IdentityService `ACCESS_TOKEN_AUDIENCE`; checked for pinned-key and JWKS tokens. |
 | `JWT_SECRET` | Empty | HS256 test/development token secret; not used for IdentityService tokens. |
