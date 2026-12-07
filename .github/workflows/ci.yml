@@ -109,7 +109,7 @@ jobs:
           PATIENT_STAFF_JWT_SECRET: ${{ secrets.PROD_PATIENT_STAFF_JWT_SECRET }}
           PATIENT_PATIENT_JWT_SECRET: ${{ secrets.PROD_PATIENT_PATIENT_JWT_SECRET }}
           PATIENT_OTP_HMAC_SECRET: ${{ secrets.PROD_PATIENT_OTP_HMAC_SECRET }}
-          INTERNAL_SERVICE_TOKEN: ${{ secrets.PROD_INTERNAL_SERVICE_TOKEN }}
+          IDENTITY_INTERNAL_SERVICE_TOKEN: ${{ secrets.PROD_IDENTITY_INTERNAL_SERVICE_TOKEN }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -181,8 +181,8 @@ jobs:
             echo "::error::Set PROD_PATIENT_STAFF_JWT_SECRET, PROD_PATIENT_PATIENT_JWT_SECRET, and PROD_PATIENT_OTP_HMAC_SECRET in the production environment."
             exit 1
           fi
-          if [[ ! "$INTERNAL_SERVICE_TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "::error::Set PROD_INTERNAL_SERVICE_TOKEN to 32 random bytes encoded as 64 hexadecimal characters."
+          if [[ ! "$IDENTITY_INTERNAL_SERVICE_TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Set PROD_IDENTITY_INTERNAL_SERVICE_TOKEN to 32 random bytes encoded as 64 hexadecimal characters."
             exit 1
           fi
           if [[ ! "$PATIENT_STAFF_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
@@ -250,7 +250,7 @@ jobs:
             printf 'PATIENT_STAFF_JWT_SECRET=%s\n' "$PATIENT_STAFF_JWT_SECRET"
             printf 'PATIENT_PATIENT_JWT_SECRET=%s\n' "$PATIENT_PATIENT_JWT_SECRET"
             printf 'PATIENT_OTP_HMAC_SECRET=%s\n' "$PATIENT_OTP_HMAC_SECRET"
-            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$INTERNAL_SERVICE_TOKEN"
+            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$IDENTITY_INTERNAL_SERVICE_TOKEN"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
