@@ -338,6 +338,14 @@ export function createMaternityService({ models, patientClient, config, wakeOutb
       }
       const idempotencyKey = validateIdempotencyKey(idempotencyHeader);
       const result = await idempotent(models, 'labour.open', idempotencyKey, async (tx) => {
+        // One open episode per pregnancy: a second "open" (another device, a reopened screen) resumes the first.
+        await tx.lockLabourFor(pregnancy.pregnancyId);
+        const open = await tx.openLabourEpisodeFor(pregnancy.pregnancyId);
+        if (open) {
+          const conflict = new DomainError(409, 'ERR_LABOUR_EPISODE_OPEN', 'A labour episode is already open for this pregnancy.');
+          conflict.details = { labourEpisodeId: open.labourEpisodeId, startedAt: open.startedAt, location: open.location };
+          throw conflict;
+        }
         const episode = await tx.createLabourEpisode({
           pregnancyId: pregnancy.pregnancyId, startedAt, location: input.location ?? null, actorId: request.actorId,
         });

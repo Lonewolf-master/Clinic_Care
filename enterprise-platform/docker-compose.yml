@@ -19,6 +19,9 @@ services:
       - LABORATORY_SERVICE_URL=http://laboratory-service:3004
       - CLINICAL_SERVICE_URL=http://clinical-service:3003
       - MATERNITY_SVC_URL=http://maternity-service:8008
+      # Staff bearer tokens cross this hop. Plain http is accepted only on this isolated local network; elsewhere
+      # serve maternity-service over https and leave this unset.
+      - MATERNITY_SVC_ALLOW_HTTP=true
     depends_on:
       - appointment-service
       - identity-service

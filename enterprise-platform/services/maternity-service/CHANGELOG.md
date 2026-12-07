@@ -1,6 +1,10 @@
 # Changelog
 
 ## [Unreleased]
+### Changed
+- Only one labour episode may be open per pregnancy: opening another returns 409 `ERR_LABOUR_EPISODE_OPEN` with the open episode's `labourEpisodeId`, `startedAt` and `location`, so a client resumes it rather than splitting the partograph across episodes. Opening is serialized per pregnancy with a transaction-scoped advisory lock.
+- The ANC visit operation's `x-decision-status` now begins with `implemented;` (the open decisions OD-MAT-01/02/03 are unchanged), so the staff portal can offer it.
+
 ### Security
 - BREAKING CHANGE: every `/api/v1/maternity` operation is authorised by action code, not by role alone. Affected operations: `listPregnanciesByPatient`, `getPregnancySummary`, `listAncVisits` (`VIEW_PREGNANCY`); `enrollPregnancy` (`ENROL_PREGNANCY`); `recordAncVisit`, `recalculateAncSchedule` (`RECORD_ANC_VISIT`); `openLabourEpisode`, `recordPartographObservation`, `printPartograph`, `recordDeliveryOutcome` (`RECORD_LABOUR`). A request passes only when the role may hold the action (`src/permissions.js`, matching identity-service's catalogue), the signed `permissions` allow-list (when present) includes it, and `deniedPermissions` does not. identity's default profiles grant the codes to Doctor and Nurse only (identity migration 012): an account with only the default Reception (Nurse role, restricted bundle) or Admin profile now gets 403; an Admin explicitly given a Doctor or Nurse profile gets that profile's codes. Tokens without a `permissions` claim (local HS256) keep the role check, so ADMIN may still read there. Malformed `permissions` / `deniedPermissions` claims refuse the token. Deploy after identity-service migration 012; under docker-compose, maternity-service now waits for identity-service to be healthy (its readiness includes applied migrations).
 - Known limit: a denial or profile change made in identity-service applies here when the caller's access token is renewed (at most `ACCESS_TOKEN_TTL_SEC`, 15 minutes by default). Tokens are verified locally without introspection, as in the other services.

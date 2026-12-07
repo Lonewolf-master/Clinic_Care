@@ -134,6 +134,20 @@ export function createMaternityModel(pool) {
       );
       return rows[0];
     },
+    async lockLabourFor(pregnancyId) {
+      // Serializes episode opening per pregnancy, so two concurrent requests cannot both find no open episode.
+      await query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`labour.open:${pregnancyId}`]);
+    },
+    async openLabourEpisodeFor(pregnancyId) {
+      const { rows } = await query(
+        `SELECT labour_episode_id AS "labourEpisodeId", pregnancy_id AS "pregnancyId",
+          started_at AS "startedAt", ended_at AS "endedAt", location, created_by AS "createdBy",
+          created_at AS "createdAt" FROM labour_episodes
+          WHERE pregnancy_id = $1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1`,
+        [pregnancyId],
+      );
+      return rows[0] ?? null;
+    },
     async getLabourEpisode(episodeId) {
       const { rows } = await query(
         `SELECT labour_episode_id AS "labourEpisodeId", pregnancy_id AS "pregnancyId",

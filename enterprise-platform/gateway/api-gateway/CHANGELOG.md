@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 ### Added
+- Registered maternity-service (M10 — Maternity & ANC): `/api/v1/maternity/*` is proxied unchanged to `MATERNITY_SVC_URL` (compose: `http://maternity-service:8008`) with the caller's bearer token, and its contract appears in `/docs/all.json`. The image bundles the maternity OpenAPI file as the offline fallback. Access is still decided by maternity-service (identity-signed `VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`).
+  - Routed and published only when `MATERNITY_SVC_URL` is set (`requireTargetEnv`), so a stack that does not deploy maternity-service (`docker-compose.prod.yml`) neither lists its operations nor proxies to a default address.
+  - Staff bearer tokens are forwarded to it only over https or to loopback (`requireHttps`); plain http needs `MATERNITY_SVC_ALLOW_HTTP=true`, set by docker-compose for the isolated `enterprise-net`. Otherwise the service is left unrouted and a warning is logged.
+  - After 20 responses of 401 from `/api/v1/maternity` to one client IP within 15 minutes, the Gateway answers 429 with `Retry-After` without forwarding. Maternity-service durably audits every rejected credential, so unthrottled anonymous requests would each cost a database write. Requests with valid tokens are not counted.
 - Added a 10-per-15-minute login and MFA verification throttle keyed by the resolved client IP. The Gateway trusts private proxy hops and overwrites forwarded-IP headers before proxying.
 
 - Added `src/config/openapi.aggregator.js` and `GET /docs/all.json` to merge all microservice OpenAPI contracts into the gateway Swagger UI grouped by ClinicCare module (`M2`–`M9`) with namespaced component `$ref`s.
