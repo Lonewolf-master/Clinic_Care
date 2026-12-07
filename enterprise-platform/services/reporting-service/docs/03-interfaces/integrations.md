@@ -2,7 +2,7 @@
 
 | System | Intended use | Status |
 |---|---|---|
-| Identity Service | JWKS signature, issuer, audience, subject, and role claim | JWT middleware implemented with configuration; exact role claim contract/test issuer absent |
+| Identity Service | JWKS signature, issuer, audience, subject, and role claim | `JWT_AUDIENCE` must match IdentityService `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default); role claim remains environment-configured |
 | API Gateway | Client routing and edge authentication/rate control | Not wired |
 | Reporting PostgreSQL/Neon | Dedicated owned read model and export audit | `pg` pool uses SSL-required URL and certificate validation; schema is proposed/unapplied |
 | Patient Service | Registration events | Internal projection handler only; event shape unapproved |

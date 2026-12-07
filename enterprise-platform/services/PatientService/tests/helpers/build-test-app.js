@@ -19,6 +19,7 @@ export async function buildTestApp(options = {}) {
     staffJwtSecret: 'staff-secret-with-more-than-thirty-two-bytes', patientJwtSecret: 'patient-secret-with-more-than-thirty-two-bytes',
     otpHmacSecret: 'otp-secret-with-more-than-thirty-two-bytes',
     staffJwtAudience: 'cliniccare-staff-portal', patientJwtAudience: 'cliniccare-patient-portal',
+    staffApiAudience: 'cliniccare-staff-apis',
     patientAccessTokenTtlSeconds: 900, patientRefreshTokenTtlDays: 7, bcryptCost: 4,
     otpTtlSeconds: 300, otpMaxAttempts: 5, otpResendCooldownSeconds: 60,
     allowedOrigins: ['http://localhost:8002'], staffLoginUrl: '/auth/login', trustProxy: false,
@@ -41,6 +42,9 @@ export async function buildTestApp(options = {}) {
     models, patientService, tokens, config, notifications, clock,
     dummyPasswordHash: await hashPassword('ClinicCare-dummy-password-42', 4)
   });
-  const deps = { config, models, tokens, patientService, offlineService, historyService, photoStorage, notifications, portalService, logger, clock };
+  const deps = {
+    config, models, tokens, patientService, offlineService, historyService, photoStorage, notifications, portalService, logger, clock,
+    identityTokenValidator: options.identityTokenValidator
+  };
   return { app: createApp(deps), deps };
 }

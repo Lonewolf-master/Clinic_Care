@@ -18,6 +18,7 @@ info:
     **Auth.** Every `/api/v1/patient*` and `/patient-auth/*` operation needs an Identity Service access token:
     log in at identity-svc `POST /api/v1/auth/login` (staff) or patient-auth endpoints (patient); copy `data.accessToken`, click **Authorize**.
     Roles: `ADMIN`, `NURSE`, `DOCTOR`, `PHARMACY`, `CASHIER`. Patient tokens are rejected for staff operations.
+    Production staff API requests check current account state with IdentityService on every request; IdentityService unavailability returns 503.
 
     **Idempotency.** Optional `Idempotency-Key` header (1–128 printable ASCII) for `POST /api/v1/PatientServices`, `POST /patient-auth/register`, `POST /patient-auth/otp/request`, `POST /patient-auth/password/reset` to enable retry-safe create operations.
 
@@ -345,6 +346,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
     put:
       tags: [PatientService]
       operationId: uploadPatientPhoto
@@ -388,6 +390,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v1/PatientServices/{patientId}/barcode:
     get:
       tags: [PatientService]
@@ -419,6 +422,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v1/PatientServices/{patientId}/history:
     get:
       tags: [PatientService]
@@ -471,6 +475,7 @@ paths:
         **Who:** PATIENT (self-service).
         **Preconditions:** caller must be authenticated via OTP or other patient auth method.
         **Side effects:** publishes `patient.created.v1` event; triggers verification workflow.
+        In production, a configured notification sender is required for phone verification; otherwise this operation returns 503.
       x-requirements: [FR-PAT-10, SRS-INT-29]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -515,6 +520,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/login:
     post:
       tags: [PatientPortal]
@@ -561,6 +567,7 @@ paths:
         Sends a one-time password to the patient's registered phone or email.
         **Who:** PATIENT.
         **Preconditions:** patient must have a verified phone/email.
+        In production, a configured notification sender is required; otherwise this operation returns 503.
       x-requirements: [FR-PAT-11, SRS-INT-31]
       security: []  # Public endpoint
       requestBody:
@@ -587,6 +594,7 @@ paths:
                   timestamp: '2026-03-03T08:45:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/otp/verify:
     post:
       tags: [PatientPortal]
@@ -596,6 +604,7 @@ paths:
         Verifies the OTP code sent to the patient. If valid, returns a JWT token for authenticated requests.
         **Who:** PATIENT.
         **Preconditions:** OTP code must match and be within validity period.
+        In production, a configured notification sender is required; otherwise this operation returns 503.
       x-requirements: [FR-PAT-12, SRS-INT-32]
       security: []  # Public after OTP request
       requestBody:
@@ -623,15 +632,16 @@ paths:
                   timestamp: '2026-03-03T08:50:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/password/reset:
     post:
       tags: [PatientPortal]
       operationId: portalResetPassword
       summary: Reset patient password
       description: |
-        Initiates a password reset workflow. Sends a reset link or code to the patient's email.
+        Completes a password reset using a valid, unexpired reset token issued after OTP verification. The token remains usable without a configured notification sender because this operation does not deliver messages.
         **Who:** PATIENT.
-        **Preconditions:** patient must have a verified email.
+        **Preconditions:** caller must present a valid, unexpired password-reset token.
       x-requirements: [FR-PAT-13, SRS-INT-33]
       security: []  # Public
       requestBody:
@@ -771,6 +781,7 @@ paths:
         Updates the currently authenticated patient's profile.
         **Who:** PATIENT.
         **Preconditions:** caller must be the patient themselves.
+        In production, a configured notification sender is required before changing a phone number; otherwise the update returns 503 without changing the profile.
       x-requirements: [FR-PAT-17, SRS-INT-37]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -807,6 +818,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-portal/me/photo:
     get:
       tags: [PatientPortal]
@@ -1449,7 +1461,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     DependencyUnavailable:
-      description: Database or external provider dependency unavailable
+      description: Database, IdentityService, or external provider dependency unavailable
       content:
         application/json:
           schema:

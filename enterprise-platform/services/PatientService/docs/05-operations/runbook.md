@@ -34,4 +34,125 @@ Send SIGTERM or SIGINT. The server stops the outbox timer, closes the HTTP serve
 
 ## Production readiness
 
-Before production traffic, replace stub integrations, provision least-privilege database roles, configure durable/shared photo storage, set up backups/restore tests and secret rotation, define audit retention/forwarding, configure monitoring/alerts, and verify performance on representative infrastructure. Do not treat `/health` as a readiness or dependency-health check.
+Production Compose deploys PatientService in the shared Postgres database. Staff tokens are verified with a public IdentityService key injected by the deployment workflow; the PatientService runtime does not fetch JWKS over the internal plaintext HTTP connection. Identity staff tokens carry the shared `cliniccare-staff-apis` audience.
+
+### Database roles and secrets
+
+Do not use the PostgreSQL bootstrap account for either application service or either migration runner. Before deployment, provision four distinct login roles: `identity_runtime`, `identity_migrator`, `patient_runtime`, and `patient_migrator`. Use a database administrator connection to run the following once. Replace the password placeholders with unique generated passwords; do not commit them or paste them into chat.
+
+```sql
+CREATE ROLE identity_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '<identity-runtime-password>';
+CREATE ROLE identity_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '<identity-migration-password>';
+CREATE ROLE patient_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '<patient-runtime-password>';
+CREATE ROLE patient_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '<patient-migration-password>';
+
+GRANT CONNECT ON DATABASE clinic_care TO identity_runtime, identity_migrator, patient_runtime, patient_migrator;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE SCHEMA IF NOT EXISTS identity_svc;
+CREATE SCHEMA IF NOT EXISTS patient_db;
+CREATE SCHEMA IF NOT EXISTS patient_auth_db;
+ALTER SCHEMA identity_svc OWNER TO identity_migrator;
+ALTER SCHEMA patient_db OWNER TO patient_migrator;
+ALTER SCHEMA patient_auth_db OWNER TO patient_migrator;
+
+DO $$
+DECLARE obj record;
+BEGIN
+  FOR obj IN
+    SELECT n.nspname, c.relname, c.relkind
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname IN ('identity_svc', 'patient_db', 'patient_auth_db')
+      AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+  LOOP
+    EXECUTE format(
+      'ALTER %s %I.%I OWNER TO %I',
+      CASE obj.relkind
+        WHEN 'S' THEN 'SEQUENCE'
+        WHEN 'v' THEN 'VIEW'
+        WHEN 'm' THEN 'MATERIALIZED VIEW'
+        WHEN 'f' THEN 'FOREIGN TABLE'
+        ELSE 'TABLE'
+      END,
+      obj.nspname,
+      obj.relname,
+      CASE WHEN obj.nspname = 'identity_svc' THEN 'identity_migrator' ELSE 'patient_migrator' END
+    );
+  END LOOP;
+
+  FOR obj IN
+    SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) AS identity_args, p.prokind
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname IN ('identity_svc', 'patient_db', 'patient_auth_db') AND p.prokind IN ('f', 'p')
+  LOOP
+    EXECUTE format(
+      'ALTER %s %I.%I(%s) OWNER TO %I',
+      CASE obj.prokind WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END,
+      obj.nspname,
+      obj.proname,
+      obj.identity_args,
+      CASE WHEN obj.nspname = 'identity_svc' THEN 'identity_migrator' ELSE 'patient_migrator' END
+    );
+  END LOOP;
+END $$;
+
+CREATE TABLE IF NOT EXISTS public.schema_migrations(
+  name text PRIMARY KEY,
+  applied_at timestamptz NOT NULL DEFAULT now()
+);
+GRANT USAGE ON SCHEMA public TO patient_migrator;
+GRANT SELECT, INSERT ON public.schema_migrations TO patient_migrator;
+
+GRANT USAGE ON SCHEMA identity_svc TO identity_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA identity_svc TO identity_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA identity_svc TO identity_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE identity_migrator IN SCHEMA identity_svc
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO identity_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE identity_migrator IN SCHEMA identity_svc
+  GRANT USAGE, SELECT ON SEQUENCES TO identity_runtime;
+
+GRANT USAGE ON SCHEMA patient_db, patient_auth_db TO patient_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA patient_db, patient_auth_db TO patient_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA patient_db, patient_auth_db TO patient_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE patient_migrator IN SCHEMA patient_db
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO patient_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE patient_migrator IN SCHEMA patient_db
+  GRANT USAGE, SELECT ON SEQUENCES TO patient_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE patient_migrator IN SCHEMA patient_auth_db
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO patient_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE patient_migrator IN SCHEMA patient_auth_db
+  GRANT USAGE, SELECT ON SEQUENCES TO patient_runtime;
+```
+
+For databases other than `clinic_care`, change the database name in the `GRANT CONNECT` statement and in the temporary `GRANT CREATE` / `REVOKE CREATE` commands below. Configure these GitHub `production` environment secrets with URL-encoded credentials and Compose host `postgres`: `PROD_IDENTITY_DATABASE_URL`, `PROD_IDENTITY_MIGRATION_DATABASE_URL`, `PROD_PATIENT_DATABASE_URL`, and `PROD_PATIENT_MIGRATION_DATABASE_URL`. Each URL must use its corresponding role; the deployment workflow rejects duplicate roles and bootstrap credentials. Also set distinct 64-character hexadecimal secrets `PROD_PATIENT_STAFF_JWT_SECRET`, `PROD_PATIENT_PATIENT_JWT_SECRET`, and `PROD_PATIENT_OTP_HMAC_SECRET`. Never put secret values in source control.
+
+The migration role owns only the PatientService schemas. Neither runtime role can change schemas. Migration 005 additionally needs database-level `CREATE` for schema renames. Immediately before the approved deployment, a DBA must grant it temporarily:
+
+```sql
+GRANT CREATE ON DATABASE clinic_care TO patient_migrator;
+```
+
+After the PatientService migration succeeds or fails, revoke it:
+
+```sql
+REVOKE CREATE ON DATABASE clinic_care FROM patient_migrator;
+```
+
+The DBA who grants this privilege owns its cleanup, including after a failed or interrupted deployment. Confirm the migration container is no longer running, revoke the grant, and verify it is gone before closing the deployment:
+
+```sql
+SELECT has_database_privilege('patient_migrator', 'clinic_care', 'CREATE') AS patient_migrator_has_create;
+```
+
+Replace `clinic_care` with the configured database name when it differs. The result must be `false`. The deployment workflow does not manage this DBA grant. Do not grant database-level `CREATE` to either runtime role or leave it on `patient_migrator` between cutovers. Keep migration URLs available only to the controlled deployment workflow. The PatientService migrator cannot access other service schemas without separate schema/table grants.
+
+### Controlled production deployment
+
+The workflow starts PostgreSQL, records which PatientService and IdentityService containers are running on the deployment host, then stops them before migrations. If preparation fails or is cancelled before Identity migration starts, recovery starts those existing containers and waits for health before clearing the host-side recovery marker; this handles a lost SSH acknowledgement after a stop took effect. Once Identity migration starts, the marker is cleared and Identity migration recovery owns restoration. If the Identity migrator fails or is cancelled, recovery reruns it using the same release image; the runner reads `identity_svc.schema_migrations`, skips each committed migration, and applies only pending files (each file and its history row commit in one transaction). Shared services start only after that succeeds; PatientService remains stopped because its migration was skipped. If the PatientService migration fails or is cancelled after Identity migrations succeed, recovery restores IdentityService, the Gateway, frontend, and Caddy while leaving PatientService stopped. In either case, resolve the migration state and explicitly deploy PatientService afterward. Neither application service migrates on startup. Migration 005 is a schema cutover: stop or replace every PatientService version or other consumer that queries `patient_db` or `patient_auth_db` before deployment. During that step PatientService routes may be unavailable, but the Gateway and unrelated Identity routes do not wait for PatientService health.
+
+Production PatientService staff API requests validate the signed access token locally and ask IdentityService to confirm its current account state on every request. There is no revocation cache: an account deactivation is enforced on the next request, while an in-flight request may complete. If IdentityService cannot be reached, staff API requests fail with HTTP 503. The deployment uses GitHub secret `PROD_IDENTITY_INTERNAL_SERVICE_TOKEN` as the shared `INTERNAL_SERVICE_TOKEN` for IdentityService and PatientService; set it to 32 random bytes encoded as 64 hexadecimal characters.
+
+The workflow derives the Identity public key from `PROD_IDENTITY_JWT_PRIVATE_KEY` and injects only the public key into PatientService. For local Compose, put the public half in `PATIENT_IDENTITY_JWT_PUBLIC_KEY` (for example, `openssl pkey -in identity-private-key.pem -pubout`) and set `IDENTITY_ACCESS_TOKEN_AUDIENCE=cliniccare-staff-apis`. Coordinate public-key rotation by deploying the matching new key before Identity starts signing with it.
+
+Identity access tokens issued before the shared audience was introduced do not contain `aud` and will be rejected by PatientService after this deployment. Allow affected staff clients to refresh or sign in again.
+
+Until a real notification sender is configured, production registration and OTP request/verification return HTTP 503. A valid, unexpired password-reset token already issued after OTP proof remains usable without the sender because completing the reset sends no message. Before production traffic, replace stub integrations, configure durable/shared photo storage, set up backups/restore tests and secret rotation, define audit retention/forwarding, configure monitoring/alerts, and verify performance on representative infrastructure. Do not treat `/health` as a readiness or dependency-health check.

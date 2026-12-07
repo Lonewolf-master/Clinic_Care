@@ -19,7 +19,7 @@ This page consolidates unresolved items from `../OPEN_DECISIONS.md` and `../ASSU
 | OPEN(PORTAL-SHARED-PHONE) | Decide whether relatives may share portal phone numbers. | Account phone is unique; shared phone cannot be used for multiple portal accounts. |
 | OPEN(OD-08) | Choose production message broker. | Current outbox publisher uses in-process EventEmitter. |
 | OPEN(PORTAL-API) | Confirm password-reset and refresh API routes absent from TechStack v2. | Routes are implemented in PatientService; contract requires approval/alignment. |
-| OPEN(STAFF-TOKEN-SHAPE) | Confirm Identity Service staff JWT claims. | Service expects valid subject and one of the configured staff roles, plus expected audience/issuer. |
+| OPEN(STAFF-TOKEN-SHAPE) | Confirm Identity Service staff JWT claims. | Resolved with Identity Service: production staff tokens are RS256, carry the `cliniccare-staff-apis` audience, and include issuer, UUID subject, and role; PatientService validates each claim. |
 | OPEN(OD-PRINTER) | Confirm barcode printer output. | API returns CODE_128 data only; no rendering/printing. |
 | OPEN(VIEWS-IN-SERVICE) | Approve EJS views being part of PatientService rather than separate React apps. | Current implementation keeps staff and portal pages in this service. |
 | OPEN(OFFLINE-PAGES) | Decide whether offline pages/local browser storage are required. | Explicitly out of scope; only server-side batch sync is implemented. |

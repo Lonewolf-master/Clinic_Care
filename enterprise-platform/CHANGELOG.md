@@ -3,7 +3,12 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Security
+- Replaced the shared PostgreSQL bootstrap credential with separate IdentityService and PatientService runtime/migration roles, injected Identity's pinned public signing key into PatientService, and aligned staff JWTs on the `cliniccare-staff-apis` audience.
+### Changed
+- Production migrations now run as controlled one-off deployment steps before application services start; PatientService's schema rename requires stopping old schema consumers first.
 ### Added
+- Production deployment builds and runs PatientService, routes Gateway traffic to `patient-service:8002`, and verifies staff API tokens with pinned IdentityService key material; portal JWTs and PatientService secrets remain separate.
 - Added Caddy (`caddy:2-alpine`) with automatic `sslip.io` HTTPS termination (`PUBLIC_DOMAIN`, e.g. `16.170.211.187.sslip.io`) into `docker-compose.prod.yml` and `.github/workflows/ci.yml`, forwarding `frontend:8080` and trusting the `172.30.240.0/24` proxy subnet in `api-gateway`.
 ### Fixed
 - `docker-compose.yml`: maternity-service and reporting-service now start. maternity-service gets a one-shot `maternity-service-migrate` job, `PATIENT_SERVICE_URL` and `EVENT_BUS_OPTIONAL` (no consumer of its events yet); reporting-service gets `JWKS_ALLOW_HTTP` and `DATABASE_TLS_DISABLED_HOST: postgres` (TLS may be skipped only for that local host) for the local stack and `API_DOCS_ENABLED` now defaults to `false` (production refuses `true`). Root `.env.example` updated to match. Both services now verify identity-service tokens (see their CHANGELOGs). maternity-service authorises by action code (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`), granted by identity-service migration 012 to the Doctor and Nurse profiles: accounts with only the default Reception or Admin profile are refused. Deploy identity-service first; compose now waits for identity-service to be healthy (migrations applied) and passes `EVENT_BUS_TOKEN` and `JWKS_ALLOW_HTTP` to maternity-service.

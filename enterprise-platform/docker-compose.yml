@@ -68,13 +68,14 @@ services:
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${IDENTITY_API_DOCS_ENABLED:-true}
       JWT_ALG: RS256
+      ACCESS_TOKEN_AUDIENCE: ${IDENTITY_ACCESS_TOKEN_AUDIENCE:-cliniccare-staff-apis}
       # Required with NODE_ENV=production: an RSA PKCS#8 PEM, newlines written as \n. Never commit it.
       JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:-}
       MFA_ENCRYPTION_KEY: ${IDENTITY_MFA_ENCRYPTION_KEY:-}
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       MFA_METHOD: ${MFA_METHOD:-NONE}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      INTERNAL_SERVICE_TOKEN: ${IDENTITY_INTERNAL_SERVICE_TOKEN:?Set IDENTITY_INTERNAL_SERVICE_TOKEN}
       INVITATION_BASE_URL: "${IDENTITY_INVITATION_BASE_URL:?Set IDENTITY_INVITATION_BASE_URL to the frontend URL}"
       BREVO_API_KEY: ${IDENTITY_BREVO_API_KEY:-}
       BREVO_SENDER_EMAIL: ${IDENTITY_BREVO_SENDER_EMAIL:-noreply@divinewisdomorima.com}
@@ -104,11 +105,12 @@ services:
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "true"
       # Tokens come from identity-service (RS256); verified locally against its public keys.
-      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      IDENTITY_JWT_PUBLIC_KEY: ${APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY:?Set APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY}
       JWT_ISSUER: identity-svc
+      STAFF_API_AUDIENCE: ${APPOINTMENT_STAFF_API_AUDIENCE:-cliniccare-staff-apis}
       PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
       IDENTITY_SVC_URL: http://identity-service:3002
-      IDENTITY_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      IDENTITY_INTERNAL_TOKEN: ${APPOINTMENT_IDENTITY_INTERNAL_TOKEN:-}
       CLINICAL_SVC_URL: ${CLINICAL_SVC_URL:-}
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
@@ -139,7 +141,7 @@ services:
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       # Shared with identity-service: audit delivery out, prescription.created.v1 in.
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      INTERNAL_SERVICE_TOKEN: ${PATIENT_INTERNAL_SERVICE_TOKEN:?Set PATIENT_INTERNAL_SERVICE_TOKEN}
       IDENTITY_SVC_URL: http://identity-service:3002
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
@@ -165,6 +167,7 @@ services:
       API_DOCS_ENABLED: ${BILLING_API_DOCS_ENABLED:-true}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: ${BILLING_JWT_AUDIENCE:-cliniccare-staff-apis}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
     ports:
@@ -195,6 +198,7 @@ services:
       # Plain-http JWKS on enterprise-net (isolated local network) is accepted explicitly; use https elsewhere.
       JWKS_ALLOW_HTTP: "true"
       JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: ${REPORTING_JWT_AUDIENCE:-cliniccare-staff-apis}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
     ports:
@@ -283,8 +287,9 @@ services:
       DB_SCHEMA: patient_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${PATIENT_API_DOCS_ENABLED:-true}
-      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      IDENTITY_JWT_PUBLIC_KEY: ${PATIENT_IDENTITY_JWT_PUBLIC_KEY:-}
       JWT_ISSUER: identity-svc
+      STAFF_API_AUDIENCE: ${PATIENT_STAFF_API_AUDIENCE:-cliniccare-staff-apis}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       NOTIFICATION_SVC_URL: http://notification-service:3008
@@ -337,6 +342,7 @@ services:
       # JWT verification
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: ${NOTIFICATION_JWT_AUDIENCE:-cliniccare-staff-apis}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
     ports:

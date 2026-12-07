@@ -4,7 +4,7 @@
 
 - Node.js 22 or newer; Express 4; PostgreSQL 16 is used by the local Compose setup.
 - The service defaults to port `8002`. Database driver is `pg` by default, with an optional Neon adapter.
-- Migrations create `patient_db` and `patient_auth_db` schemas and do not provision least-privilege production roles.
+- Migrations create `patient_svc` and `patient_auth_svc` schemas and do not provision least-privilege production roles.
 - Default photo storage is local disk; production storage durability and sharing need deployment-specific configuration.
 
 ## Product and data

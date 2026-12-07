@@ -27,7 +27,7 @@ The JSON API follows the same path but uses a staff Bearer token and returns a J
 | Staff pages | Same patient models | Same patient service | `staffViews.controller.js`, `staffViews.routes.js` | `src/views/staff/patients/` |
 | Offline sync | `offlineRegistration` model in `src/models/index.js` | `offlineRegistration.service.js` | Staff controller and route | JSON |
 | History | Downstream `HistoryProvider` port | `history.service.js` | Staff controller and route | `history.ejs` |
-| Portal | `patient_auth_db` models in `src/models/index.js` | `patientPortal.service.js` | Portal controllers and routes | `src/views/portal/` |
+| Portal | `patient_auth_svc` models in `src/models/index.js` | `patientPortal.service.js` | Portal controllers and routes | `src/views/portal/` |
 
 Models contain SQL, services contain business rules, controllers translate HTTP requests and responses, and templates only render escaped values.
 

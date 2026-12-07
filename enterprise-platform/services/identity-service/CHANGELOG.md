@@ -3,6 +3,8 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Security
+- Identity access-token verification now requires the configured `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Full access tokens issued at login, refresh, role switch, and after password change, as well as restricted password-change and MFA-challenge JWTs, carry that audience. Previously issued tokens without `aud` are rejected, including still-unexpired challenges. A valid refresh token can obtain a replacement access token for a regular session; users in restricted password-change or MFA-challenge flows must restart authentication.
 ### Added
 - maternity-svc action codes in the permission catalogue (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`,
   `RECORD_LABOUR`), matching maternity-svc (`services/maternity-service/src/permissions.js`). The DOCTOR and NURSE

@@ -29,6 +29,7 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `DATABASE_URL`, `DB_SCHEMA` | local Postgres, `identity_svc` | Neon: direct endpoint, `sslmode=verify-full`; Compose reads `IDENTITY_DATABASE_URL` |
 | `JWT_ALG` | `RS256` | `HS256` needs `JWT_SECRET` ≥ 32 bytes |
 | `JWT_PRIVATE_KEY`, `JWT_KEY_ID`, `JWT_ISSUER` | none, key thumbprint, `identity-svc` | PKCS#8 PEM, newlines as `\n`. Without it a temporary key is used (refused when `NODE_ENV=production`) |
+| `ACCESS_TOKEN_AUDIENCE` | `cliniccare-staff-apis` | Audience emitted on Identity access and restricted/challenge tokens; staff API consumers must validate this shared audience. |
 | `ACCESS_TOKEN_TTL_SEC` / `REFRESH_TOKEN_TTL_SEC` / `IDLE_TIMEOUT_SEC` | 900 / 28800 / 1800 | [PROPOSED], OD-09 |
 | `BCRYPT_COST` | 12 | values below 12 refused (SRS-SEC-08) |
 | `MAX_FAILED_LOGINS` | removed | Superseded by the Gateway's 10-per-IP-per-15-minute login/MFA throttle. |
@@ -37,9 +38,9 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `MFA_ISSUER_LABEL` / `MFA_CHALLENGE_TTL_SEC` | `ClinicCare` / 300 | Name shown in the authenticator app / lifetime of the password-step challenge token |
 | `BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_FULL_NAME` | empty | first Admin only |
 | Production bootstrap settings | GitHub Actions environment secrets `PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME` and `PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD`; variable `PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME` | EC2 deployment writes these into its private `.env`; use a lowercase 4-50 character username and password meeting `SRS-BRL-08`. Secrets are never committed. The initial Admin must change the password at first login. |
-| `IDENTITY_DATABASE_URL` / `IDENTITY_JWT_PRIVATE_KEY` | required by production Compose | Workflow derives `IDENTITY_DATABASE_URL` from the existing `POSTGRES_*` deployment settings, URL-encoding credentials for Compose host `postgres`. Set GitHub Actions secret `PROD_IDENTITY_JWT_PRIVATE_KEY` (stable RS256 PKCS#8 private key with `\n` line breaks). |
+| `IDENTITY_DATABASE_URL` / `IDENTITY_JWT_PRIVATE_KEY` | required by production Compose | Set `PROD_IDENTITY_DATABASE_URL` to the dedicated IdentityService runtime role URL and `PROD_IDENTITY_MIGRATION_DATABASE_URL` to its separate migration-role URL. Set GitHub Actions secret `PROD_IDENTITY_JWT_PRIVATE_KEY` (stable RS256 PKCS#8 private key with `\n` line breaks); the workflow derives and injects only its public half into PatientService. |
 | Production Brevo email | GitHub Actions production secret `PROD_IDENTITY_BREVO_API_KEY`; variables `PROD_IDENTITY_BREVO_SENDER_EMAIL`, `PROD_IDENTITY_BREVO_SENDER_NAME`, `PROD_IDENTITY_INVITATION_BASE_URL` | The deploy workflow passes these into Identity. The activation base URL must be the public HTTPS frontend origin. Never commit the API key. |
-| `INTERNAL_SERVICE_TOKEN` | empty | ≥ 32 bytes; required for `/api/v1/internal/*` and service reads of `GET /users/{id}` (header `X-Internal-Token`). Empty = refused |
+| `INTERNAL_SERVICE_TOKEN` | empty | ≥ 32 bytes; required for `/api/v1/internal/*` and service reads of `GET /users/{id}` (header `X-Internal-Token`). Empty = refused. Production Compose receives it from GitHub secret `PROD_IDENTITY_INTERNAL_SERVICE_TOKEN`, shared with PatientService. |
 | `INVITATION_BASE_URL` | `http://localhost:5173` outside production; required in production | Public frontend origin used to build activation links. Production must use HTTPS. |
 | `INVITATION_DELIVERY_URL` | empty | Optional HTTPS callback that accepts `{ channel, recipient, subject, message }` and returns a successful HTTP status after accepting delivery. |
 | `INVITATION_DELIVERY_TOKEN` | empty | ≥ 32 bytes when a delivery URL is configured; sent as a Bearer credential to the trusted callback. |

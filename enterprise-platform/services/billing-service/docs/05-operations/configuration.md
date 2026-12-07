@@ -9,7 +9,7 @@ Copy `.env.example` to a local `.env` (never commit it) and supply:
 | `DATABASE_URL` | Yes | PostgreSQL connection URL with `sslmode=require`; certificate validation is enabled |
 | `JWT_JWKS_URL` | Yes | HTTP(S) JWKS endpoint; HTTPS required except localhost |
 | `JWT_ISSUER` | Yes | Expected JWT `iss` |
-| `JWT_AUDIENCE` | Yes | Expected JWT `aud` |
+| `JWT_AUDIENCE` | Yes | Expected JWT `aud`; IdentityService staff tokens use `cliniccare-staff-apis` |
 | `JWT_ROLE_CLAIM` | Yes | Claim containing a role string or array; exact Identity shape must be approved |
 | `CLINIC_TIME_ZONE` | Yes | Valid IANA timezone used for invoice/receipt year allocation |
 | `CLINIC_NAME` | No | Receipt heading; defaults to Santé Plus Polyclinic |

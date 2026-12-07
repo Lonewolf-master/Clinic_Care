@@ -15,6 +15,11 @@ import { systemClock } from '../lib/clock.js';
 const genericInvalid = () => new AppError('ERR_INVALID_CREDENTIALS', 'The identifier or password is incorrect.');
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 export function createPatientPortalService({ models, patientService, tokens, config, notifications, clock = systemClock, dummyPasswordHash }) {
+  function requireOtpDelivery() {
+    if (config.nodeEnv === 'production' && notifications.isConfigured !== true) {
+      throw new AppError('ERR_SERVICE_UNAVAILABLE', 'Patient verification and recovery are temporarily unavailable.');
+    }
+  }
   async function audit(action, actor, resourceId, outcome = 'SUCCESS', details = {}) {
     await models.accessAudit.insert({
       userId: actor?.sub ?? '00000000-0000-4000-8000-000000000000', role: actor?.role ?? 'PUBLIC',
@@ -54,6 +59,7 @@ export function createPatientPortalService({ models, patientService, tokens, con
   }
   return {
     async register(input, actor = {}) {
+      requireOtpDelivery();
       const { patient: patientInput, password } = validatePortalRegistration(input, {
         now: clock.now(), maxAge: config.dobMaxAgeYears, timeZone: config.clinicTimezone
       });
@@ -112,6 +118,7 @@ export function createPatientPortalService({ models, patientService, tokens, con
       return issueTokens(account);
     },
     async requestOtp(input, actor = {}) {
+      requireOtpDelivery();
       const { clinicIdOrPhone, purpose } = validateOtp(input);
       const account = await lookup(clinicIdOrPhone);
       if (account) await sendOtp(account, purpose);
@@ -119,6 +126,7 @@ export function createPatientPortalService({ models, patientService, tokens, con
       return { accepted: true };
     },
     async verifyOtp(input, actor = {}) {
+      requireOtpDelivery();
       const { clinicIdOrPhone, purpose, code } = validateOtp(input);
       const account = await lookup(clinicIdOrPhone);
       const otp = account ? await models.otpCode.latest(account.accountId, purpose) : null;
@@ -186,6 +194,7 @@ export function createPatientPortalService({ models, patientService, tokens, con
         if (key === 'currentPassword') continue;
         if (key === 'phoneNumber' && value !== patient.phoneNumber) {
           if (!fields.currentPassword || !await comparePassword(fields.currentPassword, account.passwordHash)) throw genericInvalid();
+          requireOtpDelivery();
         }
         if (patient[key] !== value) { previousValues[key] = patient[key] ?? null; newValues[key] = value; }
       }

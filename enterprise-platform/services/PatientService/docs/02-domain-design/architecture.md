@@ -26,7 +26,7 @@ JSON writes generally require `application/json`. Photo uploads use raw `image/j
 
 ## Persistence and delivery
 
-Patient data is stored in `patient_db`; portal accounts and credentials are stored in `patient_auth_db`. The registration/update paths write outbox records in the same transaction as the patient change. A background publisher drains pending records, retries failures, and marks exhausted events DEAD.
+Patient data is stored in `patient_svc`; portal accounts and credentials are stored in `patient_auth_svc`. The registration/update paths write outbox records in the same transaction as the patient change. A background publisher drains pending records, retries failures, and marks exhausted events DEAD.
 
 The publisher adapter is currently in-process, so successful local emission is not equivalent to delivery to a durable broker or downstream consumer. See [events](../03-interfaces/events.md) and [integrations](../03-interfaces/integrations.md).
 

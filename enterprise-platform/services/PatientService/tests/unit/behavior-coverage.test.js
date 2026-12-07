@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { buildClinicId, isValidClinicId, parseClinicId, yearInTimezone } from '../../src/domain/clinic-id.js';
 import { validate, checkDigit } from '../../src/domain/luhn.js';
@@ -8,7 +9,7 @@ import { validateRegistration, validateUpdate, validateDeactivate } from '../../
 import { detectDuplicates } from '../../src/domain/duplicate-detector.js';
 import { AppError } from '../../src/domain/errors.js';
 import { validatePassword } from '../../src/domain/password-policy.js';
-import { readConfig } from '../../src/config/env.js';
+import { readConfig, readDatabaseConfig } from '../../src/config/env.js';
 import { createMemoryModels } from '../../src/models/memory/memory-models.js';
 import { createNotificationSender } from '../../src/adapters/notification-sender.stub.js';
 import { createDiskPhotoStorage } from '../../src/adapters/photo-storage.disk.js';
@@ -23,6 +24,8 @@ const validEnv = () => ({
   PATIENT_JWT_SECRET: 'patient-secret-with-at-least-thirty-two-bytes',
   OTP_HMAC_SECRET: 'otp-secret-with-at-least-thirty-two-bytes'
 });
+const identityPublicKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey
+  .export({ type: 'spki', format: 'pem' }).toString();
 
 describe('domain edge behavior', () => {
   it('handles malformed identifiers, dates, and normalization inputs', () => {
@@ -153,9 +156,15 @@ describe('configuration and in-memory adapter behavior', () => {
       [{ ...validEnv(), DB_DRIVER: 'sqlite' }, 'DB_DRIVER'],
       [{ ...validEnv(), DEFAULT_LANGUAGE: 'es' }, 'DEFAULT_LANGUAGE'],
       [{ ...validEnv(), CLINIC_TIMEZONE: 'Invalid/Zone' }, 'CLINIC_TIMEZONE'],
-      [{ ...validEnv(), NODE_ENV: 'production', BCRYPT_COST: '4' }, 'BCRYPT_COST']
+      [{
+        ...validEnv(), NODE_ENV: 'production', IDENTITY_JWT_PUBLIC_KEY: identityPublicKey, JWT_ISSUER: 'identity-svc',
+        IDENTITY_SVC_URL: 'http://identity-service:3002', INTERNAL_SERVICE_TOKEN: 'internal-service-token-that-is-long-enough',
+        BCRYPT_COST: '4'
+      }, 'BCRYPT_COST']
     ];
     for (const [env, message] of invalid) expect(() => readConfig(env)).toThrow(message);
+    expect(readDatabaseConfig({ DATABASE_URL: 'postgres://patient_migrator@db/patient', DB_DRIVER: 'pg' }))
+      .toEqual({ dbDriver: 'pg', databaseUrl: 'postgres://patient_migrator@db/patient' });
   });
 
   it('supports memory model CRUD, matching, pagination and rollback', async () => {

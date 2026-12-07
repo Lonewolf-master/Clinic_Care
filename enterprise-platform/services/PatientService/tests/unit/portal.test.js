@@ -35,4 +35,46 @@ describe('patient portal workflows', () => {
     expect(rotated.refreshToken).not.toBe(tokens.refreshToken);
     await expect(deps.portalService.refresh(tokens.refreshToken)).rejects.toMatchObject({ code: 'ERR_INVALID_CREDENTIALS' });
   });
+  it('refuses a phone change before invalidating a verified account when production delivery is unavailable', async () => {
+    const { deps } = await buildTestApp();
+    const registration = { ...makeValidRegistration(), preferredLanguage: 'en', password: 'StrongPass42' };
+    const result = await deps.portalService.register(registration);
+    const account = await deps.models.patientPortalAccount.findByIdentifier(result.clinicId);
+    const code = deps.notifications.messages[0].code;
+    await deps.portalService.verifyOtp({ clinicIdOrPhone: '671234567', purpose: 'PHONE_VERIFICATION', code });
+
+    deps.config.nodeEnv = 'production';
+    deps.notifications.isConfigured = false;
+    await expect(deps.portalService.updateMe(account.patientId, {
+      phoneNumber: '621234567', currentPassword: 'StrongPass42'
+    })).rejects.toMatchObject({ code: 'ERR_SERVICE_UNAVAILABLE' });
+
+    expect(await deps.models.patient.getById(account.patientId)).toMatchObject({ phoneNumber: '671234567' });
+    expect(await deps.models.patientPortalAccount.findByPatientId(account.patientId))
+      .toMatchObject({ phoneNumber: '671234567', isVerified: true });
+  });
+  it('honors an already-issued password-reset grant without requiring notification delivery', async () => {
+    const { deps } = await buildTestApp();
+    const registration = { ...makeValidRegistration(), preferredLanguage: 'en', password: 'StrongPass42' };
+    const result = await deps.portalService.register(registration);
+    const account = await deps.models.patientPortalAccount.findByIdentifier(result.clinicId);
+    await deps.portalService.requestOtp({ clinicIdOrPhone: result.clinicId, purpose: 'PASSWORD_RESET' });
+    const resetCode = deps.notifications.messages.find((message) => message.purpose === 'PASSWORD_RESET').code;
+    const { resetToken } = await deps.portalService.verifyOtp({
+      clinicIdOrPhone: result.clinicId, purpose: 'PASSWORD_RESET', code: resetCode
+    });
+    await deps.models.patientPortalAccount.update(account.accountId, { isLocked: true, failedAttempts: 5 });
+    await deps.models.refreshToken.insert({
+      accountId: account.accountId, tokenHash: 'pending-refresh', expiresAt: '2027-01-01T00:00:00.000Z'
+    });
+    deps.config.nodeEnv = 'production';
+    deps.notifications.isConfigured = false;
+
+    await expect(deps.portalService.resetPassword({ resetToken, newPassword: 'NewStrongPass42' }))
+      .resolves.toEqual({ changed: true });
+
+    expect(await deps.models.patientPortalAccount.findByPatientId(account.patientId))
+      .toMatchObject({ isLocked: false, failedAttempts: 0 });
+    expect(await deps.models.refreshToken.find('pending-refresh')).toMatchObject({ revokedAt: expect.any(String) });
+  });
 });

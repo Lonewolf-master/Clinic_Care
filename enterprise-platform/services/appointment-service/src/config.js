@@ -75,6 +75,8 @@ export function loadConfig(env = process.env) {
     runMigrations: env.RUN_MIGRATIONS !== 'false',
     jwtSecret: env.JWT_SECRET || '',
     jwksUrl: env.JWKS_URL || '',
+    identityJwtPublicKey: env.IDENTITY_JWT_PUBLIC_KEY?.replace(/\\n/g, '\n') || '',
+    staffApiAudience: env.STAFF_API_AUDIENCE || 'cliniccare-staff-apis',
     // Expected `iss` of access tokens; identity-svc issues "identity-svc". Empty = not checked.
     jwtIssuer: env.JWT_ISSUER || '',
     // identity-svc INTERNAL_SERVICE_TOKEN, sent as X-Internal-Token on GET /api/v1/users/{id}.

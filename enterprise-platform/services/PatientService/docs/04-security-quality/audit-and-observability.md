@@ -9,7 +9,7 @@
 
 ## Audit records
 
-`patient_db.access_audit_log` records actor, role, action, resource type/ID, source IP, outcome, details, and correlation ID. Patient field changes are separately retained in `patient_db.patient_audit_history` with previous/new values and change type. Both tables have database triggers preventing UPDATE, DELETE, and TRUNCATE.
+`patient_svc.access_audit_log` records actor, role, action, resource type/ID, source IP, outcome, details, and correlation ID. Patient field changes are separately retained in `patient_svc.patient_audit_history` with previous/new values and change type. Both tables have database triggers preventing UPDATE, DELETE, and TRUNCATE.
 
 Audit events include registration, duplicate decision, search/view, update, deactivation, history access, photo actions, portal authentication/profile actions, and offline sync outcomes as implemented in the respective flows. Not every denial path necessarily creates the same record; review service behavior for a particular action.
 

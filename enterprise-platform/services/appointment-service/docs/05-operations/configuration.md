@@ -9,7 +9,10 @@
 | `DATABASE_URL` | `postgres://clinic:clinic@localhost:5433/clinic_care` (local Docker; Neon URI with `sslmode=require` in production) | Connects `appointment-svc` to shared Postgres scoped to private schema `appointment_svc` |
 | `DB_SCHEMA` | `appointment_svc` | Target schema for migrations & queries |
 | `CLINIC_TIMEZONE` | `Africa/Douala` *(Cameroon WAT, UTC+1)* | Used for daily queue rollover, past-date checks, and `NO_SHOW` time comparisons (`OD-M2-15`) |
-| `JWKS_URL` | `http://localhost:3002/api/v1/auth/jwks` (identity-svc) | Verifies caller JWTs (RS256) locally against identity-svc's public keys. `JWT_SECRET` (HS256) remains for tests/dev only |
+| `IDENTITY_JWT_PUBLIC_KEY` | `APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY` in the root `.env` | Required by Enterprise Compose: pinned IdentityService RS256 public key; literal `\n` line breaks are supported. Derive it from IdentityService's signing private key before starting the stack. |
+| `JWKS_URL` | Optional IdentityService JWKS endpoint | Alternative RS256/ES256 key source when a pinned key is not configured. |
+| `STAFF_API_AUDIENCE` | `cliniccare-staff-apis` | Must match IdentityService `ACCESS_TOKEN_AUDIENCE`; checked for pinned-key and JWKS tokens. |
+| `JWT_SECRET` | Empty | HS256 test/development token secret; not used for IdentityService tokens. |
 | `JWT_ISSUER` | `identity-svc` | Expected `iss` claim; empty = not checked |
 | `IDENTITY_INTERNAL_TOKEN` | identity-svc `INTERNAL_SERVICE_TOKEN` | Sent as `X-Internal-Token` on `GET /api/v1/users/{id}` (doctor lookup); that endpoint is ADMIN-only for user tokens |
 | `PATIENT_SVC_URL` | `http://patient-svc:8081` | Synchronous patient lookup (`GET /api/patients/{id}`) |
