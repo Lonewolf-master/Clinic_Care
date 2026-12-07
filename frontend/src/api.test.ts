@@ -106,6 +106,8 @@ describe('Gateway API helpers', () => {
     expect(isProposedOperation({ 'x-decision-status': 'proposed' })).toBe(true);
     expect(isProposedOperation({ 'x-decision-status': 'unresolved' })).toBe(true);
     expect(isProposedOperation({ 'x-decision-status': 'approved (INT-APT-01)' })).toBe(false);
+    expect(isProposedOperation({ 'x-decision-status': 'implemented; ranges pending OD-MAT-01' })).toBe(false);
+    expect(isProposedOperation({ 'x-decision-status': 'disabled unless PARTOGRAPH_ENABLED' })).toBe(true);
     expect(isProposedOperation({ summary: 'Proposed cancellation' })).toBe(true);
   });
 

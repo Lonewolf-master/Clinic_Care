@@ -4,7 +4,7 @@ import { loadConfig } from './config/env.js';
 import { createPool } from './config/pool.js';
 
 const config = loadConfig();
-const pool = createPool(config.databaseUrl);
+const pool = createPool(config.databaseUrl, { tls: config.databaseTls });
 const app = createApp({ pool, config });
 const server = app.listen(config.port, () => {
   console.log(JSON.stringify({ level: 'info', service: 'reporting-service', message: 'Listening', port: config.port }));

@@ -131,7 +131,9 @@ export const MODULES: ModuleDefinition[] = [
     description: 'Antenatal enrollment, visits and maternity workflows.',
     icon: 'maternity',
     accent: 'pink',
-    available: false,
+    available: true,
+    tag: 'M10 — Maternity & ANC',
+    routePrefix: '/api/v1/maternity',
   },
   {
     id: 'sync',
@@ -223,7 +225,8 @@ export function makeExample(
 
 export function isProposedOperation(operation: OpenApiOperation): boolean {
   const decisionStatus = operation['x-decision-status'];
-  if (decisionStatus && !/^\s*approved\b/i.test(decisionStatus)) return true;
+  // "implemented" marks an operation the service performs today with documented defaults for open decisions.
+  if (decisionStatus && !/^\s*(approved|implemented)\b/i.test(decisionStatus)) return true;
   return /\bproposed\b/i.test(`${operation.summary ?? ''} ${operation.description ?? ''}`);
 }
 

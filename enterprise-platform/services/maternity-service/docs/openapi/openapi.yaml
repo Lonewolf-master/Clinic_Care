@@ -6,8 +6,25 @@ info:
     Staff-only pregnancy and antenatal-care service. Owns maternity records only; patient identity is resolved
     through Patient Service and no patient-plane routes are mounted here.
 
-    All operations under `/maternity` require a STAFF JWT with audience `cliniccare-staff-portal`.
-    NURSE and DOCTOR are the only clinical writers. ADMIN is read-only. Patient tokens are rejected.
+    All operations under `/maternity` require an identity-service staff access token (RS256, verified against
+    identity's JWKS, issuer `identity-svc`). The audience is checked only when `STAFF_JWT_AUDIENCE` is configured:
+    identity tokens carry no `aud`. Restricted tokens (password-change, MFA challenge) and patient tokens are rejected.
+
+    Each operation requires an action code: the caller's role must be allowed it, the signed `permissions` allow-list
+    must contain it, and `deniedPermissions` must not. identity-service grants the codes to the Doctor and Nurse
+    profiles; the default Admin and Reception profiles carry none, so those tokens get 403 unless an Admin account is
+    also given a Doctor or Nurse profile (an explicit, audited grant). Tokens without a `permissions` claim (local
+    HS256 development mode only) are checked by role alone.
+
+    | Code | Roles that may hold it | Operations |
+    |---|---|---|
+    | `VIEW_PREGNANCY` | DOCTOR, NURSE, ADMIN | listPregnanciesByPatient, getPregnancySummary, listAncVisits |
+    | `ENROL_PREGNANCY` | DOCTOR, NURSE | enrollPregnancy |
+    | `RECORD_ANC_VISIT` | DOCTOR, NURSE | recordAncVisit, recalculateAncSchedule |
+    | `RECORD_LABOUR` | DOCTOR, NURSE | openLabourEpisode, recordPartographObservation, printPartograph, recordDeliveryOutcome |
+
+    A denial or role change made in identity-service takes effect here when the caller's access token is renewed
+    (at most `ACCESS_TOKEN_TTL_SEC`, 15 minutes by default): tokens are verified locally, without introspection.
 
     Responses follow the ClinicCare envelope: success `{status,data,meta}` and error
     `{status,error:{code,message,fields,requestId,timestamp}}`. `Correlation-ID` is propagated to
@@ -45,7 +62,7 @@ paths:
         Provide an EDD entered by the clinician or explicitly set `calculateEdd: true` to calculate LMP + 280 days.
         A new pregnancy never overwrites an earlier episode.
 
-        **Who:** NURSE or DOCTOR. ADMIN and non-clinical roles cannot write.
+        **Who:** `ENROL_PREGNANCY` (NURSE or DOCTOR). ADMIN and non-clinical roles cannot write.
         **Preconditions:** existing eligible patient; LMP in the past; gravidity >= 1; parity >= 0.
         **Audit/events:** transactionally queues an Identity audit reference and
         `maternity.pregnancy.enrolled.v1` after the record commits.
@@ -98,8 +115,8 @@ paths:
       x-decision-status: approved read capability; resource access revalidated through Patient Service
       description: |
         Read-only, paginated list ordered by most recently created episode. Caller must have patient read access
-        through Patient Service. ADMIN may read; response contains no patient master data.
-        **Who:** DOCTOR, NURSE, ADMIN. **Side effects:** queues a minimal access-audit reference.
+        through Patient Service. Response contains no patient master data.
+        **Who:** `VIEW_PREGNANCY` (DOCTOR, NURSE; ADMIN only with an explicit grant). **Side effects:** queues a minimal access-audit reference.
         **Pagination:** page defaults to 1; pageSize defaults to 20 and is capped at 100.
       security: [{ staffBearer: [] }]
       parameters:
@@ -137,7 +154,8 @@ paths:
       description: |
         Read-only summary of one pregnancy episode, latest risk indicator, and latest configured schedule.
         Caller and patient reference are checked through Patient Service on every request.
-        **Who:** DOCTOR, NURSE, ADMIN. ADMIN receives a limited risk summary without free-text risk description.
+        **Who:** `VIEW_PREGNANCY` (DOCTOR, NURSE; ADMIN only with an explicit grant, and then a limited risk summary
+        without free-text risk description).
         **Side effects:** minimal access-audit reference. No mutation or event about clinical contents.
       security: [{ staffBearer: [] }]
       parameters:
@@ -163,13 +181,13 @@ paths:
       operationId: recordAncVisit
       summary: Record an ANC visit
       x-requirements: [CMP-MAT-03, CMP-MAT-06, CMP-MAT-08, CMP-MAT-14, FR-ANC-03, FR-ANC-04, FR-ANC-06, SRS-FR-MAT-02, SRS-BRL-10]
-      x-decision-status: clinical ranges/vocabularies OD-MAT-01; schedule protocol OD-MAT-03; gestational age provided pending OD-MAT-02
+      x-decision-status: implemented; clinical ranges/vocabularies OD-MAT-01; schedule protocol OD-MAT-03; gestational age provided pending OD-MAT-02
       description: |
         Adds an immutable, timestamped visit linked to the pregnancy and canonical patient UUID. No visit update route
         is provided; corrections require an approved amendment policy. Observations accept only named fields and do not
         enforce unapproved clinical ranges. `riskDescription` is required when `riskFlag` is true.
 
-        **Who:** NURSE or DOCTOR. **Preconditions:** pregnancy exists and patient is accessible through Patient Service.
+        **Who:** `RECORD_ANC_VISIT` (NURSE or DOCTOR). **Preconditions:** pregnancy exists and patient is accessible through Patient Service.
         If the configured schedule contains an earlier milestone, the request returns a warning conflict. Retry with
         `confirmEarlyVisit: true` and a non-empty `overrideReason`; reason is retained on the visit and the override is audited.
         **Idempotency:** optional `Idempotency-Key`; domain event and audit reference are committed with the visit.
@@ -208,7 +226,8 @@ paths:
       x-decision-status: approved record retrieval; ADMIN response omits free-text clinical fields
       description: |
         Returns visits ordered by visit timestamp ascending and paginated. Every request revalidates the patient
-        through Patient Service. **Who:** DOCTOR, NURSE, ADMIN. ADMIN receives no observations, notes, or risk description.
+        through Patient Service. **Who:** `VIEW_PREGNANCY` (DOCTOR, NURSE; ADMIN only with an explicit grant, and then
+        no observations, notes, or risk description).
         **Side effects:** access-audit reference. No visit data is changed.
       security: [{ staffBearer: [] }]
       parameters:
@@ -245,7 +264,7 @@ paths:
         a privacy-minimized reminder request event is queued with configurable 24-hour-upcoming and 48-hour-missed
         timing (OD-MAT-05); delivery/retry is Notification Service responsibility.
 
-        **Who:** NURSE or DOCTOR. **Idempotency:** optional `Idempotency-Key`. Schedule history is append-only.
+        **Who:** `RECORD_ANC_VISIT` (NURSE or DOCTOR). **Idempotency:** optional `Idempotency-Key`. Schedule history is append-only.
       security: [{ staffBearer: [] }]
       parameters:
         - $ref: '#/components/parameters/PregnancyId'
@@ -273,9 +292,11 @@ paths:
       x-requirements: [CMP-MAT-10, CMP-MAT-14, SRS-FR-MAT-03]
       x-decision-status: disabled unless PARTOGRAPH_ENABLED and approved template configured; OD-MAT-06
       description: |
-        Creates a labour episode for an existing pregnancy. **Who:** NURSE or DOCTOR only.
+        Creates a labour episode for an existing pregnancy. **Who:** `RECORD_LABOUR` (NURSE or DOCTOR only).
         The feature returns `ERR_DECISION_REQUIRED` until partograph scope and clinical standard have been approved.
         No episode lifecycle or monitoring cadence is inferred. State change writes an outbox event and audit reference.
+        Only one episode may be open per pregnancy: a second request returns 409 `ERR_LABOUR_EPISODE_OPEN` with the
+        open episode's `labourEpisodeId`, `startedAt` and `location` in `error.details`, so a client resumes it.
       security: [{ staffBearer: [] }]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -293,6 +314,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/DecisionRequired' }
   /maternity/labour-episodes/{labourEpisodeId}/observations:
     post:
@@ -303,7 +325,7 @@ paths:
       x-decision-status: disabled unless approved OD-MAT-06 configuration supplied
       description: |
         Stores an observation point for an existing episode, preserving its UTC observation time and recorder.
-        **Who:** NURSE or DOCTOR. No clinical units, valid ranges, cadence, or chart standard are inferred.
+        **Who:** `RECORD_LABOUR` (NURSE or DOCTOR). No clinical units, valid ranges, cadence, or chart standard are inferred.
         Writes an event/audit reference in the same transaction. Use `Idempotency-Key` to make retries safe.
       security: [{ staffBearer: [] }]
       parameters:
@@ -334,7 +356,7 @@ paths:
       description: |
         Returns a printable HTML representation inside the standard JSON envelope. The approved template version and
         displayed field order come from configuration. Missing observations render blank; no values are inferred.
-        **Who:** NURSE or DOCTOR (ADMIN cannot print/export). Logs an audit reference; no event contains clinical values.
+        **Who:** `RECORD_LABOUR` (NURSE or DOCTOR; ADMIN cannot print/export). Logs an audit reference; no event contains clinical values.
       security: [{ staffBearer: [] }]
       parameters:
         - $ref: '#/components/parameters/LabourEpisodeId'
@@ -362,7 +384,7 @@ paths:
       x-decision-status: disabled unless DELIVERY_CAPTURE_ENABLED; multiple births/newborn links unresolved OD-MAT-07
       description: |
         Stores the submitted delivery values and attending staff for a pregnancy, optionally linked to a labour episode.
-        **Who:** NURSE or DOCTOR only. Endpoint returns `ERR_DECISION_REQUIRED` until delivery/newborn scope is approved.
+        **Who:** `RECORD_LABOUR` (NURSE or DOCTOR only). Endpoint returns `ERR_DECISION_REQUIRED` until delivery/newborn scope is approved.
         Unapproved vocabulary/ranges remain optional and are not invented. No billing event is generated.
         Writes versioned event and audit reference transactionally; optional Idempotency-Key makes retries safe.
       security: [{ staffBearer: [] }]
@@ -409,7 +431,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Staff JWT signed by Identity; audience cliniccare-staff-portal. Patient tokens are rejected.
+      description: identity-service staff access token (RS256 via identity's JWKS, issuer identity-svc; audience only when configured). Patient and restricted tokens are rejected.
   parameters:
     PregnancyId:
       name: pregnancyId
@@ -725,10 +747,10 @@ components:
       description: Validation or query error.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Unauthorized:
-      description: Missing, expired, wrong-audience, or patient-plane token.
+      description: Missing, expired, wrongly signed, wrong-issuer (or wrong-audience when configured), restricted, or patient-plane token.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Forbidden:
-      description: Role or resource permission denied; denial audit is queued.
+      description: Role, action code (signed `permissions` / `deniedPermissions`) or resource permission denied; denial audit is queued.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     PatientNotFound:
       description: Patient Service confirms no such patient.

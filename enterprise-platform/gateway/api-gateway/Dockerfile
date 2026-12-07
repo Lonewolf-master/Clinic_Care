@@ -24,6 +24,7 @@ COPY --chown=appuser:appgroup package.json ./
 COPY --chown=appuser:appgroup gateway/api-gateway/package.json ./gateway/api-gateway/
 COPY --chown=appuser:appgroup gateway/api-gateway/src ./gateway/api-gateway/src
 COPY --chown=appuser:appgroup services/PatientService/openapi/openapi.yaml ./services/PatientService/openapi/openapi.yaml
+COPY --chown=appuser:appgroup services/maternity-service/docs/openapi/openapi.yaml ./services/maternity-service/docs/openapi/openapi.yaml
 COPY --chown=appuser:appgroup shared ./shared
 
 WORKDIR /app/gateway/api-gateway
