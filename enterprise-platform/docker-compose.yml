@@ -216,6 +216,8 @@ services:
     environment:
       DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DATABASE_TLS_DISABLED_HOST: postgres
+      # The only database this job migrates without the reviewed step: this stack's own disposable postgres.
+      REPORTING_AUTO_MIGRATE_HOST: postgres
     depends_on:
       postgres:
         condition: service_healthy

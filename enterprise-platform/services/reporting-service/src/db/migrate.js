@@ -11,6 +11,9 @@ const LEDGER = 'public.reporting_schema_migrations';
 const APPLIED_BY_HAND = {
   '001_reporting_read_model.sql': { marker: 'public.reporting_event_inbox', verify: missingReadModelObjects },
 };
+// Checked after every run, whether files were applied, adopted or already recorded: a ledger row does not prove the
+// schema is still intact (a trigger dropped or disabled later), and the job's success is what admits the service.
+const VERIFY_AFTER = { '001_reporting_read_model.sql': missingReadModelObjects };
 
 const checksum = (sql) => createHash('sha256').update(sql).digest('hex');
 
@@ -27,6 +30,8 @@ export async function migrate(pool, directory, logger = console) {
   const adopted = [];
   try {
     await client.query('SELECT pg_advisory_lock(hashtext($1))', [LOCK_KEY]);
+    // The SQL files use unqualified names: pin them to public, where the ledger, readiness and the service look.
+    await client.query('SET search_path TO public');
     await client.query(`CREATE TABLE IF NOT EXISTS ${LEDGER} (
       name TEXT PRIMARY KEY, checksum CHAR(64) NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
     for (const name of files) {
@@ -56,10 +61,19 @@ export async function migrate(pool, directory, logger = console) {
       applied.push(name);
       logger.info?.(`Applied ${name}`);
     }
+    for (const name of files) {
+      const verify = VERIFY_AFTER[name];
+      if (!verify) continue;
+      const missing = await verify(client);
+      if (missing.length) {
+        throw new Error(`${name} is recorded but the schema is incomplete (missing ${missing.join(', ')}); repair it through the reviewed migration step`);
+      }
+    }
     if (!applied.length && !adopted.length) logger.info?.('No pending reporting migrations');
     return { applied, adopted };
   } finally {
     await client.query('SELECT pg_advisory_unlock(hashtext($1))', [LOCK_KEY]).catch(() => {});
+    await client.query('RESET search_path').catch(() => {});
     client.release();
   }
 }

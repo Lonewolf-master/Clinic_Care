@@ -12,7 +12,7 @@ import { READ_MODEL_TRIGGERS } from '../src/db/read-model.js';
 const quiet = { info() {} };
 
 const ALL_TABLES = Object.keys(READ_MODEL_TRIGGERS);
-const ALL_TRIGGERS = Object.values(READ_MODEL_TRIGGERS);
+const ALL_TRIGGERS = Object.values(READ_MODEL_TRIGGERS).map(({ trigger }) => trigger);
 
 /** Fake pool with a ledger, existing tables and enabled triggers; records every statement it receives. */
 function fakePool({ ledger = new Map(), tables = new Set(), triggers = new Set() } = {}) {
@@ -28,12 +28,16 @@ function fakePool({ ledger = new Map(), tables = new Set(), triggers = new Set()
           table_name: name, table_present: tables.has(`public.${name}`), trigger_present: triggers.has(values[1][index]),
         })) };
       }
-      if (sql.includes('CREATE TABLE reporting_event_inbox')) tables.add('public.reporting_event_inbox');
+      if (sql.includes('CREATE TABLE reporting_event_inbox')) {
+        // stands in for the whole of 001: every table and trigger
+        for (const name of ALL_TABLES) tables.add(`public.${name}`);
+        for (const name of ALL_TRIGGERS) triggers.add(name);
+      }
       return { rows: [] };
     },
     release() { client.released = true; },
   };
-  return { statements, ledger, tables, client, connect: async () => client };
+  return { statements, ledger, tables, triggers, client, connect: async () => client };
 }
 
 async function migrationsDir(files) {
@@ -49,8 +53,10 @@ test('applies pending files once, in order, under an advisory lock', async () =>
   const pool = fakePool();
   assert.deepEqual(await migrate(pool, dir, quiet), { applied: ['001_reporting_read_model.sql', '002_more.sql'], adopted: [] });
   assert.match(pool.statements[0], /pg_advisory_lock/);
+  assert.equal(pool.statements[1], 'SET search_path TO public');
   assert.ok(pool.statements.indexOf(FIRST) < pool.statements.indexOf('SELECT 2;'));
-  assert.match(pool.statements.at(-1), /pg_advisory_unlock/);
+  assert.ok(pool.statements.some((sql) => /pg_advisory_unlock/.test(sql)));
+  assert.equal(pool.statements.at(-1), 'RESET search_path');
   assert.equal(pool.client.released, true);
 
   const again = await migrate(pool, dir, quiet);
@@ -86,18 +92,35 @@ test('refuses a hand-applied read model with a missing table', async () => {
   assert.equal(pool.ledger.size, 0);
 });
 
+test('fails a later run when a recorded installation lost an integrity trigger', async () => {
+  const dir = await migrationsDir({ '001_reporting_read_model.sql': FIRST });
+  const pool = fakePool();
+  await migrate(pool, dir, quiet);
+  pool.triggers.delete('lab_facts_immutable');
+  await assert.rejects(migrate(pool, dir, quiet), /recorded but the schema is incomplete \(missing trigger lab_facts_immutable\)/);
+  assert.equal(pool.statements.filter((sql) => sql === FIRST).length, 1);
+});
+
 test('stops when an applied file was edited, and still releases the lock', async () => {
   const dir = await migrationsDir({ '001_reporting_read_model.sql': `${FIRST}-- edited\n` });
   const pool = fakePool({ ledger: new Map([['001_reporting_read_model.sql', '0'.repeat(64)]]) });
   await assert.rejects(migrate(pool, dir, quiet), /changed after it was applied/);
-  assert.match(pool.statements.at(-1), /pg_advisory_unlock/);
+  assert.ok(pool.statements.some((sql) => /pg_advisory_unlock/.test(sql)));
+  assert.equal(pool.statements.at(-1), 'RESET search_path');
   assert.equal(pool.client.released, true);
 });
 
 test('the job leaves a non-local database alone unless the reviewed step approves it', async () => {
   const cli = fileURLToPath(new URL('../src/db/migrate-cli.js', import.meta.url));
-  const env = { ...process.env, DATABASE_URL: 'postgres://u:p@db.example.test:5432/reporting?sslmode=verify-full', DATABASE_TLS_DISABLED_HOST: 'postgres' };
-  delete env.REPORTING_MIGRATIONS_APPROVED;
-  const { stdout } = await promisify(execFile)(process.execPath, [cli], { env });
-  assert.match(stdout, /Skipped reporting migrations: db\.example\.test is not the local compose database/);
+  const run = async (extra) => {
+    const env = { ...process.env, ...extra };
+    delete env.REPORTING_MIGRATIONS_APPROVED;
+    if (!('REPORTING_AUTO_MIGRATE_HOST' in extra)) delete env.REPORTING_AUTO_MIGRATE_HOST;
+    return (await promisify(execFile)(process.execPath, [cli], { env })).stdout;
+  };
+  assert.match(await run({ DATABASE_URL: 'postgres://u:p@db.example.test:5432/reporting?sslmode=verify-full', DATABASE_TLS_DISABLED_HOST: 'postgres' }),
+    /Skipped reporting migrations: db\.example\.test is not the local compose database/);
+  // the TLS exemption is not a migration approval: a shared host named there is still skipped
+  assert.match(await run({ DATABASE_URL: 'postgres://u:p@shared-db:5432/reporting', DATABASE_TLS_DISABLED_HOST: 'shared-db' }),
+    /Skipped reporting migrations: shared-db is not the local compose database/);
 });
