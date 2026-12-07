@@ -181,10 +181,16 @@ services:
       NODE_ENV: production
       # Neon: set REPORTING_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
       DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      # Only this host may be reached without TLS: the local compose postgres. A REPORTING_DATABASE_URL pointing anywhere
+      # else (Neon…) still needs sslmode=require or stronger and gets verified TLS.
+      DATABASE_TLS_DISABLED_HOST: postgres
       DB_SCHEMA: reporting_svc
       RUN_MIGRATIONS: "true"
-      API_DOCS_ENABLED: ${REPORTING_API_DOCS_ENABLED:-true}
+      # reporting-service refuses public Swagger docs when NODE_ENV=production.
+      API_DOCS_ENABLED: ${REPORTING_API_DOCS_ENABLED:-false}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      # Plain-http JWKS on enterprise-net (isolated local network) is accepted explicitly; use https elsewhere.
+      JWKS_ALLOW_HTTP: "true"
       JWT_ISSUER: identity-svc
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
@@ -198,6 +204,20 @@ services:
     networks:
       - enterprise-net
 
+  # One-shot migration job (AGENTS.md §5.4, §13.10): applies maternity_db migrations as a deployment step,
+  # before maternity-service starts, instead of from every replica. Needs only DATABASE_URL.
+  maternity-service-migrate:
+    build: ./services/maternity-service
+    command: ["node", "src/db/migrate-cli.js"]
+    restart: "no"
+    environment:
+      DATABASE_URL: ${MATERNITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - enterprise-net
+
   maternity-service:
     build: ./services/maternity-service
     environment:
@@ -206,23 +226,41 @@ services:
       # Neon: set MATERNITY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
       DATABASE_URL: ${MATERNITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: maternity_svc
-      RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${MATERNITY_API_DOCS_ENABLED:-true}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      # Plain-http JWKS on enterprise-net (isolated local network) is accepted explicitly; use https elsewhere.
+      JWKS_ALLOW_HTTP: "true"
       JWT_ISSUER: identity-svc
+      # Explicitly empty: identity tokens carry no `aud`, so no inherited audience may be checked.
+      STAFF_JWT_AUDIENCE: ""
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       APPOINTMENT_SVC_URL: http://appointment-service:3001
       PATIENT_SVC_URL: http://patient-service:8002
+      # maternity-service reads PATIENT_SERVICE_URL (the patient lookup before enrolment). The lookup forwards the
+      # caller's identity access token, which other services accept too; plain http is accepted explicitly for this
+      # isolated local network only. Outside it, serve PatientService over https.
+      PATIENT_SERVICE_URL: http://patient-service:8002
+      PATIENT_SERVICE_ALLOW_HTTP: "true"
       NOTIFICATION_SVC_URL: http://notification-service:3008
       REPORTING_SVC_URL: http://reporting-service:3007
+      # No service consumes maternity events yet: without EVENT_BUS_URL they are kept in the outbox as UNROUTED.
+      EVENT_BUS_URL: ${MATERNITY_EVENT_BUS_URL:-}
+      EVENT_BUS_TOKEN: ${MATERNITY_EVENT_BUS_TOKEN:-}
+      # The token is sent only over https or to localhost unless this is true (isolated network).
+      EVENT_BUS_ALLOW_HTTP: ${MATERNITY_EVENT_BUS_ALLOW_HTTP:-}
+      EVENT_BUS_OPTIONAL: ${MATERNITY_EVENT_BUS_OPTIONAL:-true}
     ports:
       - "127.0.0.1:8008:8008"
     depends_on:
       postgres:
         condition: service_healthy
+      maternity-service-migrate:
+        condition: service_completed_successfully
+      # Healthy = identity's /health/ready, which stays pending until its migrations (012: maternity permissions) are
+      # applied. Compose cannot check that staff renewed their tokens: see identity's "Rolling out 012".
       identity-service:
-        condition: service_started
+        condition: service_healthy
       appointment-service:
         condition: service_started
       patient-service:

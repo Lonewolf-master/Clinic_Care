@@ -73,6 +73,102 @@ test('production configuration refuses public Swagger docs', () => {
   assert.throws(() => loadConfig({ ...valid, DATABASE_URL: 'postgresql://localhost/reporting?sslmode=disable' }), /must require PostgreSQL TLS/);
 });
 
+test('configuration accepts the platform identity settings used by docker-compose', () => {
+  const compose = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgres://clinic:clinic@postgres:5432/clinic_care',
+    DATABASE_TLS_DISABLED_HOST: 'postgres',
+    JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+    JWKS_ALLOW_HTTP: 'true',
+    JWT_ISSUER: 'identity-svc',
+    API_DOCS_ENABLED: 'false',
+  };
+  const config = loadConfig(compose);
+  assert.equal(config.jwksUrl, 'http://identity-service:3002/api/v1/auth/jwks');
+  assert.equal(config.jwtAudience, undefined);
+  assert.equal(config.jwtRoleClaim, 'role');
+  assert.equal(config.clinicTimeZone, 'Africa/Douala');
+  assert.equal(config.databaseTls, false);
+  assert.equal(loadConfig({ ...compose, CLINIC_TIMEZONE: 'Africa/Lagos' }).clinicTimeZone, 'Africa/Lagos');
+  assert.equal(loadConfig({ ...compose, JWT_JWKS_URL: 'https://identity.example.test/jwks' }).jwksUrl, 'https://identity.example.test/jwks');
+});
+
+test('authentication accepts identity-service tokens and builds reporting roles from them', async () => {
+  const { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } = await import('jose');
+  const { createAuthMiddleware, requireRoles } = await import('../src/middleware/auth.js');
+  const identity = await generateKeyPair('RS256');
+  const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(identity.publicKey)), kid: 'id', alg: 'RS256' }] });
+  const sign = (claims, { key = identity.privateKey, audience } = {}) => {
+    const jwt = new SignJWT(claims).setProtectedHeader({ alg: 'RS256', kid: 'id' }).setSubject(randomUUID())
+      .setIssuer('identity-svc').setIssuedAt().setExpirationTime('5m');
+    return (audience ? jwt.setAudience(audience) : jwt).sign(key);
+  };
+  const run = async (middleware, token) => {
+    const req = { get: (name) => (name.toLowerCase() === 'authorization' ? `Bearer ${token}` : undefined) };
+    let outcome;
+    await middleware(req, {}, (error) => { outcome = error ?? req.user; });
+    return outcome;
+  };
+  const config = { jwks, jwtIssuer: 'identity-svc', jwtAudience: undefined, jwtRoleClaim: 'role' };
+  const authenticate = createAuthMiddleware(config);
+
+  // Identity ADMIN access token (RS256, no aud) → reporting principal with the mapped role, passes the dashboard check.
+  const admin = await run(authenticate, await sign({ role: 'ADMIN', roles: ['ADMIN'], permissions: ['REPORT_DASHBOARD'], deniedPermissions: [] }));
+  assert.deepEqual(admin.roles, ['Admin']);
+  let allowed;
+  requireRoles('REPORT_DASHBOARD', 'Admin', 'Doctor')({ user: admin }, {}, (error) => { allowed = error ?? 'allowed'; });
+  assert.equal(allowed, 'allowed');
+
+  // Refused: a restricted (scoped) token, another key, and — when an audience is configured — a token without it.
+  assert.equal((await run(authenticate, await sign({ role: 'ADMIN', scope: 'password_change' }))).status, 401);
+  const other = await generateKeyPair('RS256');
+  assert.equal((await run(authenticate, await sign({ role: 'ADMIN' }, { key: other.privateKey }))).status, 401);
+  const withAudience = createAuthMiddleware({ ...config, jwtAudience: 'reporting' });
+  assert.equal((await run(withAudience, await sign({ role: 'ADMIN' }))).status, 401);
+  assert.deepEqual((await run(withAudience, await sign({ role: 'DOCTOR' }, { audience: 'reporting' }))).roles, ['Doctor']);
+});
+
+test('export enforces the report action grant and denial, not only REPORT_EXPORT and the role', () => {
+  const doctor = (extra = {}) => ({ roles: ['Doctor'], permissions: ['REPORT_EXPORT', 'REPORT_CLINICAL_ATTENDANCE', 'REPORT_CLINICAL_MORBIDITY'], deniedPermissions: [], ...extra });
+  assert.doesNotThrow(() => requireExportRole(doctor(), 'clinical_morbidity'));
+  assert.throws(() => requireExportRole(doctor({ deniedPermissions: ['REPORT_CLINICAL_MORBIDITY'] }), 'clinical_morbidity'), { status: 403 });
+  assert.doesNotThrow(() => requireExportRole(doctor({ deniedPermissions: ['REPORT_CLINICAL_MORBIDITY'] }), 'clinical_attendance'));
+  assert.throws(() => requireExportRole(doctor({ permissions: ['REPORT_EXPORT', 'REPORT_CLINICAL_ATTENDANCE'] }), 'clinical_morbidity'), { status: 403 });
+  // tokens without a permissions claim keep the role rule; unknown report types are refused
+  assert.doesNotThrow(() => requireExportRole({ roles: ['Admin'], deniedPermissions: [] }, 'financial_revenue'));
+  assert.throws(() => requireExportRole({ roles: ['Admin'], deniedPermissions: [] }, 'something_else'), { status: 403 });
+});
+
+test('identity-service role codes map onto the reporting role names', async () => {
+  const { toReportingRole } = await import('../src/middleware/auth.js');
+  assert.deepEqual(['ADMIN', 'DOCTOR', 'LABORATORY', 'PHARMACY', 'NURSE', 'CASHIER'].map(toReportingRole),
+    ['Admin', 'Doctor', 'Laboratory', 'Pharmacist', 'Nurse', 'Cashier']);
+  assert.equal(toReportingRole('Admin'), 'Admin');
+  assert.equal(toReportingRole('PATIENT'), 'PATIENT');
+});
+
+test('plain-http JWKS and a non-TLS database need explicit opt-ins', () => {
+  const base = {
+    DATABASE_URL: 'postgresql://db.example.test/reporting?sslmode=require',
+    JWT_JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks',
+    JWT_ISSUER: 'identity-svc',
+  };
+  assert.throws(() => loadConfig(base), /must use HTTPS/);
+  assert.throws(() => loadConfig({ ...base, JWKS_ALLOW_HTTP: 'yes' }), /must use HTTPS/);
+  assert.ok(loadConfig({ ...base, JWKS_ALLOW_HTTP: 'true' }));
+  assert.ok(loadConfig({ ...base, JWT_JWKS_URL: 'http://localhost:3002/jwks' }));
+  const noTls = { ...base, JWKS_ALLOW_HTTP: 'true', DATABASE_URL: 'postgres://clinic:clinic@postgres:5432/clinic_care' };
+  assert.throws(() => loadConfig(noTls), /must require PostgreSQL TLS/);
+  assert.equal(loadConfig({ ...noTls, DATABASE_TLS_DISABLED_HOST: 'postgres' }).databaseTls, false);
+  assert.equal(loadConfig({ ...base, JWKS_ALLOW_HTTP: 'true' }).databaseTls, true);
+  // The local exception never follows DATABASE_URL to another server, nor overrides a URL that asks for TLS.
+  const neon = 'postgresql://user:pw@ep-x.eu-central-1.aws.neon.tech/db?sslmode=verify-full';
+  assert.equal(loadConfig({ ...noTls, DATABASE_URL: neon, DATABASE_TLS_DISABLED_HOST: 'postgres' }).databaseTls, true);
+  assert.throws(() => loadConfig({ ...noTls, DATABASE_URL: 'postgres://u:p@db.example.test/x', DATABASE_TLS_DISABLED_HOST: 'postgres' }),
+    /must require PostgreSQL TLS/);
+  assert.equal(loadConfig({ ...noTls, DATABASE_URL: 'postgres://u:p@postgres/x?sslmode=require', DATABASE_TLS_DISABLED_HOST: 'postgres' }).databaseTls, true);
+});
+
 test('clinical roles cannot access financial report data through the application service', async () => {
   let financialQueries = 0;
   const repository = {
