@@ -52,6 +52,28 @@ jobs:
         working-directory: enterprise-platform/services/PatientService
         run: npm test
 
+  test-maternity-service:
+    name: Test maternity-service
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: enterprise-platform/services/maternity-service/package-lock.json
+
+      - name: Install maternity-service dependencies
+        working-directory: enterprise-platform/services/maternity-service
+        run: npm ci --workspaces=false
+
+      - name: Run maternity-service tests
+        working-directory: enterprise-platform/services/maternity-service
+        run: npm test
+
   deploy:
     name: Build and Deploy to EC2
     # A run for main may be superseded while it waits for the concurrency lock
@@ -61,7 +83,7 @@ jobs:
     # here. The first step of this job re-reads the tip of main and fails
     # closed, before any image build, migration, or host access.
     if: github.ref == 'refs/heads/main'
-    needs: test-patient-service
+    needs: [test-patient-service, test-maternity-service]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -163,6 +185,16 @@ jobs:
           cache-from: type=gha,scope=patient-service
           cache-to: type=gha,mode=max,scope=patient-service
 
+      - name: Build and push Maternity Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/maternity-service
+          file: ./enterprise-platform/services/maternity-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-maternity-service:${{ github.sha }}
+          cache-from: type=gha,scope=maternity-service
+          cache-to: type=gha,mode=max,scope=maternity-service
+
       - name: Build and push Frontend image
         uses: docker/build-push-action@v6
         with:
@@ -190,6 +222,8 @@ jobs:
           IDENTITY_MIGRATION_DATABASE_URL: ${{ secrets.PROD_IDENTITY_MIGRATION_DATABASE_URL }}
           PATIENT_DATABASE_URL: ${{ secrets.PROD_PATIENT_DATABASE_URL }}
           PATIENT_MIGRATION_DATABASE_URL: ${{ secrets.PROD_PATIENT_MIGRATION_DATABASE_URL }}
+          MATERNITY_DATABASE_URL: ${{ secrets.PROD_MATERNITY_DATABASE_URL }}
+          MATERNITY_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MATERNITY_MIGRATION_DATABASE_URL }}
           PUBLIC_DOMAIN_VAR: ${{ vars.PROD_PUBLIC_DOMAIN }}
           IDENTITY_JWT_PRIVATE_KEY: ${{ secrets.PROD_IDENTITY_JWT_PRIVATE_KEY }}
           IDENTITY_BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME }}
@@ -217,6 +251,10 @@ jobs:
             echo "::error::Set PROD_IDENTITY_DATABASE_URL, PROD_IDENTITY_MIGRATION_DATABASE_URL, PROD_PATIENT_DATABASE_URL, and PROD_PATIENT_MIGRATION_DATABASE_URL in the production environment."
             exit 1
           fi
+          if [[ -z "$MATERNITY_DATABASE_URL" || -z "$MATERNITY_MIGRATION_DATABASE_URL" ]]; then
+            echo "::error::Set PROD_MATERNITY_DATABASE_URL and PROD_MATERNITY_MIGRATION_DATABASE_URL in the production environment (see enterprise-platform/services/maternity-service/docs/05-operations/deployment.md)."
+            exit 1
+          fi
           python3 - <<'PY'
           import os
           from urllib.parse import unquote, urlsplit
@@ -226,6 +264,8 @@ jobs:
               ("IDENTITY_MIGRATION_DATABASE_URL", "identity_migrator"),
               ("PATIENT_DATABASE_URL", "patient_runtime"),
               ("PATIENT_MIGRATION_DATABASE_URL", "patient_migrator"),
+              ("MATERNITY_DATABASE_URL", "maternity_runtime"),
+              ("MATERNITY_MIGRATION_DATABASE_URL", "maternity_migrator"),
           )
           urls = []
           usernames = []
@@ -247,7 +287,7 @@ jobs:
               urls.append(value)
               usernames.append(username)
           if len(set(urls)) != len(urls) or len(set(usernames)) != len(usernames):
-              raise SystemExit("Identity and PatientService runtime/migration credentials must use four distinct database roles")
+              raise SystemExit("Identity, PatientService and maternity-service runtime/migration credentials must use six distinct database roles")
           if os.environ["POSTGRES_USER"] in usernames:
               raise SystemExit("Application database URLs must not use the PostgreSQL bootstrap role")
           PY
@@ -340,6 +380,8 @@ jobs:
             printf 'IDENTITY_INVITATION_BASE_URL=%s\n' "$identity_invitation_base_url"
             printf 'PATIENT_DATABASE_URL=%s\n' "$PATIENT_DATABASE_URL"
             printf 'PATIENT_MIGRATION_DATABASE_URL=%s\n' "$PATIENT_MIGRATION_DATABASE_URL"
+            printf 'MATERNITY_DATABASE_URL=%s\n' "$MATERNITY_DATABASE_URL"
+            printf 'MATERNITY_MIGRATION_DATABASE_URL=%s\n' "$MATERNITY_MIGRATION_DATABASE_URL"
             printf 'PATIENT_STAFF_JWT_SECRET=%s\n' "$PATIENT_STAFF_JWT_SECRET"
             printf 'PATIENT_PATIENT_JWT_SECRET=%s\n' "$PATIENT_PATIENT_JWT_SECRET"
             printf 'PATIENT_OTP_HMAC_SECRET=%s\n' "$PATIENT_OTP_HMAC_SECRET"
@@ -474,6 +516,31 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
+
+      # maternity-service migrations are additive (new tables in maternity_db only), so a running maternity-service is
+      # not stopped for them. They run with the dedicated maternity_migrator role, which owns maternity_db and holds no
+      # database-level CREATE (see maternity-service docs/05-operations/deployment.md).
+      - name: Run maternity-service migrations
+        id: maternity_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps maternity-migrator"
+
+      - name: Restore shared services after maternity-service migration failure
+        if: ${{ always() && steps.patient_migration.outcome == 'success' && (steps.maternity_migration.outcome == 'failure' || steps.maternity_migration.outcome == 'cancelled') }}
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          # Identity and PatientService migrated successfully, so their new images start; maternity-service keeps
+          # its previous container, if any, until its migration succeeds.
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service patient-service api-gateway frontend caddy"
 
       - name: Start production stack
         env:

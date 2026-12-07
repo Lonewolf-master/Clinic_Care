@@ -9,7 +9,11 @@ export async function migrate(pool, { log = () => {} } = {}) {
   const client = await pool.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
-    await client.query('CREATE SCHEMA IF NOT EXISTS maternity_db');
+    // Create the schema only when it is missing: even `CREATE SCHEMA IF NOT EXISTS` needs database-level CREATE,
+    // which a production migration role should not hold. There, the DBA creates maternity_db owned by that role
+    // (docs/05-operations/deployment.md); locally the compose superuser creates it here.
+    const { rows: [schema] } = await client.query("SELECT to_regnamespace('maternity_db') IS NOT NULL AS present");
+    if (!schema.present) await client.query('CREATE SCHEMA maternity_db');
     await client.query('SET search_path TO maternity_db');
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
