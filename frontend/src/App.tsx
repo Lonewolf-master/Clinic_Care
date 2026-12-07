@@ -36,6 +36,8 @@ import {
   PortalHomePage,
   PortalWorkspacePage,
 } from './PortalPages';
+import { BillingWorkspacePage } from './BillingWorkspace';
+import { BILLING_ENTRY_PERMISSIONS } from './billingApi';
 import {
   AdminWorkspace,
   IdentityEntry,
@@ -1082,6 +1084,21 @@ function AuthenticatedApp({ identityUser, onLogout }: { identityUser: IdentityUs
             />}
           />
           <Route path="/admin" element={<AdminWorkspace user={identityUser} onLogout={onLogout} />} />
+          <Route
+            path="/billing"
+            element={(identityUser.profiles.includes('ADMIN') || identityUser.profiles.includes('CASHIER')) &&
+              BILLING_ENTRY_PERMISSIONS.some((permission) => identityUser.permissions.includes(permission))
+              ? <BillingWorkspacePage
+                  language={language}
+                  permissions={identityUser.permissions}
+                  isAdmin={identityUser.profiles.includes('ADMIN')}
+                  isCashier={identityUser.profiles.includes('CASHIER')}
+                  backTo={identityUser.profiles.includes('ADMIN')
+                    ? '/admin'
+                    : identityUser.profiles.includes('CASHIER') ? '/portals/cashier' : '/workspaces'}
+                />
+              : <Navigate to="/" replace />}
+          />
           <Route
             path="/portals/:portalId"
             element={<AuthorizedPortalRoute allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}><PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}

@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Added a bilingual Billing workspace in the Cashier portal for status-filtered invoice search/details, supported tariff-item append, cashier payment collection, payment history and printable structured receipt details; Admin tariff management is exposed only when the signed Billing permissions allow it.
+- Added a Gateway-backed Billing API client for the service's implemented tariff, invoice, invoice-item and payment operations, including response validation, bounded pagination, exact whole-XAF handling, secure idempotency keys and explicit retry/error states.
+- Added tests for Billing API contract handling, payment retry safety, permission-scoped workflows, invoice/payment screens, tariff-item append, and tariff creation/update.
+- Kept patient UUIDs out of invoice-list URLs by omitting the optional UUID filter until the API supports a non-URL transport.
 - Added bilingual Maternity & ANC screens to the Nurse portal (Triage & maternity) and a new Maternity area in the Doctor portal, calling maternity-service through the Gateway (`/api/v1/maternity/*`) with the signed-in bearer token:
   - **Pregnancy records:** find the patient (registry search or patient ID), list her pregnancies, and open the record with EDD, gravidity/parity, latest risk, ANC schedule and visit history.
   - **Enrol a pregnancy:** LMP with EDD entered or calculated as LMP + 280 days, gravidity, parity, and free-text blood group, rhesus and history (vocabularies pending OD-MAT-01). Eligibility and patient-not-found refusals are shown as such.

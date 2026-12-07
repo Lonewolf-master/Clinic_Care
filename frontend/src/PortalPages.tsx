@@ -150,9 +150,15 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return 'VIEW_FORMULARY';
   }
   if (moduleId === 'billing') {
-    if (path.includes('/tariff')) return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
-    if (path.includes('/payment')) return 'BILLING_RECORD_PAYMENT';
-    return 'BILLING_LIST_INVOICES';
+    if (path === '/api/v1/billing/tariffs') {
+      return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
+    }
+    if (path.includes('/tariffs/')) return 'BILLING_UPDATE_TARIFF';
+    if (path.endsWith('/payments')) return 'BILLING_RECORD_PAYMENT';
+    if (path.endsWith('/items')) return 'BILLING_ADD_INVOICE_ITEM';
+    if (path === '/api/v1/billing/invoices') return 'BILLING_LIST_INVOICES';
+    if (path.includes('/invoices/')) return 'BILLING_GET_INVOICE';
+    return null;
   }
   if (moduleId === 'maternity') {
     // Same codes maternity-service enforces from the signed token (Reception and Admin profiles do not hold them).
@@ -549,6 +555,8 @@ export function PortalWorkspacePage({
             ? `/portals/${portal.id}/work/${area.id}?tab=patient-search`
             : item.id === 'patient-create'
               ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
+              : item.id === 'billing-workspace'
+                ? '/billing'
               : MATERNITY_TABS[item.id]
               ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
               : operation && module
