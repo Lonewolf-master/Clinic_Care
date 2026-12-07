@@ -6,6 +6,8 @@ All notable changes to **PatientService** will be documented in this file.
 ### Changed
 - CI runs the PatientService unit, API, view, and security suites on pull requests and before production deployment; a failed test job prevents deployment.
 - Production deployment refuses a run whose commit is no longer the tip of `main`: the deploy job checks freshness before building images or running the migration, so a run superseded while queued cannot deploy older code over a newer release. Deployment behaviour only; no API, schema or runtime configuration change.
+- A failed release whose PatientService migration left the service stopped can be resumed only by re-running the original failed run, which keeps its SHA and images; the run then confirms on the host that PatientService is not running, and stops if it is. A new dispatch cannot bypass the freshness check. Runbook section "Who resumes a failed release" names the recovery owner and the supported routes.
+- The deployment freshness check now bounds its GitHub API call (10s connect, 30s total) so a hung request fails the run instead of stalling the deploy job.
 ### Database
 - Documented migration 005's two-schema production cutover, required stop/order, and rollback/forward-recovery procedure.
 - Made migration 001 skip already-provisioned extension/schemas, allowing the schema-scoped migrator to run without database-level `CREATE` privileges.
