@@ -195,6 +195,7 @@ export function createPatientPortalService({ models, patientService, tokens, con
         if (key === 'currentPassword') continue;
         if (key === 'phoneNumber' && value !== patient.phoneNumber) {
           if (!fields.currentPassword || !await comparePassword(fields.currentPassword, account.passwordHash)) throw genericInvalid();
+          requireOtpDelivery();
         }
         if (patient[key] !== value) { previousValues[key] = patient[key] ?? null; newValues[key] = value; }
       }

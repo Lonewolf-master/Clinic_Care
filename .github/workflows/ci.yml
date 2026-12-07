@@ -272,6 +272,7 @@ jobs:
             "cd '${VM_DIR}' && set -e && container=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && if [ -n \"\$container\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
 
       - name: Run IdentityService migrations
+        id: identity_migration
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
@@ -279,6 +280,16 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator"
+
+      - name: Recover IdentityService after migration failure
+        if: ${{ always() && (steps.identity_migration.outcome == 'failure' || steps.identity_migration.outcome == 'cancelled') }}
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
 
       - name: Run PatientService migrations
         id: patient_migration
@@ -291,7 +302,7 @@ jobs:
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps patient-migrator"
 
       - name: Restore shared services after PatientService migration failure
-        if: ${{ always() && (steps.patient_migration.outcome == 'failure' || steps.patient_migration.outcome == 'cancelled') }}
+        if: ${{ always() && steps.identity_migration.outcome == 'success' && (steps.patient_migration.outcome == 'failure' || steps.patient_migration.outcome == 'cancelled') }}
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}

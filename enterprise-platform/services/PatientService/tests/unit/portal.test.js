@@ -35,4 +35,22 @@ describe('patient portal workflows', () => {
     expect(rotated.refreshToken).not.toBe(tokens.refreshToken);
     await expect(deps.portalService.refresh(tokens.refreshToken)).rejects.toMatchObject({ code: 'ERR_INVALID_CREDENTIALS' });
   });
+  it('refuses a phone change before invalidating a verified account when production delivery is unavailable', async () => {
+    const { deps } = await buildTestApp();
+    const registration = { ...makeValidRegistration(), preferredLanguage: 'en', password: 'StrongPass42' };
+    const result = await deps.portalService.register(registration);
+    const account = await deps.models.patientPortalAccount.findByIdentifier(result.clinicId);
+    const code = deps.notifications.messages[0].code;
+    await deps.portalService.verifyOtp({ clinicIdOrPhone: '671234567', purpose: 'PHONE_VERIFICATION', code });
+
+    deps.config.nodeEnv = 'production';
+    deps.notifications.isConfigured = false;
+    await expect(deps.portalService.updateMe(account.patientId, {
+      phoneNumber: '621234567', currentPassword: 'StrongPass42'
+    })).rejects.toMatchObject({ code: 'ERR_SERVICE_UNAVAILABLE' });
+
+    expect(await deps.models.patient.getById(account.patientId)).toMatchObject({ phoneNumber: '671234567' });
+    expect(await deps.models.patientPortalAccount.findByPatientId(account.patientId))
+      .toMatchObject({ phoneNumber: '671234567', isVerified: true });
+  });
 });

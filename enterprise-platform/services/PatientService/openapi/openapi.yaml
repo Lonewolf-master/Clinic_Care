@@ -471,6 +471,7 @@ paths:
         **Who:** PATIENT (self-service).
         **Preconditions:** caller must be authenticated via OTP or other patient auth method.
         **Side effects:** publishes `patient.created.v1` event; triggers verification workflow.
+        In production, a configured notification sender is required for phone verification; otherwise this operation returns 503.
       x-requirements: [FR-PAT-10, SRS-INT-29]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -515,6 +516,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/login:
     post:
       tags: [PatientPortal]
@@ -561,6 +563,7 @@ paths:
         Sends a one-time password to the patient's registered phone or email.
         **Who:** PATIENT.
         **Preconditions:** patient must have a verified phone/email.
+        In production, a configured notification sender is required; otherwise this operation returns 503.
       x-requirements: [FR-PAT-11, SRS-INT-31]
       security: []  # Public endpoint
       requestBody:
@@ -587,6 +590,7 @@ paths:
                   timestamp: '2026-03-03T08:45:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/otp/verify:
     post:
       tags: [PatientPortal]
@@ -596,6 +600,7 @@ paths:
         Verifies the OTP code sent to the patient. If valid, returns a JWT token for authenticated requests.
         **Who:** PATIENT.
         **Preconditions:** OTP code must match and be within validity period.
+        In production, a configured notification sender is required; otherwise this operation returns 503.
       x-requirements: [FR-PAT-12, SRS-INT-32]
       security: []  # Public after OTP request
       requestBody:
@@ -623,6 +628,7 @@ paths:
                   timestamp: '2026-03-03T08:50:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/password/reset:
     post:
       tags: [PatientPortal]
@@ -632,6 +638,7 @@ paths:
         Initiates a password reset workflow. Sends a reset link or code to the patient's email.
         **Who:** PATIENT.
         **Preconditions:** patient must have a verified email.
+        In production, a configured notification sender is required; otherwise this operation returns 503.
       x-requirements: [FR-PAT-13, SRS-INT-33]
       security: []  # Public
       requestBody:
@@ -658,6 +665,7 @@ paths:
                   timestamp: '2026-03-03T08:55:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-auth/refresh:
     post:
       tags: [PatientPortal]
@@ -771,6 +779,7 @@ paths:
         Updates the currently authenticated patient's profile.
         **Who:** PATIENT.
         **Preconditions:** caller must be the patient themselves.
+        In production, a configured notification sender is required before changing a phone number; otherwise the update returns 503 without changing the profile.
       x-requirements: [FR-PAT-17, SRS-INT-37]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -807,6 +816,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /patient-portal/me/photo:
     get:
       tags: [PatientPortal]
