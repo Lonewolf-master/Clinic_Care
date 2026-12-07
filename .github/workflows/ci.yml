@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Every run for main (push or manual dispatch) shares the single
+# `clinic-care-production` group, so main runs are queued and never interleave;
+# pull requests and runs on other refs get their own group so a test-only run
+# can never join production serialization. Queued runs may still start in any
+# order, so the deploy job re-checks below that its SHA is the tip of main
+# before it builds, migrates, or touches the host.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('clinic-care-pr-{0}', github.event.pull_request.number) || (github.ref == 'refs/heads/main' && 'clinic-care-production' || format('clinic-care-ci-{0}', github.ref)) }}
   cancel-in-progress: false
@@ -41,6 +47,12 @@ jobs:
 
   deploy:
     name: Build and Deploy to EC2
+    # A run for main may be superseded while it waits for the concurrency lock
+    # or the test job; it then must not deploy an older SHA over a newer
+    # release. Concurrency queues runs but does not order them, and the first
+    # applicable `if` is the job-level one, so the ordering guard cannot live
+    # here. The first step of this job re-reads the tip of main and fails
+    # closed, before any image build, migration, or host access.
     if: github.ref == 'refs/heads/main'
     needs: test-patient-service
     runs-on: ubuntu-latest
@@ -49,6 +61,31 @@ jobs:
       packages: write
     environment: production
     steps:
+      - name: Refuse to deploy a superseded commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          set -eo pipefail
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/commits/main"
+          response="$(curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer ${GH_TOKEN:-}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${api}")" || {
+            echo "::error::Could not read the tip of main from ${api}. Refusing to deploy without confirming that ${RELEASE_COMMIT} is current."
+            exit 1
+          }
+          tip="$(printf '%s' "${response}" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("sha") or "")' 2>/dev/null)" || {
+            echo "::error::Unexpected response from ${api}. Refusing to deploy without confirming that ${RELEASE_COMMIT} is current."
+            exit 1
+          }
+          if [[ "${RELEASE_COMMIT}" != "${tip}" ]]; then
+            echo "::error::${RELEASE_COMMIT} is no longer the tip of main (${tip:-unknown}). A newer main commit owns this release, so this run stops before building images, running migrations, or touching the deployment host."
+            exit 1
+          fi
+          echo "Deploying ${RELEASE_COMMIT}, the current tip of main."
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
