@@ -3,8 +3,8 @@
 -- Stores OTP tokens for password reset requests. Each token is single-use, expires in 2 minutes (configurable via OTP_TTL_SEC),
 -- and tracks delivery method (EMAIL/SMS), masked destination, and verification attempts.
 -- Resend limit is configurable via OTP_MAX_RESENDS (default 3).
--- Table uses UUID primary key; token_hash is SHA-256 of the client-facing resetToken.
--- The reset_token column stores the client-facing JWT (for stateless verification), token_hash is for DB lookup.
+-- Table uses a UUID primary key. newResetToken() creates an opaque challenge handle, and only its SHA-256 digest
+-- is stored in token_hash for lookup; no reset-token plaintext or JWT is persisted.
 
 CREATE TABLE password_reset_tokens (
     token_id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),

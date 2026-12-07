@@ -5,8 +5,11 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, 'enterprise-platform', '.env') });
 
-// Use native fetch (Node 18+) or node-fetch
-const fetch = globalThis.fetch || require('node-fetch');
+async function getFetch() {
+  if (globalThis.fetch) return globalThis.fetch.bind(globalThis);
+  const { default: nodeFetch } = await import('node-fetch');
+  return nodeFetch;
+}
 
 // Load credentials from enterprise-platform/.env file
 const BREVO_API_KEY = process.env.IDENTITY_BREVO_API_KEY || process.env.BREVO_API_KEY || '';
@@ -18,6 +21,7 @@ const BREVO_SMS_SENDER = process.env.IDENTITY_BREVO_SMS_SENDER || process.env.BR
 // SMS test — requires BREVO_SMS_SENDER configured; currently returns PROVIDER_NOT_CONFIGURED
 
 async function testEmail() {
+  const fetch = await getFetch();
   console.log('\n=== Testing EMAIL delivery via Brevo ===');
   const payload = JSON.stringify({
     sender: { name: BREVO_SENDER_NAME, email: BREVO_SENDER_EMAIL },
@@ -50,6 +54,7 @@ async function testEmail() {
 }
 
 async function testSMS() {
+  const fetch = await getFetch();
   console.log('\n=== Testing SMS delivery via Brevo ===');
 
   if (!BREVO_SMS_SENDER) {
@@ -89,7 +94,7 @@ async function testSMS() {
 
 // Run both tests
 console.log('Brevo Delivery Test');
-console.log('API Key loaded:', BREVO_API_KEY ? BREVO_API_KEY.substring(0, 20) + '...' : 'NOT FOUND');
+console.log('BREVO_API_KEY present:', Boolean(BREVO_API_KEY));
 console.log('Sender Email:', BREVO_SENDER_EMAIL);
 console.log('Sender Name:', BREVO_SENDER_NAME);
 console.log('SMS Sender:', BREVO_SMS_SENDER || 'NOT CONFIGURED');

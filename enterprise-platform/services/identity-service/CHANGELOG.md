@@ -3,6 +3,9 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Security / Fixed
+- Rebuilt password recovery around opaque challenge IDs, server-keyed six-digit OTP verification, delivery-before-challenge activation, per-user challenge serialization, public account-independent responses, post-commit attempt auditing, and trusted server configuration. Added migration 015 for delivery activation, one-active-challenge enforcement, and 2048-character avatar storage; aligned recovery OpenAPI and avatar validation.
+
 ### Security
 - Identity access-token verification now requires the configured `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Full access tokens issued at login, refresh, role switch, and after password change, as well as restricted password-change and MFA-challenge JWTs, carry that audience. Previously issued tokens without `aud` are rejected, including still-unexpired challenges. A valid refresh token can obtain a replacement access token for a regular session; users in restricted password-change or MFA-challenge flows must restart authentication.
 ### Added

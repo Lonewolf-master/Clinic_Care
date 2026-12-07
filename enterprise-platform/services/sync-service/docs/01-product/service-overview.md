@@ -1,6 +1,6 @@
 # Synchronisation Service Overview
 
-The Synchronisation Service enables approved clinical and operational work to continue on a disconnected Android tablet and coordinates replay, deduplication, conflict handling, and server change retrieval when connectivity returns.
+Offline capture, replay, deduplication, conflict handling, and server-change retrieval are proposed capabilities, not implemented product behavior. This repository contains no Synchronisation Service runtime or Android client queue/replay integration.
 
 ## Boundaries
 

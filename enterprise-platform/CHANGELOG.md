@@ -3,6 +3,11 @@
 All notable platform-wide changes and infrastructure updates will be documented in this file.
 
 ## [Unreleased]
+### Changed
+- Added production Compose blocks, image builds, and CI migration steps for the local application services, and normalized shared secret names. Deployment remains blocked: Reporting's documented database/migration contract conflicts with the shared `clinic_care` URL, Billing migration is explicitly unapproved, and init scripts do not provision an existing EC2 volume. Recorded the decision in `docs/open-decisions.md`; do not deploy this stack until resolved. Focused PatientService tests passed (63); production Compose rendered with placeholders; PostgreSQL bootstrap passed `bash -n`.
+- Updated source documentation and reconciliation guidance for the approved account-lockout, payment-idempotency, offline-cash, conflict-review, and clinical-immutability decisions. Changed local PostgreSQL to 16, made Billing/Reporting local TLS settings explicit, corrected PatientService `.env` loading, and secured Brevo utilities by loading API keys from configuration.
+- `scripts/run-all.js` now uses a shared root `DATABASE_URL` as a fallback; service-local and service-prefixed `*_DATABASE_URL` values take precedence. It fans universal auth/configuration values into local services while retaining service-prefixed overrides. Production database URLs remain service-specific where least privilege requires it.
+
 ### Deployment
 - maternity-service is deployed to EC2: `.github/workflows/ci.yml` gains a `test-maternity-service` job (the deploy waits for it), builds and pushes `clinic-care-maternity-service`, and runs `maternity-migrator` after the PatientService migrations, restoring the shared services if it fails. `docker-compose.prod.yml` adds `maternity-service`, `maternity-migrator`, and the Gateway's `MATERNITY_SVC_URL`, so `/api/v1/maternity` is routed in production. Requires two new production secrets, `PROD_MATERNITY_DATABASE_URL` and `PROD_MATERNITY_MIGRATION_DATABASE_URL`, and two database roles: see `services/maternity-service/docs/05-operations/deployment.md`. The deployment stops before touching the host until they exist.
 

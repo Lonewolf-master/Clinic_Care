@@ -1002,7 +1002,7 @@ function AuthorizedPortalRoute({ allowedPortalIds, children }: { allowedPortalId
   return portalId && allowedPortalIds.includes(portalId) ? children : <Navigate to="/" replace />;
 }
 
-function AuthenticatedApp({ identityUser, onLogout }: { identityUser: IdentityUser; onLogout: () => void }) {
+function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUser: IdentityUser; onLogout: () => void; onUserUpdate: (user: IdentityUser) => void }) {
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
   const [loadError, setLoadError] = useState('');
   const [gatewayState, setGatewayState] = useState<GatewayState>('checking');
@@ -1065,7 +1065,7 @@ function AuthenticatedApp({ identityUser, onLogout }: { identityUser: IdentityUs
             path="/"
             element={
               identityUser.profiles.includes('ADMIN')
-                ? <AdminWorkspace user={identityUser} onLogout={onLogout} />
+                ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
                 : <PortalHomePage
                     language={language}
                     operations={operations}
@@ -1085,7 +1085,7 @@ function AuthenticatedApp({ identityUser, onLogout }: { identityUser: IdentityUs
               allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}
             />}
           />
-          <Route path="/admin" element={<AdminWorkspace user={identityUser} onLogout={onLogout} />} />
+          <Route path="/admin" element={<AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />} />
           <Route
             path="/billing"
             element={(identityUser.profiles.includes('ADMIN') || identityUser.profiles.includes('CASHIER')) &&
@@ -1213,5 +1213,5 @@ export default function App() {
   if (location.pathname === '/activate') return <IdentityEntry onAuthenticated={setIdentityUser} language={language} />;
   if (checkingSession) return <main className="identity-loading" role="status">Loading your secure workspace…</main>;
   if (!identityUser) return <IdentityEntry onAuthenticated={setIdentityUser} language={language} />;
-  return <AuthenticatedApp identityUser={identityUser} onLogout={logout} />;
+  return <AuthenticatedApp identityUser={identityUser} onLogout={logout} onUserUpdate={setIdentityUser} />;
 }

@@ -60,7 +60,7 @@ Never leave an instruction in a README that is contradicted by the code or leave
 
 ## 5. Changelog requirement
 
-After completing every meaningful instruction, add or update a changelog entry before completion.
+After completing every meaningful task that changes repository files, add or update a changelog entry before completion. Read-only tasks, including code reviews and research, do not require a changelog entry.
 
 Use the repository's changelog convention:
 
@@ -78,7 +78,7 @@ Each changelog entry must summarize:
 - Any open decisions or follow-up work left.
 - Tests and validation performed.
 
-Do not claim an instruction is complete without updating applicable changelogs.
+Do not claim a repository-changing task is complete without updating applicable changelogs.
 
 ## 6. Validation before completion
 

@@ -60,7 +60,7 @@ export async function identityRequest<T>(
   token?: string,
   body?: unknown,
   signal?: AbortSignal,
-  method?: 'GET' | 'POST' | 'PUT',
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH',
 ): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: method ?? (body === undefined ? 'GET' : 'POST'),
@@ -76,7 +76,7 @@ export async function identityRequest<T>(
   if (!response.ok) {
     const detail = payload?.error?.details?.[0] ?? payload?.error?.fields?.[0];
     throw new Error(detail?.field
-      ? `${detail.field}: ${'messageKey' in detail ? detail.messageKey : detail.message ?? payload?.error?.message ?? 'Request failed'}`
+      ? `${detail.field}: ${'messageKey' in detail ? detail.messageKey : ('message' in detail ? detail.message : payload?.error?.message) ?? 'Request failed'}`
       : payload?.error?.message ?? `Request failed (${response.status})`);
   }
   return (payload && Object.hasOwn(payload, 'data') ? payload.data : payload) as T;
@@ -125,12 +125,15 @@ export function IdentityEntry({
   const [error, setError] = useState('');
 
   // Forgot-password flow state
-  const [forgotDelivery, setForgotDelivery] = useState<'email' | 'sms' | 'whatsapp' | null>(null);
+  const [forgotDelivery, setForgotDelivery] = useState<'EMAIL' | 'SMS'>('EMAIL');
   const [forgotIdentifier, setForgotIdentifier] = useState('');
   const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotPhase, setForgotPhase] = useState<'request' | 'otp' | 'password'>('request');
   const [forgotResendCount, setForgotResendCount] = useState(0);
-  const [forgotTimeout, setForgotTimeout] = useState<number | null>(null);
-  const [forgotResetSession, setForgotResetSession] = useState<string | null>(null);
+  const [forgotExpiresAt, setForgotExpiresAt] = useState<number | null>(null);
+  const [forgotSecondsLeft, setForgotSecondsLeft] = useState(0);
+  const [forgotChallengeId, setForgotChallengeId] = useState<string | null>(null);
+  const [forgotResetSessionToken, setForgotResetSessionToken] = useState<string | null>(null);
   const [forgotNewPassword, setForgotNewPassword] = useState('');
   const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
 
@@ -143,6 +146,14 @@ export function IdentityEntry({
   useEffect(() => {
     if (invitationToken) setMode('activate');
   }, [invitationToken]);
+
+  useEffect(() => {
+    if (mode !== 'forgot-password' || forgotPhase !== 'otp' || forgotExpiresAt === null) return undefined;
+    const updateRemaining = () => setForgotSecondsLeft(Math.max(0, Math.ceil((forgotExpiresAt - Date.now()) / 1000)));
+    updateRemaining();
+    const interval = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(interval);
+  }, [mode, forgotPhase, forgotExpiresAt]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -203,49 +214,56 @@ export function IdentityEntry({
       }
 
       if (mode === 'forgot-password') {
-        if (!forgotResetSession) {
-          if (!forgotDelivery || !forgotIdentifier) throw new Error('Please select a delivery method and enter your email or phone number.');
-          const result = await identityRequest<{ resetToken?: string }>('/api/v1/auth/forgot-password', undefined, {
+        if (forgotPhase === 'request') {
+          if (!forgotIdentifier.trim()) throw new Error('Enter your email address or phone number.');
+          const result = await identityRequest<{ challengeId?: string; expiresIn: number }>('/api/v1/auth/forgot-password', undefined, {
             identifier: forgotIdentifier,
             deliveryMethod: forgotDelivery,
           });
-          if (!result.resetToken) throw new Error('The identity service did not return a reset token.');
-          setForgotResetSession(result.resetToken);
+          if (!result.challengeId) throw new Error('The identity service did not return a recovery challenge.');
+          setForgotChallengeId(result.challengeId);
+          setForgotPhase('otp');
           setForgotResendCount(0);
-          const timeoutId = setTimeout(() => setForgotTimeout(null), 120000);
-          setForgotTimeout(timeoutId);
-          setMessage(`A 6-digit verification code has been sent to ${forgotDelivery === 'email' ? 'your email' : 'your SMS'}.`);
+          setForgotExpiresAt(Date.now() + result.expiresIn * 1000);
+          setMessage('If the account matches, a verification code has been sent to the selected channel.');
           return;
         }
 
-        if (!forgotOtp) throw new Error('Please enter the verification code you received.');
-
-        if (!forgotNewPassword) {
+        if (forgotPhase === 'otp') {
+          if (!forgotChallengeId) throw new Error('Request a recovery code first.');
+          if (!forgotOtp) throw new Error('Please enter the verification code you received.');
           const result = await identityRequest<{ resetSessionToken?: string }>(
             '/api/v1/auth/verify-reset-code',
             undefined,
-            { resetToken: forgotResetSession, code: forgotOtp },
+            { challengeId: forgotChallengeId, code: forgotOtp },
           );
           if (!result.resetSessionToken) throw new Error('The identity service did not return a reset session token.');
-          setForgotResetSession(result.resetSessionToken);
+          setForgotResetSessionToken(result.resetSessionToken);
+          setForgotPhase('password');
           setForgotOtp('');
           setMessage('Code verified. Enter your new password below.');
           return;
         }
 
+        if (!forgotResetSessionToken) throw new Error('Verify the recovery code before setting a new password.');
         if (!forgotConfirmPassword || forgotNewPassword !== forgotConfirmPassword) {
           throw new Error('Please enter a new password and confirm it (they must match).');
         }
-        if (forgotNewPassword.length < 8) throw new Error('Password must be at least 8 characters.');
+        if (forgotNewPassword.length < 8 || !/[A-Z]/.test(forgotNewPassword) || !/\d/.test(forgotNewPassword) || !/[^A-Za-z0-9]/.test(forgotNewPassword)) {
+          throw new Error('Password must have at least 8 characters, one uppercase letter, one digit, and one special character.');
+        }
 
         await identityRequest('/api/v1/auth/reset-password', undefined, {
-          resetSessionToken: forgotResetSession,
+          resetSessionToken: forgotResetSessionToken,
           newPassword: forgotNewPassword,
         });
         setMode('login');
         setPassword('');
         setConfirmation('');
-        setForgotResetSession(null);
+        setForgotChallengeId(null);
+        setForgotResetSessionToken(null);
+        setForgotPhase('request');
+        setForgotExpiresAt(null);
         setForgotOtp('');
         setForgotNewPassword('');
         setForgotConfirmPassword('');
@@ -293,110 +311,6 @@ export function IdentityEntry({
     }
   }
 
-  // Cloudinary unsigned upload function
-  const uploadToCloudinary = async (file: File): Promise<string> => {
-    const uploadPreset = 'cliniccare_profile'; // From .env.example
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '';
-
-    if (!cloudName) {
-      throw new Error('Cloudinary cloud name not configured. Please set VITE_CLOUDINARY_CLOUD_NAME environment variable.');
-    }
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', uploadPreset);
-
-    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error?.message || 'Failed to upload image to Cloudinary');
-    }
-
-    // Validate HTTPS URL
-    if (!data.secure_url || !data.secure_url.startsWith('https://')) {
-      throw new Error('Invalid image URL returned from Cloudinary');
-    }
-
-    return data.secure_url;
-  };
-
-  // Handle avatar file selection and upload
-  const handleAvatarFileSelect = async (file: File) => {
-    // Validate file type
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!validTypes.includes(file.type)) {
-      setError('Please select a valid image file (JPEG, PNG, WebP, or GIF)');
-      return;
-    }
-
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image file size must be less than 5MB');
-      return;
-    }
-
-    setAvatarUploading(true);
-    setAvatarUploadProgress(0);
-
-    try {
-      // Create preview
-      const previewUrl = URL.createObjectURL(file);
-      setAvatarPreview(previewUrl);
-
-      // Simulate progress
-      const progressInterval = setInterval(() => {
-        setAvatarUploadProgress(prev => Math.min(prev + 10, 90));
-      }, 100);
-
-      const avatarUrl = await uploadToCloudinary(file);
-
-      clearInterval(progressInterval);
-      setAvatarUploadProgress(100);
-
-      // Send to backend
-      const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
-      await identityRequest('/api/v1/users/me/avatar', accessToken, { avatarUrl }, undefined, 'PATCH');
-
-      // Update user state with new avatar
-      if (user) {
-        setUser(prev => prev ? { ...prev, avatarUrl } : null);
-      }
-
-      setMessage(language === 'fr' ? 'Photo de profil mise à jour avec succès' : 'Profile photo updated successfully');
-      setAvatarPreview(null);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to upload profile image';
-      setError(errorMessage);
-      setAvatarPreview(null);
-    } finally {
-      setAvatarUploading(false);
-      setAvatarUploadProgress(0);
-    }
-  };
-
-  // Handle drag and drop
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const file = e.dataTransfer.files[0];
-    if (file) handleAvatarFileSelect(file);
-  };
-
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) handleAvatarFileSelect(file);
-  };
-
   return (
     <main className="identity-entry">
       <section className="identity-entry-card">
@@ -404,8 +318,8 @@ export function IdentityEntry({
           <span className="brand-mark"><span /></span>
           <span><strong>cliniccare</strong><small>CARE, CONNECTED</small></span>
         </Link>
-        <p className="eyebrow">{mode === 'login' ? 'SECURE STAFF ACCESS' : mode === 'activate' ? 'ACCOUNT ACTIVATION' : mode === 'mfa' ? 'MULTI-FACTOR SIGN-IN' : 'PASSWORD UPDATE'}</p>
-        <h1>{mode === 'login' ? 'Welcome back.' : mode === 'activate' ? 'Set up your account.' : mode === 'mfa' ? 'Verify your identity.' : 'Choose a new password.'}</h1>
+        <p className="eyebrow">{mode === 'login' ? 'SECURE STAFF ACCESS' : mode === 'activate' ? 'ACCOUNT ACTIVATION' : mode === 'mfa' ? 'MULTI-FACTOR SIGN-IN' : mode === 'forgot-password' ? 'PASSWORD RECOVERY' : 'PASSWORD UPDATE'}</p>
+        <h1>{mode === 'login' ? 'Welcome back.' : mode === 'activate' ? 'Set up your account.' : mode === 'mfa' ? 'Verify your identity.' : mode === 'forgot-password' ? 'Recover your password.' : 'Choose a new password.'}</h1>
         <p className="identity-entry-intro">
           {mode === 'login'
             ? 'Sign in to open the ClinicCare workspace assigned to your account.'
@@ -413,7 +327,9 @@ export function IdentityEntry({
               ? 'Choose a password to activate your one-time invitation.'
               : mode === 'mfa'
                 ? 'Complete the second authentication step for your account.'
-                : 'Your administrator requires a password update before you continue.'}
+                : mode === 'forgot-password'
+                  ? 'Recover access using a one-time verification code.'
+                  : 'Your administrator requires a password update before you continue.'}
         </p>
         {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
         {message && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
@@ -432,7 +348,7 @@ export function IdentityEntry({
               </button>
             </div>
           )}
-          {mode !== 'mfa' && (
+          {['login', 'activate', 'change-password'].includes(mode) && (
             <label className="password-input-wrapper">
               <span>{mode === 'login' ? 'Password' : mode === 'activate' ? 'Create password' : 'New password'}</span>
               <div className="password-input-group">
@@ -484,93 +400,64 @@ export function IdentityEntry({
           )}
           {mode === 'forgot-password' && (
             <div className="forgot-password-panel">
-              {forgotDelivery ? (
-                // OTP verification / reset password phase
-                forgotResetSession ? (
-                  <div>
-                    <h3>{language === 'fr' ? 'Nouveau mot de passe' : 'New password'}</h3>
-                    <p>{language === 'fr' ? 'Entrez votre nouveau mot de passe.' : 'Enter your new password.'}</p>
-                    <label><span>Nouveau mot de passe</span><input minLength={8} required type="password" value={forgotNewPassword} onChange={(event) => setForgotNewPassword(event.target.value)} /></label>
-                    <label><span>Confirmer le mot de passe</span><input minLength={8} required type="password" value={forgotConfirmPassword} onChange={(event) => setForgotConfirmPassword(event.target.value)} /></label>
-                    {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-                    {message && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
-                    <button className="button button-primary identity-submit" disabled={busy} type="submit">
-                      {busy ? 'Please wait…' : 'Reset password'}
-                    </button>
-                  </div>
-                ) : (
-                  // OTP verification phase
-                  <div>
-                    <h3>{language === 'fr' ? 'Code de vérification' : 'Verification code'}</h3>
-                    <p>{language === 'fr' ? 'Entrez le code de 6 chiffres que vous avez reçu.' : 'Enter the 6-digit code you received.'}</p>
-                    {forgotTimeout !== null && (
-                      <p>{language === 'fr' ? 'Expire dans' : 'Expires in'} {Math.max(0, Math.ceil((120000 - forgotTimeout) / 1000))} {language === 'fr' ? 'secondes' : 'seconds'}</p>
-                    )}
-                    <label><span>Code de 6 chiffres</span><input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required value={forgotOtp} onChange={(event) => setForgotOtp(event.target.value)} /></label>
-                    {forgotResendCount > 0 && (
-                      <button className="button button-link" onClick={() => {
-                        // Resend OTP - we need to call the resend endpoint
-                        // For now, just reset the timeout and increment count
-                        setForgotResendCount(prev => prev + 1);
-                        setForgotTimeout(setTimeout(() => setForgotTimeout(null), 120000));
-                        setMessage('Resending verification code...');
-                      }}>
-                        {language === 'fr' ? 'Renvoie le code' : 'Resend code'} (attempt {forgotResendCount + 1}/3)
-                      </button>
-                    )}
-                    {message && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
-                    {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-                  </div>
-                )
-              ) : (
-                // Delivery method chooser phase
+              {forgotPhase === 'request' && (
                 <div>
                   <h3>{language === 'fr' ? 'Mot de passe oublié ?' : 'Forgot password?'}</h3>
-                  <p>{language === 'fr' ? 'Entrez votre adresse email ou numéro de téléphone pour recevoir un code de vérification.' : 'Enter your email address or phone number to receive a verification code.'}</p>
+                  <p>{language === 'fr' ? 'Entrez votre adresse email ou numéro de téléphone.' : 'Enter your email address or phone number.'}</p>
                   <label>
                     <span>{language === 'fr' ? 'Méthode de livraison' : 'Delivery method'}</span>
-                    <select value={forgotDelivery} onChange={(event) => setForgotDelivery(event.target.value as 'email' | 'sms' | 'whatsapp' | null)}>
-                      <option value="email">{language === 'fr' ? 'Email' : 'Email'}</option>
-                      <option value="sms">{language === 'fr' ? 'SMS' : 'SMS'}</option>
-                      <option value="whatsapp">{language === 'fr' ? 'WhatsApp' : 'WhatsApp'}</option>
+                    <select value={forgotDelivery} onChange={(event) => setForgotDelivery(event.target.value as 'EMAIL' | 'SMS')}>
+                      <option value="EMAIL">Email</option>
+                      <option value="SMS">SMS</option>
                     </select>
                   </label>
                   <label>
-                    <span>{language === 'fr' ? 'Email ou téléphone' : 'Email or phone number'}</span>
+                    <span>{forgotDelivery === 'EMAIL' ? 'Email' : 'Phone number'}</span>
                     <input
-                      type={forgotDelivery === 'email' ? 'email' : 'tel'}
+                      type={forgotDelivery === 'EMAIL' ? 'email' : 'tel'}
                       required
                       value={forgotIdentifier}
                       onChange={(event) => setForgotIdentifier(event.target.value)}
-                      placeholder={forgotDelivery === 'email' ? 'votre@email.com' : '+237 6XX XXX XXX'}
+                      placeholder={forgotDelivery === 'EMAIL' ? 'name@example.org' : '+237 6XX XXX XXX'}
                     />
                   </label>
-                  <button className="button button-primary" onClick={() => {
-                    if (!forgotDelivery || !forgotIdentifier) {
-                      setError('Please select a delivery method and enter your email or phone number.');
-                      return;
-                    }
-                    setBusy(true);
-                    setError('');
-                    identityRequest('/api/v1/auth/forgot-password', undefined, {
-                      identifier: forgotIdentifier,
-                      deliveryMethod: forgotDelivery,
-                    }).then((result: any) => {
-                      setForgotResetSession(result.resetToken ?? null);
-                      setForgotResendCount(0);
-                      // Start 2-minute timeout
-                      const timeoutId = setTimeout(() => setForgotTimeout(null), 120000);
-                      setForgotTimeout(timeoutId);
-                      setMessage(`Un code de 6 chiffres a été envoyé à ${forgotDelivery === 'email' ? 'votre email' : 'votre SMS'}.`);
-                    }).catch((err: any) => {
-                      setError(err instanceof Error ? err.message : 'Unable to complete the request.');
-                    }).finally(() => setBusy(false));
-                  }}>
-                    {busy ? 'Envoi en cours…' : language === 'fr' ? 'Envoyer le code' : 'Send code'}
-                  </button>
-                  {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
                 </div>
               )}
+              {forgotPhase === 'otp' && (
+                <div>
+                  <h3>{language === 'fr' ? 'Code de vérification' : 'Verification code'}</h3>
+                  <p>{language === 'fr' ? 'Entrez le code à six chiffres reçu.' : 'Enter the six-digit code you received.'}</p>
+                  {forgotExpiresAt !== null && <p>{language === 'fr' ? 'Expire dans' : 'Expires in'} {forgotSecondsLeft} {language === 'fr' ? 'secondes' : 'seconds'}</p>}
+                  <label><span>6-digit code</span><input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" required value={forgotOtp} onChange={(event) => setForgotOtp(event.target.value)} /></label>
+                  {forgotChallengeId && forgotSecondsLeft > 0 && forgotResendCount < 3 && (
+                    <button className="button button-secondary" type="button" disabled={busy} onClick={async () => {
+                      setBusy(true);
+                      setError('');
+                      try {
+                        await identityRequest<{ resetRequested: boolean }>('/api/v1/auth/resend-reset-code', undefined, { challengeId: forgotChallengeId });
+                        setForgotResendCount((count) => count + 1);
+                        setForgotExpiresAt(Date.now() + 120000);
+                        setMessage('If the recovery request is valid, a replacement code has been sent.');
+                      } catch (requestError) {
+                        setError(requestError instanceof Error ? requestError.message : 'Unable to resend the code.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}>Resend code</button>
+                  )}
+                  {forgotSecondsLeft === 0 && (
+                    <button type="button" className="button button-link" onClick={() => { setForgotPhase('request'); setForgotChallengeId(null); setForgotOtp(''); }}>Request a new code</button>
+                  )}
+                </div>
+              )}
+              {forgotPhase === 'password' && (
+                <div>
+                  <h3>{language === 'fr' ? 'Nouveau mot de passe' : 'New password'}</h3>
+                  <label><span>New password</span><input minLength={8} required type="password" value={forgotNewPassword} onChange={(event) => setForgotNewPassword(event.target.value)} /></label>
+                  <label><span>Confirm password</span><input minLength={8} required type="password" value={forgotConfirmPassword} onChange={(event) => setForgotConfirmPassword(event.target.value)} /></label>
+                </div>
+              )}
+              <button type="button" className="button button-link" onClick={() => { setMode('login'); setForgotPhase('request'); setForgotChallengeId(null); setForgotResetSessionToken(null); }}>Back to sign in</button>
             </div>
           )}
           {mode === 'login' && invitationToken && (
@@ -578,6 +465,16 @@ export function IdentityEntry({
           )}
           {mode === 'activate' && !invitationToken && (
             <p className="identity-alert identity-alert-error" role="alert">This invitation link is missing its token.</p>
+          )}
+          {mode !== 'forgot-password' && (
+            <button className="button button-primary identity-submit" disabled={busy} type="submit">
+              {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'activate' ? 'Activate account' : mode === 'mfa' ? 'Verify code' : 'Update password'}
+            </button>
+          )}
+          {mode === 'forgot-password' && (
+            <button className="button button-primary identity-submit" disabled={busy} type="submit">
+              {busy ? 'Please wait…' : forgotPhase === 'request' ? 'Send code' : forgotPhase === 'otp' ? 'Verify code' : 'Reset password'}
+            </button>
           )}
         </form>
           {mode === 'login' && (
@@ -595,10 +492,21 @@ export function IdentityEntry({
   );
 }
 
-export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogout: () => void }) {  const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
+export function AdminWorkspace({
+  user,
+  onLogout,
+  onUserUpdate,
+  language = 'en',
+}: {
+  user: IdentityUser;
+  onLogout: () => void;
+  onUserUpdate?: (user: IdentityUser) => void;
+  language?: 'en' | 'fr';
+}) {
+  const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
   const [users, setUsers] = useState<Array<IdentityUser>>([]);
   const [profiles, setProfiles] = useState<Array<Profile>>([]);
-  const [permissions, setPermissions] = useArrayState<string[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string }>({ username: '', fullName: '' });
   const [editingUser, setEditingUser] = useState<IdentityUser | null>(null);
   const [invite, setInvite] = useState<{ invitation?: { activationUrl?: string } }>({});
@@ -610,11 +518,54 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
   const [auditPagination, setAuditPagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number }>({ page: 1, pageSize: 1, total: 0, totalPages: 0 });
   const [selectedProfiles, setSelectedProfiles] = useState<string[]>([]);
   const [deniedPermissions, setDeniedPermissions] = useState<string[]>([]);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string>('');
 
-  const loadUsers = async (page: number) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadUsers(1, controller.signal).catch(() => undefined);
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    identityRequest<{ availableProfiles: Array<Profile> }>('/api/v1/users/permissions', token, undefined, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setProfiles(result.availableProfiles);
+      })
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) setError(requestError instanceof Error ? requestError.message : 'Unable to load profiles.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedProfiles.length) {
+      setPermissions([]);
+      return;
+    }
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    const controller = new AbortController();
+    identityRequest<{ permissions: Array<Permission> }>(`/api/v1/users/permissions?profiles=${encodeURIComponent(selectedProfiles.join(','))}`, token, undefined, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setPermissions(result.permissions.map((permission) => permission.code));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [selectedProfiles]);
+
+  const filteredUsers = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    if (!needle) return users;
+    return users.filter((item) => `${item.fullName} ${item.username} ${item.email ?? ''} ${item.phone ?? ''}`.toLowerCase().includes(needle));
+  }, [filter, users]);
+
+  const loadUsers = async (page: number, signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const result = await identityRequest<{ items: Array<IdentityUser>; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/v1/users?page=${page}`);
+      const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+      const result = await identityRequest<{ items: Array<IdentityUser>; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/v1/users?page=${page}`, token, undefined, signal);
       setUsers(result.items);
       setUserPagination(result.pagination);
     } catch (err) {
@@ -624,10 +575,11 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
     }
   };
 
-  const loadAudit = async (page: number = 1) => {
+  const loadAudit = async (page: number = 1, signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const result = await identityRequest<{ items: Array<{ auditId?: string; id?: number; createdAt?: string; timestamp?: string; action?: string; actorUsername?: string; actorId?: string; userId?: string; resourceType?: string; resourceId?: string; outcome?: string }>; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/v1/audit-logs?page=${page}`);
+      const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+      const result = await identityRequest<{ items: Array<{ auditId?: string; id?: number; createdAt?: string; timestamp?: string; action?: string; actorUsername?: string; actorId?: string; userId?: string; resourceType?: string; resourceId?: string; outcome?: string }>; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/v1/audit-logs?page=${page}`, token, undefined, signal);
       setAuditRows(result.items);
       setAuditPagination(result.pagination);
     } catch (err) {
@@ -637,25 +589,50 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
     }
   };
 
-  const startEdit = (user: IdentityUser) => {
-    setEditingUser(user);
-    setForm({ username: user.username, fullName: user.fullName, email: user.email, phone: user.phone });
+  const startEdit = (selectedUser: IdentityUser) => {
+    setEditingUser(selectedUser);
+    setForm({ username: selectedUser.username, fullName: selectedUser.fullName, email: selectedUser.email ?? undefined, phone: selectedUser.phone ?? undefined });
+    setSelectedProfiles(selectedUser.profiles);
+    setDeniedPermissions(selectedUser.deniedPermissions);
     setActiveTab('settings');
   };
 
-  const resend = (user: IdentityUser) => {
-    // Resend invitation logic
-    setMessage(`Resending invitation to ${user.fullName}...`);
+  const resend = async (selectedUser: IdentityUser) => {
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    setBusy(true);
+    setError('');
+    try {
+      const deliveryChannel = selectedUser.email ? 'EMAIL' : 'SMS';
+      await identityRequest(`/api/v1/users/${selectedUser.userId}/invitation`, token, { deliveryChannel });
+      setNotice(`Invitation resent to ${selectedUser.fullName}.`);
+      await loadUsers(userPagination.page);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to resend invitation.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const toggleActive = (user: IdentityUser) => {
-    // Toggle active status logic
-    setMessage(` ${user.isActive ? 'Deactivating' : 'Activating'} ${user.fullName}...`);
+  const toggleActive = async (selectedUser: IdentityUser) => {
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    setBusy(true);
+    setError('');
+    try {
+      await identityRequest(`/api/v1/users/${selectedUser.userId}`, token, { isActive: !selectedUser.isActive }, undefined, 'PUT');
+      setNotice(`${selectedUser.fullName} is now ${selectedUser.isActive ? 'inactive' : 'active'}.`);
+      await loadUsers(userPagination.page);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to update account status.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const startCreate = () => {
     setEditingUser(null);
     setForm({ username: '', fullName: '', email: '', phone: '' });
+    setSelectedProfiles([]);
+    setDeniedPermissions([]);
     setActiveTab('settings');
   };
 
@@ -665,14 +642,30 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
     setNotice('');
     setBusy(true);
     try {
+      const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
       if (editingUser) {
-        const result = await identityRequest<IdentityUser>('/api/v1/users/me', undefined, { ...editingUser, username: form.username, fullName: form.fullName, email: form.email, phone: form.phone }, undefined, 'PUT');
+        await identityRequest<IdentityUser>(`/api/v1/users/${editingUser.userId}`, token, {
+          username: form.username,
+          fullName: form.fullName,
+          email: form.email,
+          phone: form.phone,
+          profiles: selectedProfiles,
+          deniedPermissions,
+        }, undefined, 'PUT');
         setNotice('Staff access updated successfully.');
         setEditingUser(null);
         setForm({ username: '', fullName: '', email: '', phone: '' });
         loadUsers(userPagination.page);
       } else {
-        const result = await identityRequest<IdentityUser>('/api/v1/users', undefined, { username: form.username, fullName: form.fullName, email: form.email, phone: form.phone }, undefined, 'POST');
+        await identityRequest<IdentityUser>('/api/v1/users', token, {
+          username: form.username,
+          fullName: form.fullName,
+          email: form.email,
+          phone: form.phone,
+          deliveryChannel: form.email ? 'EMAIL' : 'SMS',
+          profiles: selectedProfiles,
+          deniedPermissions,
+        }, undefined, 'POST');
         setNotice('Staff account created successfully.');
         setForm({ username: '', fullName: '', email: '', phone: '' });
         loadUsers(userPagination.page);
@@ -697,9 +690,13 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
     setMessage('Activation link copied to clipboard.');
   };
 
-  const exportAudit = () => {
-    // Export CSV logic
-    const csvContent = auditRows.map(row => `${row.createdAt || row.timestamp || ''},${row.actorUsername || row.actorId || row.userId || 'System'},${row.action || ''},${row.resourceType || '' || row.resourceId || ''},${row.outcome || 'SUCCESS'}`).join('\n');
+  const exportAudit = async () => {
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    const response = await fetch(`${API_BASE_URL}/api/v1/audit-logs/export?format=csv`, {
+      headers: { Accept: 'text/csv', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    if (!response.ok) throw new Error(`Audit export failed (${response.status})`);
+    const csvContent = await response.text();
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -713,7 +710,7 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
   // Cloudinary unsigned upload function
   const uploadToCloudinary = async (file: File): Promise<string> => {
     const uploadPreset = 'cliniccare_profile';
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '';
+    const cloudName = (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_CLOUDINARY_CLOUD_NAME || '';
 
     if (!cloudName) {
       throw new Error('Cloudinary cloud name not configured. Please set VITE_CLOUDINARY_CLOUD_NAME environment variable.');
@@ -743,11 +740,6 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
   };
 
   // Handle avatar file selection and upload
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
-  const [avatarUploading, setAvatarUploading] = useState(false);
-  const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   const handleAvatarFileSelect = async (file: File) => {
     // Validate file type
     const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -784,10 +776,8 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
       const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
       await identityRequest('/api/v1/users/me/avatar', accessToken, { avatarUrl }, undefined, 'PATCH');
 
-      // Update user state with new avatar
-      if (user) {
-        setUser(prev => prev ? { ...prev, avatarUrl } : null);
-      }
+      const updatedUser = { ...user, avatarUrl };
+      onUserUpdate?.(updatedUser);
 
       setMessage(language === 'fr' ? 'Photo de profil mise à jour avec succès' : 'Profile photo updated successfully');
       setAvatarPreview(null);
@@ -874,26 +864,26 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
               <tbody>
                 {filteredUsers.map((item) => (
                   <tr key={item.userId}>
-                    <td>
+                    <td data-label="Staff member">
                       <strong>{item.fullName}</strong>
                       <small>{item.username} · {item.email || item.phone || 'No contact address'}</small>
-                      {item.avatarUrl ? (
-                        <img src={item.avatarUrl} alt="" className="avatar-thumb" />
-                      ) : (
-                        <div className="avatar-placeholder">👤</div>
-                      )}
                     </td>
-                    <td><div className="admin-profile-pills">{item.profiles.map((profile) => <span key={profile}>{profile}</span>)}</div></td>
-                    <td><span className={`status-pill status-${item.activationStatus.toLowerCase()}`}>{item.activationStatus}</span></td>
-                    <td><span className={`status-pill ${item.isActive ? 'status-active' : 'status-inactive'}`}>{item.isActive ? 'Active' : 'Inactive'}</span></td>
-                    <td><div className="admin-row-actions">
+                    <td data-label="Avatar">{item.avatarUrl ? (
+                      <img src={item.avatarUrl} alt="" className="avatar-thumb" />
+                    ) : (
+                      <div className="avatar-placeholder">👤</div>
+                    )}</td>
+                    <td data-label="Profiles"><div className="admin-profile-pills">{item.profiles.map((profile) => <span key={profile}>{profile}</span>)}</div></td>
+                    <td data-label="Activation"><span className={`status-pill status-${item.activationStatus.toLowerCase()}`}>{item.activationStatus}</span></td>
+                    <td data-label="Account"><span className={`status-pill ${item.isActive ? 'status-active' : 'status-inactive'}`}>{item.isActive ? 'Active' : 'Inactive'}</span></td>
+                    <td data-label="Actions"><div className="admin-row-actions">
                       <button type="button" className="text-button" onClick={() => startEdit(item)}>Edit access</button>
                       {!item.isActive && <button type="button" className="text-button" disabled={busy} onClick={() => resend(item)}>Resend invite</button>}
                       {item.userId !== user.userId && <button type="button" className="text-button" disabled={busy} onClick={() => toggleActive(item)}>{item.isActive ? 'Deactivate' : 'Activate'}</button>}
                     </div></td>
                   </tr>
                 ))}
-                {!filteredUsers.length && <tr><td colSpan={5} className="admin-empty">No users match this search.</td></tr>}
+                {!filteredUsers.length && <tr><td colSpan={6} className="admin-empty">No users match this search.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -971,19 +961,33 @@ export function AdminWorkspace({ user, onLogout }: { user: IdentityUser; onLogou
               </div>
             </div>
           </div>
+          <form className="identity-form" onSubmit={submitUser}>
+            <div className="settings-section"><h3>{editingUser ? 'Edit account access' : 'Create account'}</h3></div>
+            <label><span>Username</span><input required value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} /></label>
+            <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
+            <label><span>Email</span><input type="email" value={form.email ?? ''} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
+            <label><span>Phone</span><input value={form.phone ?? ''} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+            <fieldset><legend>Profiles</legend>{profiles.map((profile) => (
+              <label key={profile.id}><input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} /> {profile.name}</label>
+            ))}</fieldset>
+            <fieldset><legend>Denied permissions</legend>{permissions.map((permission) => (
+              <label key={permission}><input type="checkbox" checked={deniedPermissions.includes(permission)} onChange={() => toggleDenied(permission)} /> {permission}</label>
+            ))}</fieldset>
+            <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : editingUser ? 'Save access' : 'Create account'}</button>
+          </form>
         </section>
       ) : (
         <section className="admin-panel" aria-label="Audit history">
-          <div className="admin-panel-heading"><div><h2>Audit history</h2><p>{auditPagination.total} events · append-only activity records.</p></div><button type="button" className="button button-secondary" onClick={() => void exportAudit()}>Export CSV</button></div>
+          <div className="admin-panel-heading"><div><h2>Audit history</h2><p>{auditPagination.total} events · append-only activity records.</p></div><button type="button" className="button button-secondary" onClick={() => { void exportAudit().catch((requestError) => setError(requestError instanceof Error ? requestError.message : 'Unable to export audit history.')); }}>Export CSV</button></div>
           <div className="admin-table-scroll">
             <table className="admin-users-table admin-audit-table">
               <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th></tr></thead>
               <tbody>
                 {auditRows.map((row, index) => (
                   <tr key={String(row.auditId ?? row.id ?? index)}>
-                    <td>{String(row.createdAt ?? row.timestamp ?? '—')}</td><td>{String(row.actorUsername ?? row.actorId ?? row.userId ?? 'System')}</td>
-                    <td><strong>{String(row.action ?? '—')}</strong></td><td>{String(row.resourceType ?? '—')} {String(row.resourceId ?? '')}</td>
-                    <td>{String(row.outcome ?? 'SUCCESS')}</td>
+                    <td data-label="When">{String(row.createdAt ?? row.timestamp ?? '—')}</td><td data-label="Actor">{String(row.actorUsername ?? row.actorId ?? row.userId ?? 'System')}</td>
+                    <td data-label="Action"><strong>{String(row.action ?? '—')}</strong></td><td data-label="Resource">{String(row.resourceType ?? '—')} {String(row.resourceId ?? '')}</td>
+                    <td data-label="Outcome">{String(row.outcome ?? 'SUCCESS')}</td>
                   </tr>
                 ))}
                 {!auditRows.length && <tr><td colSpan={5} className="admin-empty">No audit events were returned.</td></tr>}

@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+### Documentation
+- Updated the Maternity service overview and API summary to distinguish implemented routes from proposed reminder scope. Reminder behavior remains disabled until OD-MAT-05 resolves the FRS/SRS timing conflict.
+
 ### Added
 - Production deployment: the `Clinic Care Deployment` workflow tests maternity-service, builds `clinic-care-maternity-service`, runs its migrations with a dedicated `maternity_migrator` role and starts it from `docker-compose.prod.yml`, where the Gateway routes `/api/v1/maternity` to it. Production checks the identity token audience (`cliniccare-staff-apis`). One-time setup (database roles and two GitHub secrets): `docs/05-operations/deployment.md`.
 

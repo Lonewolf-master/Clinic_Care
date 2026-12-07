@@ -1,4 +1,12 @@
 const https = require('https');
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, 'enterprise-platform', '.env') });
+
+const brevoApiKey = process.env.IDENTITY_BREVO_API_KEY || process.env.BREVO_API_KEY;
+if (!brevoApiKey) {
+  console.error('Missing Brevo API key: set IDENTITY_BREVO_API_KEY or BREVO_API_KEY in enterprise-platform/.env');
+  process.exit(1);
+}
 
 const data = JSON.stringify({
   sender: { name: 'ClinicCare', email: 'divinewisdomorima@gmail.com' },
@@ -13,7 +21,7 @@ const req = https.request({
   path: '/v3/smtp/email',
   method: 'POST',
   headers: {
-'api-key': 'YOUR_SENDINBLUE_API_KEY_HERE',
+'api-key': brevoApiKey,
     'content-type': 'application/json',
     'content-length': Buffer.byteLength(data)
   }

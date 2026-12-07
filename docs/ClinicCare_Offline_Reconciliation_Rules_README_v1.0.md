@@ -63,45 +63,25 @@ Mobile Money and Orange Money payments require an active server
 connection. ClinicCare must block attempts to process these payment
 types while offline.
 
-Offline cash recording is not yet approved. The FRS makes it conditional
-on Product Owner confirmation, while the SRS excludes payment
-transactions from local device storage. Until this conflict is resolved,
-ClinicCare must not persist an offline cash payment as a confirmed
-payment transaction.
+Offline cash recording is in scope per the recorded user clarification.
+However, SRS-INT-32 still prohibits local storage of payment transactions,
+and the reconciliation safeguards are unresolved. Until the source
+conflict is resolved through the authorized requirements process and the
+operational controls are approved, ClinicCare must not persist an offline
+cash payment as a confirmed payment transaction.
 
 ### 3.2 Exact behaviour
 
-  -----------------------------------------------------------------------
-  Situation                           Required system behaviour
-  ----------------------------------- -----------------------------------
-  MTN Mobile Money attempted offline  Block the transaction and tell the
-                                      cashier to reconnect.
-
-  Orange Money attempted offline      Block the transaction and tell the
-                                      cashier to reconnect.
-
-  Cash payment entered in ClinicCare  Do not create a confirmed
-  while offline, before approval      ClinicCare payment record.
-
-  Cash physically received while      Follow the clinic's separately
-  offline                             approved manual receipt procedure,
-                                      if one exists. Re-enter the payment
-                                      in ClinicCare when online.
-
-  Same payment operation uploaded     Process one logical payment only,
-  more than once                      using the same idempotency key.
-
-  Server cannot confirm the payment   Keep it pending or failed; do not
-                                      mark the invoice as paid.
-
-  Payment amount differs from the     Flag for cashier review; do not
-  outstanding invoice balance         silently change the invoice or
-                                      payment amount.
-
-  Payment has already been recorded   Return the existing payment
-  on the server                       outcome; do not create a second
-                                      payment.
-  -----------------------------------------------------------------------
+| Situation | Required system behaviour |
+| --- | --- |
+| MTN Mobile Money attempted offline | Block the transaction and tell the cashier to reconnect. |
+| Orange Money attempted offline | Block the transaction and tell the cashier to reconnect. |
+| Cash payment entered in ClinicCare while offline, before SRS-INT-32 and reconciliation controls are resolved | Do not create a confirmed ClinicCare payment record or persist a local payment transaction. |
+| Cash physically received while offline | Follow the clinic's separately approved manual receipt procedure, if one exists. Re-enter the payment in ClinicCare when online. |
+| Same payment operation uploaded more than once | Process one logical payment only, using the same idempotency key. |
+| Server cannot confirm the payment | Keep it pending or failed; do not mark the invoice as paid. |
+| Payment amount differs from the outstanding invoice balance | Flag for cashier review; do not silently change the invoice or payment amount. |
+| Payment has already been recorded on the server | Return the existing payment outcome; do not create a second payment. |
 
 ### 3.3 Example
 
@@ -119,10 +99,12 @@ cash.
 
 ### 3.4 Approval required
 
-The Product Owner and Finance/Cashier lead must decide whether offline
-cash recording is allowed. If approved, they must also define local data
+The recorded scope decision includes offline cash recording. The
+authorized requirements owners must resolve the conflict with SRS-INT-32;
+the Product Owner and Finance/Cashier lead must approve local data
 protection, receipt numbering, duplicate checks, reconciliation
-permissions, and the procedure for discrepancies.
+permissions, and the procedure for discrepancies before local persistence
+is enabled.
 
 ## 4. Reconciliation rules --- Medicine dispensing
 
@@ -140,42 +122,16 @@ offline dispensing model.
 
 ### 4.2 Rules if offline dispensing is later approved
 
-  -----------------------------------------------------------------------
-  Situation                           Proposed reconciliation rule
-  ----------------------------------- -----------------------------------
-  Prescription is not available in    Do not dispense offline.
-  the device's approved offline cache 
-
-  Prescription is available and valid Permit dispensing only if the
-  in the local cache                  approved offline policy allows it.
-
-  Local stock quantity is             Do not dispense more than the
-  insufficient                        locally recorded available
-                                      quantity. Partial dispensing may be
-                                      allowed according to the
-                                      prescription and approved pharmacy
-                                      rules.
-
-  Two devices dispense the same stock Detect the combined stock conflict.
-  while disconnected                  Do not silently accept both
-                                      operations. Flag for Pharmacy
-                                      review.
-
-  Same dispense operation is uploaded Apply it once using its idempotency
-  twice                               key.
-
-  Dispense references an expired or   Reject or flag for review. Do not
-  invalid batch                       silently substitute another batch.
-
-  Server stock differs from the       Preserve the original dispense
-  offline stock                       event for audit, but do not force
-                                      the server stock to a negative
-                                      quantity. Require reconciliation.
-
-  Prescription was cancelled or       Flag the dispense for Pharmacy
-  changed on the server while the     review before final acceptance.
-  device was offline                  
-  -----------------------------------------------------------------------
+| Situation | Proposed reconciliation rule |
+| --- | --- |
+| Prescription is not available in the device's approved offline cache | Do not dispense offline. |
+| Prescription is available and valid in the local cache | Permit dispensing only if the approved offline policy allows it. |
+| Local stock quantity is insufficient | Do not dispense more than the locally recorded available quantity. Partial dispensing may be allowed according to the prescription and approved pharmacy rules. |
+| Two devices dispense the same stock while disconnected | Detect the combined stock conflict. Do not silently accept both operations. Flag for Pharmacy review. |
+| Same dispense operation is uploaded twice | Apply it once using its idempotency key. |
+| Dispense references an expired or invalid batch | Reject or flag for review. Do not silently substitute another batch. |
+| Server stock differs from the offline stock | Preserve the original dispense event for audit, but do not force the server stock to a negative quantity. Require reconciliation. |
+| Prescription was cancelled or changed on the server while the device was offline | Flag the dispense for Pharmacy review before final acceptance. |
 
 ### 4.3 Example --- competing offline dispenses
 
@@ -253,44 +209,17 @@ The exact format is configurable and requires clinic approval.
 
 ### 5.3 Exact behaviour
 
-  -----------------------------------------------------------------------
-  Situation                           Proposed reconciliation rule
-  ----------------------------------- -----------------------------------
-  Patient checks in while offline     Issue a provisional local queue
-                                      ticket.
-
-  Same device issues another ticket   Increment that device's local
-                                      sequence.
-
-  Two devices issue tickets while     Keep device-specific provisional
-  offline                             IDs. Do not assume local sequence
-                                      numbers are globally unique.
-
-  Device reconnects                   Upload provisional IDs, device IDs,
-                                      creation timestamps,
-                                      appointment/check-in references and
-                                      idempotency keys.
-
-  Same ticket is uploaded twice       Recognise the idempotency key and
-                                      retain one logical ticket.
-
-  Provisional number conflicts with   Assign a unique official server
-  an existing official number         number and preserve the provisional
-                                      ID as an alias.
-
-  Tickets arrive out of order         Preserve original creation
-                                      timestamps and causal
-                                      relationships. Do not reorder
-                                      solely by upload arrival time.
-
-  Patient already has an active       Detect the duplicate and flag it
-  ticket for the same appointment or  for review instead of creating a
-  check-in                            second active queue entry.
-
-  Ticket references a cancelled       Flag for review; do not silently
-  appointment or invalid check-in     convert it into a valid active
-                                      queue entry.
-  -----------------------------------------------------------------------
+| Situation | Proposed reconciliation rule |
+| --- | --- |
+| Patient checks in while offline | Issue a provisional local queue ticket. |
+| Same device issues another ticket | Increment that device's local sequence. |
+| Two devices issue tickets while offline | Keep device-specific provisional IDs. Do not assume local sequence numbers are globally unique. |
+| Device reconnects | Upload provisional IDs, device IDs, creation timestamps, appointment/check-in references and idempotency keys. |
+| Same ticket is uploaded twice | Recognise the idempotency key and retain one logical ticket. |
+| Provisional number conflicts with an existing official number | Assign a unique official server number and preserve the provisional ID as an alias. |
+| Tickets arrive out of order | Preserve original creation timestamps and causal relationships. Do not reorder solely by upload arrival time. |
+| Patient already has an active ticket for the same appointment or check-in | Detect the duplicate and flag it for review instead of creating a second active queue entry. |
+| Ticket references a cancelled appointment or invalid check-in | Flag for review; do not silently convert it into a valid active queue entry. |
 
 ### 5.4 Example --- two devices
 
@@ -304,10 +233,10 @@ device identifiers differ.
 
 After reconnecting, the server may allocate:
 
-  Device     Provisional ID           Official queue number
-  ---------- ------------------------ -----------------------
-  Device A   `OFF-D01-20261207-004`   `Q-027`
-  Device B   `OFF-D02-20261207-004`   `Q-028`
+| Device | Provisional ID | Official queue number |
+| --- | --- | --- |
+| Device A | `OFF-D01-20261207-004` | `Q-027` |
+| Device B | `OFF-D02-20261207-004` | `Q-028` |
 
 Both original provisional identifiers remain linked to their official
 tickets for traceability.
@@ -348,29 +277,15 @@ offline operations:
 
 ## 7. Standard synchronisation statuses
 
-  -----------------------------------------------------------------------
-  Status                              Meaning
-  ----------------------------------- -----------------------------------
-  `PENDING_SYNC`                      Recorded locally and waiting for
-                                      connectivity.
-
-  `SYNCING`                           Upload or reconciliation is in
-                                      progress.
-
-  `SYNCED`                            Accepted by the server.
-
-  `DUPLICATE_IGNORED`                 Already processed; no duplicate
-                                      record was created.
-
-  `CONFLICT_REVIEW`                   Requires an authorised person to
-                                      resolve it.
-
-  `REJECTED`                          Failed validation or violated an
-                                      approved business rule.
-
-  `SYNC_FAILED`                       Temporary technical failure; safe
-                                      retry may be possible.
-  -----------------------------------------------------------------------
+| Status | Meaning |
+| --- | --- |
+| `PENDING_SYNC` | Recorded locally and waiting for connectivity. |
+| `SYNCING` | Upload or reconciliation is in progress. |
+| `SYNCED` | Accepted by the server. |
+| `DUPLICATE_IGNORED` | Already processed; no duplicate record was created. |
+| `CONFLICT_REVIEW` | Requires an authorised person to resolve it. |
+| `REJECTED` | Failed validation or violated an approved business rule. |
+| `SYNC_FAILED` | Temporary technical failure; safe retry may be possible. |
 
 Statuses must be visible to users in a way appropriate to their role. A
 retry must reuse the original idempotency key for the same logical
@@ -378,38 +293,18 @@ operation.
 
 ## 8. Ownership and authority
 
-  -----------------------------------------------------------------------
-  Responsibility                      Proposed owner
-  ----------------------------------- -----------------------------------
-  Offline operation envelope, upload  Sync Service
-  ordering, idempotency and retry     
-
-  Payment validation and payment      Billing Service
-  ledger                              
-
-  Medicine dispense records, batches  Pharmacy Service
-  and stock balances                  
-
-  Provisional and official queue      Appointment & Queue Service
-  tickets                             
-
-  Resolve offline cash policy         Product Owner + Finance/Cashier
-                                      Lead
-
-  Approve offline dispensing and      Product Owner + Pharmacy Lead +
-  stock-conflict policy               Architect
-
-  Approve queue-number format and     Product Owner + Appointment/Queue
-  duplicate check-in handling         Lead
-
-  Resolve financial discrepancies     Authorised Finance/Cashier role
-
-  Resolve dispensing and stock        Authorised Pharmacy role
-  discrepancies                       
-
-  Review audit trail and access       Admin/Security role, according to
-  controls                            approved permissions
-  -----------------------------------------------------------------------
+| Responsibility | Proposed owner |
+| --- | --- |
+| Offline operation envelope, upload ordering, idempotency and retry | Sync Service |
+| Payment validation and payment ledger | Billing Service |
+| Medicine dispense records, batches and stock balances | Pharmacy Service |
+| Provisional and official queue tickets | Appointment & Queue Service |
+| Resolve offline cash policy | Product Owner + Finance/Cashier Lead |
+| Approve offline dispensing and stock-conflict policy | Product Owner + Pharmacy Lead + Architect |
+| Approve queue-number format and duplicate check-in handling | Product Owner + Appointment/Queue Lead |
+| Resolve financial discrepancies | Authorised Finance/Cashier role |
+| Resolve dispensing and stock discrepancies | Authorised Pharmacy role |
+| Review audit trail and access controls | Admin/Security role, according to approved permissions |
 
 A service must remain the authoritative owner of its records. The Sync
 Service coordinates delivery and reconciliation; it must not
@@ -421,7 +316,7 @@ independently modify another service's business ledger or stock balance.
 
 -   [ ] MTN Mobile Money and Orange Money attempts are blocked while
     offline.
--   [ ] Offline cash recording remains disabled until formally approved.
+-   [ ] Offline cash recording remains non-persistent until SRS-INT-32 and the reconciliation controls are approved.
 -   [ ] An unconfirmed payment never marks an invoice as paid.
 -   [ ] Replaying the same payment operation does not create a
     duplicate.
@@ -466,46 +361,18 @@ independently modify another service's business ledger or stock balance.
 
 ## 10. Decisions that must be approved
 
-  -------------------------------------------------------------------------------
-  Decision ID            Decision           Decision owner      Until approved
-  ---------------------- ------------------ ------------------- -----------------
-  `OD-SYN-PAY-01`        Whether offline    Product Owner +     Do not record
-                         cash recording is  Finance/Cashier     offline cash as a
-                         permitted and how  Lead                confirmed
-                         it is secured and                      ClinicCare
-                         reconciled                             payment
-
-  `OD-PHA-08`            Whether offline    Product Owner +     Keep offline
-                         Pharmacy           Pharmacy Lead +     dispensing
-                         dispensing is      Architect           disabled
-                         supported and its                      
-                         stock                                  
-                         reconciliation                         
-                         model                                  
-
-  `OD-SYN-QUEUE-01`      Provisional ticket Product Owner +     Use
-                         format, official   Appointment/Queue   device-specific
-                         numbering and      Lead                provisional IDs
-                         duplicate check-in                     in the
-                         policy                                 implementation
-                                                                design; obtain
-                                                                approval before
-                                                                production
-
-  `OD-SYN-CONFLICT-01`   Which roles may    Product Owner +     Keep conflicts
-                         resolve each       Service Leads +     pending; do not
-                         conflict type and  Security            auto-approve
-                         what                                   business
-                         evidence/reasons                       discrepancies
-                         are mandatory                          
-  -------------------------------------------------------------------------------
+| Decision ID | Decision | Decision owner | Until approved |
+| --- | --- | --- | --- |
+| `OD-SYN-PAY-01` | How the approved offline-cash scope is secured and reconciled, and how the FRS/SRS constraint is resolved. | Product Owner + Finance/Cashier Lead + authorized requirements owner | Do not persist an offline cash payment until the SRS-INT-32 conflict and controls are resolved. |
+| `OD-PHA-08` | Whether offline Pharmacy dispensing is supported and its stock-reconciliation model. | Product Owner + Pharmacy Lead + Architect | Keep offline dispensing disabled. |
+| `OD-SYN-QUEUE-01` | Provisional ticket format, official numbering and duplicate check-in policy. | Product Owner + Appointment/Queue Lead | Use device-specific provisional IDs in the implementation design; obtain approval before production. |
+| `OD-SYN-CONFLICT-01` | Which roles may resolve each conflict type and what evidence/reasons are mandatory. | Product Owner + Service Leads + Security | Keep conflicts pending; do not auto-approve business discrepancies. |
 
 ## 11. Release recommendation
 
 For the first production release, the recommended policy is:
 
--   **Payments:** Online only. Do not support offline payment
-    transactions until offline cash handling is approved.
+-   **Payments:** Mobile Money and Orange Money remain online-only. Offline cash is in scope, but do not persist a local payment transaction until SRS-INT-32 and reconciliation controls are resolved and approved.
 -   **Medicine dispensing:** Online only. Do not risk inconsistent stock
     across disconnected devices.
 -   **Queue numbers:** Support offline issuance using device-specific
@@ -517,42 +384,17 @@ financial and inventory risks.
 
 ## 12. Source traceability
 
-  -----------------------------------------------------------------------
-  Source                  Requirement / section   Used for
-  ----------------------- ----------------------- -----------------------
-  ClinicCare FRS v1.0     Section 5.10, FR-SYN-02 Offline queue-number
-                                                  issuance
-
-  ClinicCare FRS v1.0     Section 5.10, FR-SYN-05 Offline electronic
-                                                  payment restriction and
-                                                  conditional cash
-                                                  recording
-
-  ClinicCare FRS v1.0     Section 5.10, FR-SYN-06 Synchronisation within
-                                                  60 seconds after
-                                                  connectivity
-                                                  restoration
-
-  ClinicCare FRS v1.0     Section 5.10, FR-SYN-07 Timestamp order and
-                                                  causal ordering
-
-  ClinicCare FRS v1.0     Section 5.10, FR-SYN-08 Idempotency
-
-  ClinicCare FRS v1.0     Section 5.10, FR-SYN-09 Conflict detection and
-                                                  no silent overwrite
-
-  ClinicCare SRS v1.0     Section 7               Offline storage,
-                                                  synchronisation and
-                                                  conflict handling
-
-  ClinicCare SRS v1.0     Section 14, SRS-BRL-05  Pharmacy stock
-                                                  protection and partial
-                                                  dispensing
-
-  ClinicCare Pharmacy     OD-PHA-08               Unresolved offline
-  consolidated                                    dispensing scope and
-  specification                                   reconciliation decision
-  -----------------------------------------------------------------------
+| Source | Requirement / section | Used for |
+| --- | --- | --- |
+| ClinicCare FRS v1.0 | Section 5.10, FR-SYN-02 | Offline queue-number issuance. |
+| ClinicCare FRS v1.0 | Section 5.10, FR-SYN-05 | Offline electronic-payment restriction and conditional cash recording. |
+| ClinicCare FRS v1.0 | Section 5.10, FR-SYN-06 | Synchronisation within 60 seconds after connectivity restoration. |
+| ClinicCare FRS v1.0 | Section 5.10, FR-SYN-07 | Timestamp order and causal ordering. |
+| ClinicCare FRS v1.0 | Section 5.10, FR-SYN-08 | Idempotency. |
+| ClinicCare FRS v1.0 | Section 5.10, FR-SYN-09 | Conflict detection and no silent overwrite. |
+| ClinicCare SRS v1.0 | Section 7 | Offline storage, synchronisation and conflict handling. |
+| ClinicCare SRS v1.0 | Section 14, SRS-BRL-05 | Pharmacy stock protection and partial dispensing. |
+| ClinicCare Pharmacy consolidated specification | OD-PHA-08 | Unresolved offline dispensing scope and reconciliation decision. |
 
 ------------------------------------------------------------------------
 

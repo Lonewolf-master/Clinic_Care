@@ -30,8 +30,8 @@ env:
   PREVIOUS_MARKER: .clinic-care-release.previous
 
 jobs:
-  test-patient-service:
-    name: Test PatientService
+  test-platform-services:
+    name: Test all platform services
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -42,36 +42,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: enterprise-platform/services/PatientService/package-lock.json
+          cache-dependency-path: enterprise-platform/package-lock.json
 
-      - name: Install PatientService dependencies
-        working-directory: enterprise-platform/services/PatientService
-        run: npm ci --workspaces=false
+      - name: Install platform dependencies
+        working-directory: enterprise-platform
+        run: npm ci
 
-      - name: Run PatientService tests
-        working-directory: enterprise-platform/services/PatientService
-        run: npm test
-
-  test-maternity-service:
-    name: Test maternity-service
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: enterprise-platform/services/maternity-service/package-lock.json
-
-      - name: Install maternity-service dependencies
-        working-directory: enterprise-platform/services/maternity-service
-        run: npm ci --workspaces=false
-
-      - name: Run maternity-service tests
-        working-directory: enterprise-platform/services/maternity-service
+      - name: Run all backend workspace tests
+        working-directory: enterprise-platform
         run: npm test
 
   deploy:
@@ -83,7 +61,7 @@ jobs:
     # here. The first step of this job re-reads the tip of main and fails
     # closed, before any image build, migration, or host access.
     if: github.ref == 'refs/heads/main'
-    needs: [test-patient-service, test-maternity-service]
+    needs: [test-platform-services]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -195,6 +173,76 @@ jobs:
           cache-from: type=gha,scope=maternity-service
           cache-to: type=gha,mode=max,scope=maternity-service
 
+      - name: Build and push Appointment Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/appointment-service
+          file: ./enterprise-platform/services/appointment-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-appointment-service:${{ github.sha }}
+          cache-from: type=gha,scope=appointment-service
+          cache-to: type=gha,mode=max,scope=appointment-service
+
+      - name: Build and push Pharmacy Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/pharmacy-service
+          file: ./enterprise-platform/services/pharmacy-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-pharmacy-service:${{ github.sha }}
+          cache-from: type=gha,scope=pharmacy-service
+          cache-to: type=gha,mode=max,scope=pharmacy-service
+
+      - name: Build and push Billing Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/billing-service
+          file: ./enterprise-platform/services/billing-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-billing-service:${{ github.sha }}
+          cache-from: type=gha,scope=billing-service
+          cache-to: type=gha,mode=max,scope=billing-service
+
+      - name: Build and push Reporting Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/reporting-service
+          file: ./enterprise-platform/services/reporting-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-reporting-service:${{ github.sha }}
+          cache-from: type=gha,scope=reporting-service
+          cache-to: type=gha,mode=max,scope=reporting-service
+
+      - name: Build and push Notification Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/notification-service
+          file: ./enterprise-platform/services/notification-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-notification-service:${{ github.sha }}
+          cache-from: type=gha,scope=notification-service
+          cache-to: type=gha,mode=max,scope=notification-service
+
+      - name: Build and push Laboratory Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/laboratory-service
+          file: ./enterprise-platform/services/laboratory-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-laboratory-service:${{ github.sha }}
+          cache-from: type=gha,scope=laboratory-service
+          cache-to: type=gha,mode=max,scope=laboratory-service
+
+      - name: Build and push Clinical Service image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./enterprise-platform/services/clinical-service
+          file: ./enterprise-platform/services/clinical-service/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-clinical-service:${{ github.sha }}
+          cache-from: type=gha,scope=clinical-service
+          cache-to: type=gha,mode=max,scope=clinical-service
+
       - name: Build and push Frontend image
         uses: docker/build-push-action@v6
         with:
@@ -216,6 +264,8 @@ jobs:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
           POSTGRES_PASSWORD: ${{ secrets.PROD_POSTGRES_PASSWORD }}
+          DATABASE_RUNTIME_PASSWORD: ${{ secrets.PROD_DATABASE_RUNTIME_PASSWORD }}
+          DATABASE_MIGRATION_PASSWORD: ${{ secrets.PROD_DATABASE_MIGRATION_PASSWORD }}
           POSTGRES_DB: ${{ vars.PROD_POSTGRES_DB || 'clinic_care' }}
           POSTGRES_USER: ${{ vars.PROD_POSTGRES_USER || 'clinic' }}
           IDENTITY_DATABASE_URL: ${{ secrets.PROD_IDENTITY_DATABASE_URL }}
@@ -225,28 +275,32 @@ jobs:
           MATERNITY_DATABASE_URL: ${{ secrets.PROD_MATERNITY_DATABASE_URL }}
           MATERNITY_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MATERNITY_MIGRATION_DATABASE_URL }}
           PUBLIC_DOMAIN_VAR: ${{ vars.PROD_PUBLIC_DOMAIN }}
-          IDENTITY_JWT_PRIVATE_KEY: ${{ secrets.PROD_IDENTITY_JWT_PRIVATE_KEY }}
-          IDENTITY_BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME }}
-          IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD }}
-          IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME: ${{ vars.PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME || 'Wisdom' }}
-          IDENTITY_BREVO_API_KEY: ${{ secrets.PROD_IDENTITY_BREVO_API_KEY }}
-          IDENTITY_BREVO_SENDER_EMAIL: ${{ vars.PROD_IDENTITY_BREVO_SENDER_EMAIL }}
-          IDENTITY_BREVO_SENDER_NAME: ${{ vars.PROD_IDENTITY_BREVO_SENDER_NAME || 'ClinicCare' }}
+          JWT_PRIVATE_KEY: ${{ secrets.PROD_JWT_PRIVATE_KEY }}
+          BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_BOOTSTRAP_ADMIN_USERNAME }}
+          BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.PROD_BOOTSTRAP_ADMIN_PASSWORD }}
+          BOOTSTRAP_ADMIN_FULL_NAME: ${{ vars.PROD_BOOTSTRAP_ADMIN_FULL_NAME || 'Wisdom' }}
+          BREVO_API_KEY: ${{ secrets.PROD_BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ vars.PROD_BREVO_SENDER_EMAIL }}
+          BREVO_SENDER_NAME: ${{ vars.PROD_BREVO_SENDER_NAME || 'ClinicCare' }}
           # WhatsSMS.io (SMS/WhatsApp/OTP)
-          IDENTITY_WHATSSMS_API_SECRET: ${{ secrets.PROD_IDENTITY_WHATSSMS_API_SECRET }}
-          IDENTITY_WHATSSMS_API_URL: ${{ vars.PROD_IDENTITY_WHATSSMS_API_URL || 'https://app.whatssms.io/api' }}
-          IDENTITY_WHATSSMS_SMS_MODE: ${{ vars.PROD_IDENTITY_WHATSSMS_SMS_MODE || 'devices' }}
-          IDENTITY_WHATSSMS_SIM: ${{ vars.PROD_IDENTITY_WHATSSMS_SIM || '1' }}
-          IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID: ${{ vars.PROD_IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID }}
-          IDENTITY_INVITATION_BASE_URL: ${{ vars.PROD_IDENTITY_INVITATION_BASE_URL }}
-          IDENTITY_CLOUDINARY_CLOUD_NAME: ${{ vars.PROD_IDENTITY_CLOUDINARY_CLOUD_NAME }}
-          IDENTITY_CLOUDINARY_API_KEY: ${{ secrets.PROD_IDENTITY_CLOUDINARY_API_KEY }}
-          IDENTITY_CLOUDINARY_API_SECRET: ${{ secrets.PROD_IDENTITY_CLOUDINARY_API_SECRET }}
-          IDENTITY_CLOUDINARY_UPLOAD_PRESET: ${{ vars.PROD_IDENTITY_CLOUDINARY_UPLOAD_PRESET || 'cliniccare_profile' }}
-          PATIENT_STAFF_JWT_SECRET: ${{ secrets.PROD_PATIENT_STAFF_JWT_SECRET }}
-          PATIENT_PATIENT_JWT_SECRET: ${{ secrets.PROD_PATIENT_PATIENT_JWT_SECRET }}
-          PATIENT_OTP_HMAC_SECRET: ${{ secrets.PROD_PATIENT_OTP_HMAC_SECRET }}
-          IDENTITY_INTERNAL_SERVICE_TOKEN: ${{ secrets.PROD_IDENTITY_INTERNAL_SERVICE_TOKEN }}
+          WHATSSMS_API_SECRET: ${{ secrets.PROD_WHATSSMS_API_SECRET }}
+          WHATSSMS_API_URL: ${{ vars.PROD_WHATSSMS_API_URL || 'https://app.whatssms.io/api' }}
+          WHATSSMS_SMS_MODE: ${{ vars.PROD_WHATSSMS_SMS_MODE || 'devices' }}
+          WHATSSMS_SIM: ${{ vars.PROD_WHATSSMS_SIM || '1' }}
+          WHATSSMS_WHATSAPP_ACCOUNT_ID: ${{ vars.PROD_WHATSSMS_WHATSAPP_ACCOUNT_ID }}
+          INVITATION_BASE_URL: ${{ vars.PROD_INVITATION_BASE_URL }}
+          CLOUDINARY_CLOUD_NAME: ${{ vars.PROD_CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.PROD_CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.PROD_CLOUDINARY_API_SECRET }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ vars.PROD_CLOUDINARY_UPLOAD_PRESET || 'cliniccare_profile' }}
+          STAFF_JWT_SECRET: ${{ secrets.PROD_STAFF_JWT_SECRET }}
+          PATIENT_JWT_SECRET: ${{ secrets.PROD_PATIENT_JWT_SECRET }}
+          OTP_HMAC_SECRET: ${{ secrets.PROD_OTP_HMAC_SECRET }}
+          INTERNAL_SERVICE_TOKEN: ${{ secrets.PROD_INTERNAL_SERVICE_TOKEN }}
+          INTERNAL_EVENT_TOKEN: ${{ secrets.PROD_INTERNAL_EVENT_TOKEN }}
+          CLINICAL_PHI_ENCRYPTION_KEY: ${{ secrets.PROD_CLINICAL_PHI_ENCRYPTION_KEY }}
+          LAB_PHI_ENCRYPTION_KEY: ${{ secrets.PROD_LAB_PHI_ENCRYPTION_KEY }}
+          SMS_RECIPIENT_ENCRYPTION_KEY: ${{ secrets.PROD_SMS_RECIPIENT_ENCRYPTION_KEY }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -301,82 +355,82 @@ jobs:
           if os.environ["POSTGRES_USER"] in usernames:
               raise SystemExit("Application database URLs must not use the PostgreSQL bootstrap role")
           PY
-          if [[ -z "$IDENTITY_JWT_PRIVATE_KEY" || -z "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME" || -z "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" ]]; then
-            echo "::error::Set PROD_IDENTITY_JWT_PRIVATE_KEY, PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME, and PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD repository secrets."
+          if [[ -z "$JWT_PRIVATE_KEY" || -z "$BOOTSTRAP_ADMIN_USERNAME" || -z "$BOOTSTRAP_ADMIN_PASSWORD" ]]; then
+            echo "::error::Set PROD_JWT_PRIVATE_KEY, PROD_BOOTSTRAP_ADMIN_USERNAME, and PROD_BOOTSTRAP_ADMIN_PASSWORD repository secrets."
             exit 1
           fi
-          if [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME" =~ ^[a-z0-9_]{4,50}$ ]]; then
-            echo "::error::PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME must be 4-50 lowercase letters, digits, or underscores."
+          if [[ ! "$BOOTSTRAP_ADMIN_USERNAME" =~ ^[a-z0-9_]{4,50}$ ]]; then
+            echo "::error::PROD_BOOTSTRAP_ADMIN_USERNAME must be 4-50 lowercase letters, digits, or underscores."
             exit 1
           fi
-          if [[ ${#IDENTITY_BOOTSTRAP_ADMIN_PASSWORD} -lt 8 ]] || \
-             [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" =~ [A-Z] ]] || \
-             [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" =~ [0-9] ]] || \
-             [[ ! "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" =~ [^[:alnum:]] ]]; then
-            echo "::error::PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters and include uppercase, digit, and special characters."
+          if [[ ${#BOOTSTRAP_ADMIN_PASSWORD} -lt 8 ]] || \
+             [[ ! "$BOOTSTRAP_ADMIN_PASSWORD" =~ [A-Z] ]] || \
+             [[ ! "$BOOTSTRAP_ADMIN_PASSWORD" =~ [0-9] ]] || \
+             [[ ! "$BOOTSTRAP_ADMIN_PASSWORD" =~ [^[:alnum:]] ]]; then
+            echo "::error::PROD_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters and include uppercase, digit, and special characters."
             exit 1
           fi
-          if [[ -z "$IDENTITY_BREVO_API_KEY" || -z "$IDENTITY_BREVO_SENDER_EMAIL" ]]; then
-            echo "::error::Set PROD_IDENTITY_BREVO_API_KEY and PROD_IDENTITY_BREVO_SENDER_EMAIL in the production environment."
+          if [[ -z "$BREVO_API_KEY" || -z "$BREVO_SENDER_EMAIL" ]]; then
+            echo "::error::Set PROD_BREVO_API_KEY and PROD_BREVO_SENDER_EMAIL in the production environment."
             exit 1
           fi
-          if [[ -z "$PATIENT_STAFF_JWT_SECRET" || -z "$PATIENT_PATIENT_JWT_SECRET" || -z "$PATIENT_OTP_HMAC_SECRET" ]]; then
-            echo "::error::Set PROD_PATIENT_STAFF_JWT_SECRET, PROD_PATIENT_PATIENT_JWT_SECRET, and PROD_PATIENT_OTP_HMAC_SECRET in the production environment."
+          if [[ -z "$STAFF_JWT_SECRET" || -z "$PATIENT_JWT_SECRET" || -z "$OTP_HMAC_SECRET" ]]; then
+            echo "::error::Set PROD_STAFF_JWT_SECRET, PROD_PATIENT_JWT_SECRET, and PROD_OTP_HMAC_SECRET in the production environment."
             exit 1
           fi
-          if [[ ! "$IDENTITY_INTERNAL_SERVICE_TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "::error::Set PROD_IDENTITY_INTERNAL_SERVICE_TOKEN to 32 random bytes encoded as 64 hexadecimal characters."
+          if [[ ! "$INTERNAL_SERVICE_TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Set PROD_INTERNAL_SERVICE_TOKEN to 32 random bytes encoded as 64 hexadecimal characters."
             exit 1
           fi
-          if [[ ! "$PATIENT_STAFF_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
-                ! "$PATIENT_PATIENT_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
-                ! "$PATIENT_OTP_HMAC_SECRET" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "::error::PatientService secrets must each be 64 hexadecimal characters (32 random bytes)."
+          if [[ ! "$STAFF_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
+                ! "$PATIENT_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
+                ! "$OTP_HMAC_SECRET" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Staff, patient, and OTP secrets must each be 64 hexadecimal characters (32 random bytes)."
             exit 1
           fi
-          if [[ "$PATIENT_STAFF_JWT_SECRET" == "$PATIENT_PATIENT_JWT_SECRET" || \
-                "$PATIENT_STAFF_JWT_SECRET" == "$PATIENT_OTP_HMAC_SECRET" || \
-                "$PATIENT_PATIENT_JWT_SECRET" == "$PATIENT_OTP_HMAC_SECRET" ]]; then
-            echo "::error::PatientService secrets must be distinct."
+          if [[ "$STAFF_JWT_SECRET" == "$PATIENT_JWT_SECRET" || \
+                "$STAFF_JWT_SECRET" == "$OTP_HMAC_SECRET" || \
+                "$PATIENT_JWT_SECRET" == "$OTP_HMAC_SECRET" ]]; then
+            echo "::error::Staff, patient, and OTP secrets must be distinct."
             exit 1
           fi
 
           if [[ -n "$PUBLIC_DOMAIN_VAR" ]]; then
             PUBLIC_DOMAIN="$PUBLIC_DOMAIN_VAR"
-          elif [[ -n "$IDENTITY_INVITATION_BASE_URL" && "$IDENTITY_INVITATION_BASE_URL" != "https://sslip.io" && "$IDENTITY_INVITATION_BASE_URL" != "https://sslip.io/" ]]; then
-            PUBLIC_DOMAIN="$(python3 -c 'import os; from urllib.parse import urlparse; print(urlparse(os.environ["IDENTITY_INVITATION_BASE_URL"]).hostname or "")')"
+          elif [[ -n "$INVITATION_BASE_URL" && "$INVITATION_BASE_URL" != "https://sslip.io" && "$INVITATION_BASE_URL" != "https://sslip.io/" ]]; then
+            PUBLIC_DOMAIN="$(python3 -c 'import os; from urllib.parse import urlparse; print(urlparse(os.environ["INVITATION_BASE_URL"]).hostname or "")')"
           elif [[ "$VM_HOST" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
             PUBLIC_DOMAIN="${VM_HOST}.sslip.io"
           else
             PUBLIC_DOMAIN="$VM_HOST"
           fi
 
-          if [[ -z "$IDENTITY_INVITATION_BASE_URL" || "$IDENTITY_INVITATION_BASE_URL" == "https://sslip.io" || "$IDENTITY_INVITATION_BASE_URL" == "https://sslip.io/" ]]; then
-            IDENTITY_INVITATION_BASE_URL="https://${PUBLIC_DOMAIN}"
+          if [[ -z "$INVITATION_BASE_URL" || "$INVITATION_BASE_URL" == "https://sslip.io" || "$INVITATION_BASE_URL" == "https://sslip.io/" ]]; then
+            INVITATION_BASE_URL="https://${PUBLIC_DOMAIN}"
           fi
 
-          python3 -c 'import os; from urllib.parse import urlparse; u=urlparse(os.environ["IDENTITY_INVITATION_BASE_URL"]); assert u.scheme == "https" and u.hostname and not u.username and not u.password and not u.query and not u.fragment, "PROD_IDENTITY_INVITATION_BASE_URL must be an HTTPS origin without credentials, query, or fragment"'
+          python3 -c 'import os; from urllib.parse import urlparse; u=urlparse(os.environ["INVITATION_BASE_URL"]); assert u.scheme == "https" and u.hostname and not u.username and not u.password and not u.query and not u.fragment, "PROD_INVITATION_BASE_URL must be an HTTPS origin without credentials, query, or fragment"'
 
-          identity_jwt_private_key_normalized="$(printf '%s' "$IDENTITY_JWT_PRIVATE_KEY" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace("\\n", "\n"))')"
-          identity_jwt_private_key="${identity_jwt_private_key_normalized//$'\n'/\\n}"
-          identity_jwt_public_key="$(printf '%s' "$identity_jwt_private_key_normalized" | openssl pkey -pubout 2>/dev/null)"
-          identity_jwt_public_key_env="${identity_jwt_public_key//$'\n'/\\n}"
+          jwt_private_key_normalized="$(printf '%s' "$JWT_PRIVATE_KEY" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read().replace("\\n", "\n"))')"
+          jwt_private_key="${jwt_private_key_normalized//$'\n'/\\n}"
+          jwt_public_key="$(printf '%s' "$jwt_private_key_normalized" | openssl pkey -pubout 2>/dev/null)"
+          jwt_public_key_env="${jwt_public_key//$'\n'/\\n}"
           postgres_password_env="$(printf '%s' "$POSTGRES_PASSWORD" | sed 's/[$]/&&/g')"
-          identity_bootstrap_password="$(printf '%s' "$IDENTITY_BOOTSTRAP_ADMIN_PASSWORD" | sed 's/[$]/&&/g')"
-          identity_brevo_api_key="$(printf '%s' "$IDENTITY_BREVO_API_KEY" | sed 's/[$]/&&/g')"
-          identity_brevo_sender_email="$(printf '%s' "$IDENTITY_BREVO_SENDER_EMAIL" | sed 's/[$]/&&/g')"
-          identity_brevo_sender_name="$(printf '%s' "$IDENTITY_BREVO_SENDER_NAME" | sed 's/[$]/&&/g')"
+          bootstrap_password="$(printf '%s' "$BOOTSTRAP_ADMIN_PASSWORD" | sed 's/[$]/&&/g')"
+          brevo_api_key="$(printf '%s' "$BREVO_API_KEY" | sed 's/[$]/&&/g')"
+          brevo_sender_email="$(printf '%s' "$BREVO_SENDER_EMAIL" | sed 's/[$]/&&/g')"
+          brevo_sender_name="$(printf '%s' "$BREVO_SENDER_NAME" | sed 's/[$]/&&/g')"
           # WhatsSMS.io
-          identity_whatssms_api_secret="$(printf '%s' "$IDENTITY_WHATSSMS_API_SECRET" | sed 's/[$]/&&/g')"
-          identity_whatssms_api_url="$(printf '%s' "$IDENTITY_WHATSSMS_API_URL" | sed 's/[$]/&&/g')"
-          identity_whatssms_sms_mode="$(printf '%s' "$IDENTITY_WHATSSMS_SMS_MODE" | sed 's/[$]/&&/g')"
-          identity_whatssms_sim="$(printf '%s' "$IDENTITY_WHATSSMS_SIM" | sed 's/[$]/&&/g')"
-          identity_whatssms_whatsapp_account_id="$(printf '%s' "$IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID" | sed 's/[$]/&&/g')"
-          identity_invitation_base_url="$(printf '%s' "$IDENTITY_INVITATION_BASE_URL" | sed 's/[$]/&&/g')"
-          identity_cloudinary_cloud_name="$(printf '%s' "$IDENTITY_CLOUDINARY_CLOUD_NAME" | sed 's/[$]/&&/g')"
-          identity_cloudinary_api_key="$(printf '%s' "$IDENTITY_CLOUDINARY_API_KEY" | sed 's/[$]/&&/g')"
-          identity_cloudinary_api_secret="$(printf '%s' "$IDENTITY_CLOUDINARY_API_SECRET" | sed 's/[$]/&&/g')"
-          identity_cloudinary_upload_preset="$(printf '%s' "$IDENTITY_CLOUDINARY_UPLOAD_PRESET" | sed 's/[$]/&&/g')"
+          whatssms_api_secret="$(printf '%s' "$WHATSSMS_API_SECRET" | sed 's/[$]/&&/g')"
+          whatssms_api_url="$(printf '%s' "$WHATSSMS_API_URL" | sed 's/[$]/&&/g')"
+          whatssms_sms_mode="$(printf '%s' "$WHATSSMS_SMS_MODE" | sed 's/[$]/&&/g')"
+          whatssms_sim="$(printf '%s' "$WHATSSMS_SIM" | sed 's/[$]/&&/g')"
+          whatssms_whatsapp_account_id="$(printf '%s' "$WHATSSMS_WHATSAPP_ACCOUNT_ID" | sed 's/[$]/&&/g')"
+          invitation_base_url="$(printf '%s' "$INVITATION_BASE_URL" | sed 's/[$]/&&/g')"
+          cloudinary_cloud_name="$(printf '%s' "$CLOUDINARY_CLOUD_NAME" | sed 's/[$]/&&/g')"
+          cloudinary_api_key="$(printf '%s' "$CLOUDINARY_API_KEY" | sed 's/[$]/&&/g')"
+          cloudinary_api_secret="$(printf '%s' "$CLOUDINARY_API_SECRET" | sed 's/[$]/&&/g')"
+          cloudinary_upload_preset="$(printf '%s' "$CLOUDINARY_UPLOAD_PRESET" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -387,35 +441,41 @@ jobs:
             printf 'POSTGRES_DB=%s\n' "$POSTGRES_DB"
             printf 'POSTGRES_USER=%s\n' "$POSTGRES_USER"
             printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password_env"
+            printf 'DATABASE_RUNTIME_PASSWORD=%s\n' "$DATABASE_RUNTIME_PASSWORD"
+            printf 'DATABASE_MIGRATION_PASSWORD=%s\n' "$DATABASE_MIGRATION_PASSWORD"
             printf 'IDENTITY_DATABASE_URL=%s\n' "$IDENTITY_DATABASE_URL"
             printf 'IDENTITY_MIGRATION_DATABASE_URL=%s\n' "$IDENTITY_MIGRATION_DATABASE_URL"
-            printf 'IDENTITY_JWT_PRIVATE_KEY=%s\n' "$identity_jwt_private_key"
-            printf 'IDENTITY_JWT_PUBLIC_KEY=%s\n' "$identity_jwt_public_key_env"
-            printf 'IDENTITY_BOOTSTRAP_ADMIN_USERNAME=%s\n' "$IDENTITY_BOOTSTRAP_ADMIN_USERNAME"
-            printf 'IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$identity_bootstrap_password"
-            printf 'IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME=%s\n' "$IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME"
-            printf 'IDENTITY_BREVO_API_KEY=%s\n' "$identity_brevo_api_key"
-            printf 'IDENTITY_BREVO_SENDER_EMAIL=%s\n' "$identity_brevo_sender_email"
-            printf 'IDENTITY_BREVO_SENDER_NAME=%s\n' "$identity_brevo_sender_name"
+            printf 'JWT_PRIVATE_KEY=%s\n' "$jwt_private_key"
+            printf 'JWT_PUBLIC_KEY=%s\n' "$jwt_public_key_env"
+            printf 'BOOTSTRAP_ADMIN_USERNAME=%s\n' "$BOOTSTRAP_ADMIN_USERNAME"
+            printf 'BOOTSTRAP_ADMIN_PASSWORD=%s\n' "$bootstrap_password"
+            printf 'BOOTSTRAP_ADMIN_FULL_NAME=%s\n' "$BOOTSTRAP_ADMIN_FULL_NAME"
+            printf 'BREVO_API_KEY=%s\n' "$brevo_api_key"
+            printf 'BREVO_SENDER_EMAIL=%s\n' "$brevo_sender_email"
+            printf 'BREVO_SENDER_NAME=%s\n' "$brevo_sender_name"
             # WhatsSMS.io
-            printf 'IDENTITY_WHATSSMS_API_SECRET=%s\n' "$identity_whatssms_api_secret"
-            printf 'IDENTITY_WHATSSMS_API_URL=%s\n' "$identity_whatssms_api_url"
-            printf 'IDENTITY_WHATSSMS_SMS_MODE=%s\n' "$identity_whatssms_sms_mode"
-            printf 'IDENTITY_WHATSSMS_SIM=%s\n' "$identity_whatssms_sim"
-            printf 'IDENTITY_WHATSSMS_WHATSAPP_ACCOUNT_ID=%s\n' "$identity_whatssms_whatsapp_account_id"
-            printf 'IDENTITY_INVITATION_BASE_URL=%s\n' "$identity_invitation_base_url"
+            printf 'WHATSSMS_API_SECRET=%s\n' "$whatssms_api_secret"
+            printf 'WHATSSMS_API_URL=%s\n' "$whatssms_api_url"
+            printf 'WHATSSMS_SMS_MODE=%s\n' "$whatssms_sms_mode"
+            printf 'WHATSSMS_SIM=%s\n' "$whatssms_sim"
+            printf 'WHATSSMS_WHATSAPP_ACCOUNT_ID=%s\n' "$whatssms_whatsapp_account_id"
+            printf 'INVITATION_BASE_URL=%s\n' "$invitation_base_url"
             printf 'PATIENT_DATABASE_URL=%s\n' "$PATIENT_DATABASE_URL"
             printf 'PATIENT_MIGRATION_DATABASE_URL=%s\n' "$PATIENT_MIGRATION_DATABASE_URL"
             printf 'MATERNITY_DATABASE_URL=%s\n' "$MATERNITY_DATABASE_URL"
             printf 'MATERNITY_MIGRATION_DATABASE_URL=%s\n' "$MATERNITY_MIGRATION_DATABASE_URL"
-            printf 'PATIENT_STAFF_JWT_SECRET=%s\n' "$PATIENT_STAFF_JWT_SECRET"
-            printf 'PATIENT_PATIENT_JWT_SECRET=%s\n' "$PATIENT_PATIENT_JWT_SECRET"
-            printf 'PATIENT_OTP_HMAC_SECRET=%s\n' "$PATIENT_OTP_HMAC_SECRET"
-            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$IDENTITY_INTERNAL_SERVICE_TOKEN"
-            printf 'IDENTITY_CLOUDINARY_CLOUD_NAME=%s\n' "$identity_cloudinary_cloud_name"
-            printf 'IDENTITY_CLOUDINARY_API_KEY=%s\n' "$identity_cloudinary_api_key"
-            printf 'IDENTITY_CLOUDINARY_API_SECRET=%s\n' "$identity_cloudinary_api_secret"
-            printf 'IDENTITY_CLOUDINARY_UPLOAD_PRESET=%s\n' "$identity_cloudinary_upload_preset"
+            printf 'STAFF_JWT_SECRET=%s\n' "$STAFF_JWT_SECRET"
+            printf 'PATIENT_JWT_SECRET=%s\n' "$PATIENT_JWT_SECRET"
+            printf 'OTP_HMAC_SECRET=%s\n' "$OTP_HMAC_SECRET"
+            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$INTERNAL_SERVICE_TOKEN"
+            printf 'INTERNAL_EVENT_TOKEN=%s\n' "$INTERNAL_EVENT_TOKEN"
+            printf 'CLINICAL_PHI_ENCRYPTION_KEY=%s\n' "$CLINICAL_PHI_ENCRYPTION_KEY"
+            printf 'LAB_PHI_ENCRYPTION_KEY=%s\n' "$LAB_PHI_ENCRYPTION_KEY"
+            printf 'SMS_RECIPIENT_ENCRYPTION_KEY=%s\n' "$SMS_RECIPIENT_ENCRYPTION_KEY"
+            printf 'CLOUDINARY_CLOUD_NAME=%s\n' "$cloudinary_cloud_name"
+            printf 'CLOUDINARY_API_KEY=%s\n' "$cloudinary_api_key"
+            printf 'CLOUDINARY_API_SECRET=%s\n' "$cloudinary_api_secret"
+            printf 'CLOUDINARY_UPLOAD_PRESET=%s\n' "$cloudinary_upload_preset"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
@@ -559,6 +619,56 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps maternity-migrator"
+
+      - name: Run AppointmentService migrations
+        id: appointment_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps appointment-migrator"
+
+      - name: Run PharmacyService migrations
+        id: pharmacy_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps pharmacy-migrator"
+
+      - name: Run ClinicalService migrations
+        id: clinical_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps clinical-migrator"
+
+      - name: Run LaboratoryService migrations
+        id: laboratory_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps laboratory-migrator"
+
+      - name: Run ReportingService migrations
+        id: reporting_migration
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps reporting-migrator"
 
       - name: Restore shared services after maternity-service migration failure
         if: ${{ always() && steps.patient_migration.outcome == 'success' && (steps.maternity_migration.outcome == 'failure' || steps.maternity_migration.outcome == 'cancelled') }}

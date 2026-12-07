@@ -19,8 +19,8 @@ export function loadConfig(env = process.env) {
     throw new Error('DATABASE_URL must use PostgreSQL.');
   }
   const sslMode = databaseUrlParsed.searchParams.get('sslmode');
-  if (nodeEnv === 'production' && sslMode !== 'require') {
-    throw new Error('DATABASE_URL must retain sslmode=require in production.');
+  if (nodeEnv !== 'development' && sslMode !== 'require') {
+    throw new Error('DATABASE_URL must retain sslmode=require outside local development.');
   }
 
   const docsEnabled = env.API_DOCS_ENABLED === undefined

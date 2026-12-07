@@ -44,60 +44,30 @@ the Clinical Lead before the relevant validation or alert is activated.
 
 ## 3. Standards recommended by area
 
-  -----------------------------------------------------------------------
-  Area                    Recommended authority   ClinicCare
-                                                  implementation
-                                                  direction
-  ----------------------- ----------------------- -----------------------
-  ANC visits and schedule MINSANTE + WHO ANC      Use Cameroon national
-                          guideline               requirements, aligned
-                                                  with WHO's minimum
-                                                  eight-contact model,
-                                                  subject to facility
-                                                  approval
-
-  ANC clinical fields     MINSANTE first; WHO     Capture maternal
-                          recommendations for     history, observations,
-                          gaps                    fetal assessment,
-                                                  screening, preventive
-                                                  care and risk
-                                                  documentation
-
-  ANC numeric ranges      Approved                Configure approved
-                          MINSANTE/facility       limits, units, warning
-                          clinical protocol       thresholds and
-                                                  escalation rules
-
-  Labour monitoring       MINSANTE, with a        Use one approved
-                          decision on WHO Labour  labour-monitoring chart
-                          Care Guide adoption     and its corresponding
-                                                  observation rules
-
-  Delivery outcomes       MINSANTE maternity and  Capture maternal
-                          newborn-care            outcome, complications,
-                          standards + WHO         newborn outcome and
-                          guidance                immediate newborn care
-
-  Clinical                WHO ICD-10 or relevant  Use standardized
-  classifications         updates as adopted      diagnosis and outcome
-                          locally                 codes where applicable
-  -----------------------------------------------------------------------
+| Area | Recommended authority | ClinicCare implementation direction |
+| --- | --- | --- |
+| ANC visits and schedule | MINSANTE + WHO ANC guideline | Use Cameroon national requirements, aligned with WHO's minimum eight-contact model, subject to facility approval. |
+| ANC clinical fields | MINSANTE first; WHO recommendations for gaps | Capture maternal history, observations, fetal assessment, screening, preventive care and risk documentation. |
+| ANC numeric ranges | Approved MINSANTE/facility clinical protocol | Configure approved limits, units, warning thresholds and escalation rules. |
+| Labour monitoring | MINSANTE, with a decision on WHO Labour Care Guide adoption | Use one approved labour-monitoring chart and its corresponding observation rules. |
+| Delivery outcomes | MINSANTE maternity and newborn-care standards + WHO guidance | Capture maternal outcome, complications, newborn outcome and immediate newborn care. |
+| Clinical classifications | WHO ICD-10 or relevant updates as adopted locally | Use standardized diagnosis and outcome codes where applicable. |
 
 ## 4. ANC standards and field coverage
 
 WHO recommends a minimum of eight antenatal care contacts. Its reference
 schedule is:
 
-  Contact   Reference timing
-  --------- ------------------
-  1         Up to 12 weeks
-  2         20 weeks
-  3         26 weeks
-  4         30 weeks
-  5         34 weeks
-  6         36 weeks
-  7         38 weeks
-  8         40 weeks
+| Contact | Reference timing |
+| --- | --- |
+| 1 | Up to 12 weeks |
+| 2 | 20 weeks |
+| 3 | 26 weeks |
+| 4 | 30 weeks |
+| 5 | 34 weeks |
+| 6 | 36 weeks |
+| 7 | 38 weeks |
+| 8 | 40 weeks |
 
 Cameroon's MINSANTE *Normes et Standards en SR/PF au Cameroun* (March
 2018) also specifies at least eight ANC contacts and describes core
@@ -187,42 +157,17 @@ foundation, supplemented by WHO guidance.
 
 ### 6.1 Proposed delivery record fields
 
-  -----------------------------------------------------------------------
-  Data group                          Suggested fields
-  ----------------------------------- -----------------------------------
-  Delivery episode                    Pregnancy ID, labour episode ID,
-                                      admission date/time, delivery
-                                      date/time
-
-  Delivery method                     Vaginal, assisted vaginal or
-                                      caesarean, with approved detail
-
-  Birth outcome                       Live birth, stillbirth or other
-                                      clinically approved outcome
-
-  Maternal outcome                    Complications, interventions,
-                                      estimated blood loss if recorded,
-                                      condition after delivery
-
-  Newborn identity                    Newborn ID, sex, birth order,
-                                      singleton or multiple birth
-
-  Newborn assessment                  Birth weight, Apgar at 1 and 5
-                                      minutes, immediate condition and
-                                      resuscitation information where
-                                      applicable
-
-  Placenta and third stage            Placental delivery, completeness
-                                      and approved third-stage management
-                                      details
-
-  Staff                               Attending clinician, midwife/nurse
-                                      and other responsible personnel
-
-  Postpartum follow-up                Maternal and newborn observations,
-                                      complications, referrals and
-                                      follow-up plan
-  -----------------------------------------------------------------------
+| Data group | Suggested fields |
+| --- | --- |
+| Delivery episode | Pregnancy ID, labour episode ID, admission date/time, delivery date/time. |
+| Delivery method | Vaginal, assisted vaginal or caesarean, with approved detail. |
+| Birth outcome | Live birth, stillbirth or other clinically approved outcome. |
+| Maternal outcome | Complications, interventions, estimated blood loss if recorded, condition after delivery. |
+| Newborn identity | Newborn ID, sex, birth order, singleton or multiple birth. |
+| Newborn assessment | Birth weight, Apgar at 1 and 5 minutes, immediate condition and resuscitation information where applicable. |
+| Placenta and third stage | Placental delivery, completeness and approved third-stage management details. |
+| Staff | Attending clinician, midwife/nurse and other responsible personnel. |
+| Postpartum follow-up | Maternal and newborn observations, complications, referrals and follow-up plan. |
 
 For multiple births, each newborn must have a separate newborn record
 linked to the same delivery episode. Do not store multiple newborns in
@@ -238,39 +183,19 @@ values. ClinicCare should use a versioned clinical configuration table.
 
 ### 7.1 Recommended configuration properties
 
-  -----------------------------------------------------------------------
-  Property                            Description
-  ----------------------------------- -----------------------------------
-  Clinical field                      The measurement or observation
-                                      being configured
-
-  Unit                                Approved unit of measurement
-
-  Permitted input range               Clinically approved technical input
-                                      limits
-
-  Normal/reference range              Approved reference interpretation,
-                                      where applicable
-
-  Warning threshold                   Approved threshold requiring
-                                      attention
-
-  Critical threshold                  Approved threshold requiring urgent
-                                      escalation
-
-  Applicable context                  ANC, labour or postpartum
-
-  Gestational context                 Gestational-age context, where
-                                      applicable
-
-  Source                              MINSANTE, WHO or approved facility
-                                      protocol
-
-  Standard version                    Document title, version and
-                                      effective date
-
-  Approval                            Approver, role and approval date
-  -----------------------------------------------------------------------
+| Property | Description |
+| --- | --- |
+| Clinical field | The measurement or observation being configured. |
+| Unit | Approved unit of measurement. |
+| Permitted input range | Clinically approved technical input limits. |
+| Normal/reference range | Approved reference interpretation, where applicable. |
+| Warning threshold | Approved threshold requiring attention. |
+| Critical threshold | Approved threshold requiring urgent escalation. |
+| Applicable context | ANC, labour or postpartum. |
+| Gestational context | Gestational-age context, where applicable. |
+| Source | MINSANTE, WHO or approved facility protocol. |
+| Standard version | Document title, version and effective date. |
+| Approval | Approver, role and approval date. |
 
 ### 7.2 Separate three kinds of validation
 
@@ -305,47 +230,17 @@ they were recorded.
 
 ## 8. Decisions requiring clinical approval
 
-  -----------------------------------------------------------------------------
-  Decision ID       Decision          Proposed direction  Required approval
-  ----------------- ----------------- ------------------- ---------------------
-  OD-MAT-ANC-01     ANC schedule      MINSANTE-aligned,   Clinical Lead
-                                      WHO eight-contact   
-                                      reference model     
-
-  OD-MAT-ANC-02     ANC field         MINSANTE baseline   Obstetric/Maternity
-                    dictionary        plus WHO additions  Lead
-                                      where approved      
-
-  OD-MAT-ANC-03     ANC measurement   Versioned           Clinical Lead
-                    ranges            facility-approved   
-                                      clinical reference  
-                                      table               
-
-  OD-MAT-LAB-01     Partograph versus Evaluate WHO LCG    Clinical Lead
-                    Labour Care Guide adoption; confirm   
-                                      compatibility with  
-                                      applicable national 
-                                      guidance            
-
-  OD-MAT-LAB-02     Labour            Follow the selected Maternity Lead
-                    observation       chart's official    
-                    intervals         instructions        
-
-  OD-MAT-LAB-03     Labour alert      Use only the        Clinical Lead
-                    thresholds        selected chart's    
-                                      approved thresholds 
-
-  OD-MAT-DEL-01     Delivery outcome  MINSANTE-aligned    Maternity Lead
-                    definitions       definitions         
-
-  OD-MAT-DEL-02     Newborn           MINSANTE + WHO      Neonatal/Paediatric
-                    assessment fields newborn-care        Lead
-                                      guidance            
-
-  OD-MAT-DEL-03     Multiple births   Separate newborn    Product Owner +
-                                      records per         Clinical Lead
-                                      delivery            
-  -----------------------------------------------------------------------------
+| Decision ID | Decision | Proposed direction | Required approval |
+| --- | --- | --- | --- |
+| OD-MAT-ANC-01 | ANC schedule | MINSANTE-aligned, WHO eight-contact reference model. | Clinical Lead |
+| OD-MAT-ANC-02 | ANC field dictionary | MINSANTE baseline plus WHO additions where approved. | Obstetric/Maternity Lead |
+| OD-MAT-ANC-03 | ANC measurement ranges | Versioned facility-approved clinical reference table. | Clinical Lead |
+| OD-MAT-LAB-01 | Partograph versus Labour Care Guide | Evaluate WHO LCG adoption; confirm compatibility with applicable national guidance. | Clinical Lead |
+| OD-MAT-LAB-02 | Labour observation intervals | Follow the selected chart's official instructions. | Maternity Lead |
+| OD-MAT-LAB-03 | Labour alert thresholds | Use only the selected chart's approved thresholds. | Clinical Lead |
+| OD-MAT-DEL-01 | Delivery outcome definitions | MINSANTE-aligned definitions. | Maternity Lead |
+| OD-MAT-DEL-02 | Newborn assessment fields | MINSANTE + WHO newborn-care guidance. | Neonatal/Paediatric Lead |
+| OD-MAT-DEL-03 | Multiple births | Separate newborn records per delivery. | Product Owner + Clinical Lead |
 
 ## 9. Implementation recommendation
 

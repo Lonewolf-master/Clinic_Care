@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { URL } from 'node:url';
 import { parseKey } from './auth/secret-box.js';
 
@@ -81,9 +82,33 @@ export function loadConfig(env = process.env) {
   // WhatsSMS.io Configuration (replaces Brevo for SMS/WhatsApp)
   const whatssmsApiSecret = env.WHATSSMS_API_SECRET?.trim() || '';
   const whatssmsApiUrl = env.WHATSSMS_API_URL?.trim() || 'https://app.whatssms.io/api';
+  let whatssmsUrl;
+  try {
+    whatssmsUrl = new URL(whatssmsApiUrl);
+  } catch {
+    throw new Error('WHATSSMS_API_URL must be a valid URL');
+  }
+  const localHttpWhatsSms = nodeEnv !== 'production'
+    && whatssmsUrl.protocol === 'http:'
+    && ['localhost', '127.0.0.1'].includes(whatssmsUrl.hostname)
+    && !whatssmsApiSecret;
+  if ((whatssmsUrl.protocol !== 'https:' && !localHttpWhatsSms)
+    || whatssmsUrl.username || whatssmsUrl.password || whatssmsUrl.search || whatssmsUrl.hash) {
+    throw new Error('WHATSSMS_API_URL must use HTTPS (local HTTP is allowed only without an API secret) and contain no credentials, query, or fragment');
+  }
   const whatssmsSmsMode = oneOf('WHATSSMS_SMS_MODE', env.WHATSSMS_SMS_MODE, ['devices', 'credits'], 'devices');
   const whatssmsSim = env.WHATSSMS_SIM?.trim() || '1';
   const whatssmsWhatsAppAccountId = env.WHATSSMS_WHATSAPP_ACCOUNT_ID?.trim() || '';
+  const brevoApiKey = env.BREVO_API_KEY?.trim() || '';
+  const brevoSenderEmail = env.BREVO_SENDER_EMAIL?.trim() || '';
+  const brevoSenderName = env.BREVO_SENDER_NAME?.trim() || 'ClinicCare';
+  const otpCodeLength = intAtLeast('OTP_CODE_LENGTH', env.OTP_CODE_LENGTH, 6, 6);
+  if (otpCodeLength !== 6) throw new Error('OTP_CODE_LENGTH must be exactly 6');
+  const signingMaterial = pem(env.JWT_PRIVATE_KEY) || jwtSecret;
+  const otpVerifierKey = createHash('sha256')
+    .update('ClinicCare password-reset OTP verifier v1\0')
+    .update(signingMaterial || randomBytes(32))
+    .digest();
 
   // Cloudinary configuration for profile image uploads
   const cloudinaryCloudName = env.CLOUDINARY_CLOUD_NAME?.trim() || '';
@@ -132,6 +157,9 @@ export function loadConfig(env = process.env) {
     whatssmsSmsMode,
     whatssmsSim,
     whatssmsWhatsAppAccountId,
+    brevoApiKey,
+    brevoSenderEmail,
+    brevoSenderName,
     // Cloudinary configuration for profile image uploads
     cloudinary: {
       cloudName: cloudinaryCloudName,
@@ -141,11 +169,12 @@ export function loadConfig(env = process.env) {
     },
     // OTP settings for forgot-password flow
     otp: {
-      codeLength: intAtLeast('OTP_CODE_LENGTH', env.OTP_CODE_LENGTH, 6, 4),
+      codeLength: otpCodeLength,
       ttlSec: intAtLeast('OTP_TTL_SEC', env.OTP_TTL_SEC, 120, 60),
       maxAttempts: intAtLeast('OTP_MAX_ATTEMPTS', env.OTP_MAX_ATTEMPTS, 3, 1),
       maxResends: intAtLeast('OTP_MAX_RESENDS', env.OTP_MAX_RESENDS, 3, 0),
       resetSessionTtlSec: intAtLeast('OTP_RESET_SESSION_TTL_SEC', env.OTP_RESET_SESSION_TTL_SEC, 600, 60),
+      verifierKey: otpVerifierKey,
     },
     // Shared secret for /api/v1/internal/* (X-Internal-Token). Empty = internal endpoints refuse every call.
     internalToken: (() => {

@@ -344,7 +344,7 @@ The system defines six (6) RBAC roles. The table below shows module-level access
 | Patient — Register/Edit |  | ✓ |  |  |  | ✓ |
 | Appointments — View | ✓ | ✓ |  |  | ✓ | ✓ |
 | Appointments — Book/Manage |  | ✓ |  |  |  | ✓ |
-| EMR — Read own patients | ✓ | Read-only |  |  |  | ✓ |
+| EMR — Read own patients | ✓ | Read-only |  |  |  | Open [Clinical approval] |
 | EMR — Write / SOAP notes | ✓ |  |  |  |  |  |
 | Lab — Order tests | ✓ |  |  |  |  |  |
 | Lab — Receive / Enter results |  |  | ✓ |  |  |  |
@@ -353,8 +353,8 @@ The system defines six (6) RBAC roles. The table below shows module-level access
 | Billing — View invoice | ✓ |  |  |  | ✓ | ✓ |
 | Billing — Create invoice |  |  |  |  | ✓ | ✓ |
 | Billing — Process payment |  |  |  |  | ✓ |  |
-| Maternity — Read | ✓ | ✓ |  |  |  | ✓ |
-| Maternity — Write | ✓ | ✓ |  |  |  |  |
+| Maternity — Read | ✓ | ✓ |  |  |  | Open [Clinical approval] |
+| Maternity — Write | ✓ | ✓ |  |  |  | Open [Clinical approval] |
 | Reports — Clinical | ✓ |  |  |  |  | ✓ |
 | Reports — Financial |  |  |  |  |  | ✓ |
 | Reports — Operational |  |  |  |  |  | ✓ |
@@ -363,6 +363,8 @@ The system defines six (6) RBAC roles. The table below shows module-level access
 | Audit Log — View |  |  |  |  |  | ✓ |
 
 Note: "✓" = full access; "Read-only" = read access only; blank = no access. Fine-grained permission rules are defined in Section 4 (FR-IDN) and enforced at the API Gateway level.
+
+Admin access to EMR and ANC records remains unresolved pending clinical approval; the matrix does not grant that access.
 
 ## 3.3 User Workflow Summaries
 
@@ -452,67 +454,50 @@ All functional requirements in this section are preserved from CC-FRS-v1.0 with 
 
 **Sprint:** Sprint 2
 
-**[FR-PAT-01] SHALL** The system SHALL generate a unique patient identifier for every registered patient.
+**[FR-PAT-01] SHALL** The system SHALL allow authenticated Nurse or Admin users to register a patient by capturing required demographic and contact information.
 
-- Trigger: Nurse or Admin submits a new patient registration form.
+- A successful registration creates a patient record and returns its unique patient ID.
+- Registration SHALL fail with a field-specific validation error when required information is missing.
 
-- Format: CC-YYYY-NNNNNN where CC=ClinicCare prefix, YYYY=registration year, NNNNNN=zero-padded sequential number. Final format subject to OD-01.
+**[FR-PAT-02] SHALL** The system SHALL generate a unique, non-repeating, permanent patient identification number for every successfully registered patient.
 
-- Check digit: Algorithm TBD (OD-01). SHALL be validated on input to prevent transcription errors.
+- No two patients may share the same patient ID. The format and check digit remain subject to OD-01.
 
-- Postcondition: Patient record created with status=ACTIVE and unique ID assigned.
+**[FR-PAT-03] SHALL** The system SHALL capture mandatory demographic information: full name, date of birth, biological sex, and registration date.
 
-- Error: If ID generation fails, transaction shall be rolled back and an error logged.
+- Registration SHALL fail if any mandatory field is missing; a specific error message SHALL identify the missing field.
 
-**[FR-PAT-02] SHALL** The system SHALL capture and store core demographic information for each patient.
+**[FR-PAT-04] SHALL** The system SHALL capture optional patient contact information, including phone number, residential address, and emergency contact name and phone.
 
-- Required fields: full name, date of birth, sex, phone number, next of kin name and phone, village/neighbourhood.
+- Optional information is stored when provided and is not required for registration.
 
-- Optional fields: email, national ID number, insurance number (if applicable).
+**[FR-PAT-05] SHALL** The system SHALL allow authenticated users to search for patients by patient ID, full name, phone number, or date of birth.
 
-- Validation: Date of birth must not be in the future. Phone numbers must match Cameroonian format (9 digits, starting with 6 or 2).
+- Search performance and supported matching behavior remain subject to the applicable approved performance requirements.
 
-**[FR-PAT-03] SHALL** The system SHALL support patient photograph capture from the Android tablet camera or file upload.
+**[FR-PAT-06] SHALL** The system SHALL display a list of matching records when a search returns more than one patient.
 
-- Stored format: JPEG, max 2 MB per image.
+- Partial name results SHALL be limited to a configurable maximum.
 
-- Display: Photo shown on patient summary card in all clinical views.
+**[FR-PAT-07] SHALL** The system SHALL detect potential duplicate registrations when a new patient's name and date of birth match an existing record and display a warning before registration proceeds.
 
-**[FR-PAT-04] SHALL** The system SHALL provide a patient search function by name, patient ID, phone number, and date of birth.
+**[FR-PAT-08] SHALL** The system SHALL allow an authorized Nurse or Admin to override a duplicate warning only after explicitly confirming that the new patient is a distinct individual.
 
-- Search SHALL return results within 2 seconds for a patient database of 50,000 records.
+- The override action SHALL be recorded in the audit log.
 
-- Partial name search SHALL be supported (minimum 3 characters).
+**[FR-PAT-09] SHALL** The system SHALL allow authenticated Nurse or Admin users to update non-clinical patient information, including name, contact details, and address.
 
-- Results SHALL show: patient ID, full name, date of birth, photo thumbnail.
+- Previous values SHALL be retained in the audit history.
 
-**[FR-PAT-05] SHALL** The system SHALL generate a printable patient card or wristband barcode for use at the clinic.
+**[FR-PAT-10] SHALL** The system SHALL display the patient's registration date, patient ID, and visit-history summary on the patient detail screen.
 
-- Barcode format: Code 128 or QR code (OD-01 — depends on ID format).
+**[FR-PAT-11] SHALL** The system SHALL prevent deletion of a patient record that has associated clinical, billing, or laboratory records.
 
-- Card content: Patient ID, name, date of birth, barcode.
+**[FR-PAT-12] SHALL** The system SHALL support offline patient registration, storing the record locally with a provisional ID until synchronization assigns the permanent ID.
 
-**[FR-PAT-06] SHALL** The system SHALL detect and flag potential duplicate patient registrations before saving.
+### Proposed patient-management extensions not mapped to FRS v1.0
 
-- Duplicate detection criteria: Same name + date of birth, or same phone number.
-
-- On detection: System SHALL present the existing record(s) and require the registering user to confirm whether to merge, link, or proceed as new.
-
-- Deduplication decision SHALL be recorded in the audit log.
-
-**[FR-PAT-07] SHALL** The system SHALL maintain a complete patient history including all encounters, lab results, prescriptions, and payments.
-
-- History SHALL be accessible to Doctor (all), Nurse (read-only), Cashier (billing view only).
-
-- History SHALL be paginated and sortable by date.
-
-**[FR-PAT-08] SHALL** The system SHALL support patient record deactivation (soft delete) without data loss.
-
-- Deactivated records SHALL remain searchable but be visually distinguished.
-
-- Only Admin role may deactivate a patient record.
-
-- Deactivation reason SHALL be mandatory.
+Patient photograph capture/display and printable patient cards or wristbands are proposed extensions. They are not represented by FR-PAT-03 or FR-PAT-05 and require separate scope approval before being treated as baseline requirements.
 
 ## 4.2 Module M2 — Appointment and Queue Management
 
@@ -606,9 +591,9 @@ All functional requirements in this section are preserved from CC-FRS-v1.0 with 
 
 - Doctor SHALL receive in-app notification when a result is validated (FR-NOT-02).
 
-**[FR-CLN-09] SHALL** The system SHALL prevent editing of a finalised encounter by any user other than the authoring doctor.
+**[FR-CLN-09] SHALL** The system SHALL make a finalised encounter immutable for all users, including the authoring doctor.
 
-- Finalisation is irreversible unless explicitly unlocked by Admin with a mandatory reason recorded in the audit log.
+- An amendment or correction workflow is unresolved. No Admin unlock or direct post-finalisation edit is authorized until that workflow is approved.
 
 ## 4.4 Module M4 — Laboratory Management
 
@@ -878,7 +863,7 @@ All functional requirements in this section are preserved from CC-FRS-v1.0 with 
 
 **[FR-SYN-04] SHALL** The system SHALL detect synchronisation conflicts when the same record has been modified on both the device and the server.
 
-- Conflict resolution strategy: last-write-wins by default for non-clinical fields; clinical fields (SOAP notes, diagnoses) SHALL require manual resolution by the authoring doctor.
+- Conflict resolution: conflicts SHALL be flagged and both local and server versions preserved without silent overwrite. Resolution policy, including precedence and authorized reviewers, remains open pending approval; no last-write-wins or manual-resolution policy is prescribed here.
 
 - Conflicts SHALL be logged in the audit trail.
 
@@ -1085,7 +1070,7 @@ Each microservice exposes a REST API consumed by the API Gateway and by other se
 | Lab result entry | Full | Stored locally; clinical notified on sync |
 | Queue management | Read-only cache | Real-time queue requires connectivity |
 | Mobile Money payment | NOT SUPPORTED | Requires internet to MTN/Orange API |
-| Cash payment recording | Partial | Can record locally; full reconciliation on sync |
+| Cash payment recording | Conditional; not approved | SRS-INT-32 prohibits local payment-transaction storage until the offline-cash decision is approved. |
 | SMS dispatch | NOT SUPPORTED | Requires internet to SMS gateway |
 | Report generation | NOT SUPPORTED | Requires full data on server |
 | User authentication | Limited | Re-authentication requires server; session token extends locally for 8 hours |
@@ -1116,9 +1101,9 @@ Each microservice exposes a REST API consumed by the API Gateway and by other se
 
 ## 7.4 Conflict Resolution
 
-**[SRS-INT-40] SHALL** Non-clinical fields (appointment status, queue position) SHALL use last-write-wins based on server timestamp.
+**[SRS-INT-40] SHALL** Conflicts involving appointment status or queue position SHALL be flagged, and both local and server versions SHALL be preserved without silent overwrite. The conflict-resolution policy and precedence remain open pending authorized approval.
 
-**[SRS-INT-41] SHALL** Clinical narrative fields (SOAP notes, diagnoses) with server-side modifications SHALL surface a manual merge interface to the authoring doctor.
+**[SRS-INT-41] SHALL** Conflicts involving clinical narrative fields, including SOAP notes and diagnoses, SHALL be flagged, and both local and server versions SHALL be preserved without silent overwrite. The resolution workflow and authorized reviewer remain open pending clinical approval.
 
 **[SRS-INT-42] SHALL** Every conflict event SHALL be recorded in the audit log with both the local and server versions preserved.
 
@@ -1161,8 +1146,8 @@ This is a logical data dictionary. It documents field-level specifications for t
 | isActive | Boolean | — | Yes | true | — | No | No | System | Identity Svc |
 | mfaEnabled | Boolean | — | Yes | false (true for ADMIN) | — | No | No | System | Identity Svc |
 | mfaSecret | String | 100 | No | NULL | Encrypted TOTP secret; never exposed in API | No | Yes | System | Identity Svc |
-| failedLoginCount | Integer | — | Yes | 0 | 0–5 | No | No | System | Identity Svc |
-| lockedAt | DateTime | — | No | NULL | Set on 5th failed attempt | No | No | System | Identity Svc |
+| failedLoginCount | Integer | — | Yes | 0 | Legacy state; not incremented; cleared by Identity migration 010 | No | No | System | Identity Svc |
+| lockedAt | DateTime | — | No | NULL | Legacy state; cleared by Identity migration 010; account lockout is not used | No | No | System | Identity Svc |
 | lastLoginAt | DateTime | — | No | NULL | ISO 8601 | No | No | System | Identity Svc |
 | createdAt | DateTime | — | Yes | Now | ISO 8601 | No | No | System | Identity Svc |
 
@@ -1452,13 +1437,14 @@ Non-functional requirements in this section are either preserved from CC-FRS-v1.
 | Service temporarily unavailable | 503 Service Unavailable | ERR_SERVICE_UNAVAILABLE |
 | Database / internal error | 500 Internal Server Error | ERR_INTERNAL |
 | Request timeout | 504 Gateway Timeout | ERR_TIMEOUT |
-| Payment failed (Mobile Money) | 200 with status=FAILED | ERR_PAYMENT_FAILED |
+| Confirmed Mobile Money provider rejection | Payment attempt remains unrecorded; cashier may select another method | ERR_PAYMENT_FAILED |
+| Uncertain Mobile Money provider outcome | Keep pending reconciliation; preserve provider reference; do not permit another method until resolved | ERR_PAYMENT_UNCERTAIN |
 | Duplicate payment callback | 200 (idempotent response) | — |
 | Sync conflict detected | 200 with conflict entries | ERR_SYNC_CONFLICT |
 
 ## 11.3 Specific Error Scenarios
 
-**[SRS-ERR-02] SHALL** On payment initiation failure (network error, provider error), the system SHALL record the failure, set payment status to FAILED, and present the user with a "Retry" option.
+**[SRS-ERR-02] SHALL** When the provider confirms payment rejection, the system SHALL record the confirmed failure and may allow a new attempt. When a network failure occurs after the provider may have accepted the payment, the system SHALL preserve the attempt as uncertain and pending reconciliation, retain its provider reference, SHALL NOT mark it FAILED, and SHALL NOT allow another payment method or retry until reconciliation resolves the outcome.
 
 **[SRS-ERR-03] SHALL** On payment timeout (no confirmation within 10 minutes), the system SHALL set status to TIMED_OUT and alert the Admin for manual reconciliation.
 
@@ -1506,7 +1492,7 @@ Non-functional requirements in this section are either preserved from CC-FRS-v1.
 | SRS-CON-06 | Assumption | Reliable power supply at clinic (or UPS on server) | Server and device availability during operating hours | If false: system unavailability risk; backups at risk | Polyclinic Management | Confirm UPS / generator availability | Proposed |
 | SRS-CON-07 | Dependency | MTN MoMo API credentials and sandbox access | Required for Billing Sprint 5 development | If unavailable: Mobile Money feature delayed to Sprint 7 | Product Owner | Initiate MTN partner application (OD-06) | Proposed |
 | SRS-CON-08 | Dependency | SMS gateway provider selection (OD-05) | Required for Notification Sprint 6 | If unavailable: SMS notifications deferred | Product Owner | Resolve OD-05 by Sprint 4 | Proposed |
-| SRS-CON-09 | Dependency | Patient ID format decision (OD-01) | Required before Sprint 2 — Patient module | Blocks FR-PAT-01, FR-PAT-05, all cross-module links | Product Owner (Dr. Ngwa) | Resolve OD-01 before Sprint 2 | Critical |
+| SRS-CON-09 | Dependency | Patient ID format decision (OD-01) | Required before Sprint 2 — Patient module | Blocks FR-PAT-02 and dependent patient-ID links | Product Owner (Dr. Ngwa) | Resolve OD-01 before Sprint 2 | Critical |
 | SRS-CON-10 | Assumption | Email notification not in scope (TBD) | FR-RPT-05 and SRS-INT-20 conditional on this | If confirmed: email service must be provisioned | Product Owner | Confirm scope in Sprint 1 | Proposed |
 | SRS-CON-11 | Constraint | Budget: 18,000,000 XAF total | Limits infrastructure and third-party services | Scope changes require budget review | Polyclinic Administration | Monitor at each sprint review | Confirmed |
 | SRS-CON-12 | Constraint | 4-developer team, 6-month timeline | Limits parallel development capacity | P3 features may not be delivered in v1 | Product Owner | Manage through MoSCoW prioritisation | Confirmed |
@@ -1516,9 +1502,9 @@ Non-functional requirements in this section are either preserved from CC-FRS-v1.
 
 | **Rule ID** | **Rule Name** | **Description** | **Trigger** | **Condition** | **Expected Outcome** | **Service** | **Related Req.** |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| SRS-BRL-01 | No duplicate patient | Registering a patient with the same name + DOB or same phone as an existing record SHALL trigger a duplicate warning. User must explicitly confirm merge, link, or new record. | New patient form submission | Duplicate criteria met | Warning shown; action recorded in audit log | Patient Svc | FR-PAT-06 |
+| SRS-BRL-01 | No duplicate patient | Registering a patient with the same name and date of birth as an existing record SHALL trigger a duplicate warning. The registering user may explicitly confirm that the new patient is distinct. | New patient form submission | Exact name and date-of-birth match | Warning shown; any override is recorded in the audit log | Patient Svc | FR-PAT-07, FR-PAT-08 |
 | SRS-BRL-02 | Encounter requires patient | An encounter SHALL NOT be created without a valid, active patient record. | Doctor selects patient for consultation | Patient record is ACTIVE | Encounter created linked to patient | Clinical Svc | FR-CLN-01 |
-| SRS-BRL-03 | Finalised encounter is locked | Once an encounter is finalised, its clinical content (SOAP, diagnoses) SHALL be read-only for all users. Unlock requires Admin action with mandatory audit entry. | Encounter finalise action | Encounter status = FINALIZED | Fields locked; Admin-only unlock | Clinical Svc | FR-CLN-09 |
+| SRS-BRL-03 | Finalised encounter is immutable | Once an encounter is finalised, its clinical content (SOAP, diagnoses) SHALL be immutable for all users, including the authoring doctor. Amendment workflow remains unresolved; no Admin unlock is authorized. | Encounter finalise action | Encounter status = FINALIZED | Content remains unchanged; attempted edits are rejected | Clinical Svc | FR-CLN-09 |
 | SRS-BRL-04 | Lab result requires validation | Laboratory results SHALL NOT be released to the clinical team until validated by an authorised laboratory user. | Lab result entry | Result entered, status IN_PROGRESS | Status must reach VALIDATED before clinical notification | Lab Svc | FR-LAB-04 |
 | SRS-BRL-05 | No dispensing with zero stock | Pharmacy SHALL NOT dispense a drug with zero stock quantity. Partial dispensing is permitted when stock > 0. | Pharmacist initiates dispensing | Stock = 0 | Dispensing rejected; error message shown | Pharmacy Svc | FR-PHA-05 |
 | SRS-BRL-06 | Invoice immutable after payment | Once an invoice is fully PAID, its line items SHALL NOT be modified. Corrections require a credit note (a new inverse invoice). | Invoice edit attempt | Status = PAID | Edit rejected; credit note required | Billing Svc | FR-BIL-01 |
@@ -1533,14 +1519,23 @@ Verification methods used in this document: Inspection (I) = review of documenta
 
 | **Req. ID** | **Description (abbreviated)** | **Method** | **Test Case ID [PROPOSED]** | **Preconditions** |
 | --- | --- | --- | --- | --- |
-| FR-PAT-01 | Patient ID generated on registration | T | TC-PAT-001 | Clean test database |
-| FR-PAT-04 | Patient search returns in ≤2s / 50K records | T + A | TC-PAT-004 | Database populated with 50K patients |
-| FR-PAT-06 | Duplicate detection triggers warning | T | TC-PAT-006 | Patient with matching name+DOB exists |
+| FR-PAT-01 | Authenticated registration creates a patient record | T | TC-PAT-001 | Nurse/Admin token; clean test database |
+| FR-PAT-02 | Patient ID is unique and permanent | T | TC-PAT-002 | Clean test database |
+| FR-PAT-03 | Required demographics are validated | T | TC-PAT-003 | Registration payload with missing and complete fields |
+| FR-PAT-04 | Optional contact information is stored when provided | T | TC-PAT-004 | Registration payload with optional contacts |
+| FR-PAT-05 | Patient search accepts the specified identifiers | T | TC-PAT-005 | Patient records for each search key |
+| FR-PAT-06 | Multiple search matches are listed | T | TC-PAT-006 | Search term matches multiple patients |
+| FR-PAT-07 | Exact name/date-of-birth duplicate triggers a warning | T | TC-PAT-007 | Patient with matching name and date of birth exists |
+| FR-PAT-08 | Duplicate override requires explicit confirmation and is audited | T | TC-PAT-008 | Duplicate warning exists |
+| FR-PAT-09 | Non-clinical patient updates preserve prior values in audit history | T | TC-PAT-009 | Existing patient record |
+| FR-PAT-10 | Patient detail includes registration and visit-history summary | T | TC-PAT-010 | Patient with registration and visit history |
+| FR-PAT-11 | Deletion is prevented when dependent records exist | T | TC-PAT-011 | Patient has clinical, billing, or laboratory records |
+| FR-PAT-12 | Offline registration receives a permanent ID on synchronization | T | TC-PAT-012 | Offline registration queue and sync service |
 | FR-APT-01 | Double-booking prevented | T | TC-APT-001 | Doctor schedule with existing appointment |
 | FR-APT-03 | Real-time queue updates | T | TC-APT-003 | Multiple tablets connected; patient checks in |
 | FR-CLN-02 | SOAP note saved and retrieved | T | TC-CLN-002 | Active encounter exists |
 | FR-CLN-03 | ICD-10 lookup functions offline | T | TC-CLN-003 | ICD-10 database bundled; tablet offline |
-| FR-CLN-09 | Finalised encounter locked | T | TC-CLN-009 | Encounter in FINALIZED status |
+| FR-CLN-09 | Finalised encounter immutable for all users | T | TC-CLN-009 | Encounter in FINALIZED status; attempt edits as authoring doctor and Admin |
 | FR-LAB-04 | Results not visible until validated | T | TC-LAB-004 | Result entered; doctor view checked |
 | FR-PHA-05 | Zero-stock dispensing rejected | T | TC-PHA-005 | Drug stock = 0 |
 | FR-BIL-03 | MTN MoMo payment initiated and confirmed | T | TC-BIL-003 | MTN sandbox credentials configured |
@@ -1581,14 +1576,18 @@ This matrix traces every requirement from its source through to its responsible 
 
 | **SRS ID** | **FRS ID** | **Description (abbrev.)** | **Source** | **Module / Service** | **Related Interface / Entity** | **Test Case ID** | **Status** |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| FR-PAT-01 | FR-PAT-01 | Patient ID generation | FRS §10.1 | Patient Svc | Patient entity; clinicId field | TC-PAT-001 | In scope |
-| FR-PAT-02 | FR-PAT-02 | Patient demographics | FRS §10.1 | Patient Svc | Patient entity; mandatory fields | TC-PAT-002 | In scope |
-| FR-PAT-03 | FR-PAT-03 | Patient photograph | FRS §10.1 | Patient Svc | Patient entity; photoUrl | TC-PAT-003 | In scope |
-| FR-PAT-04 | FR-PAT-04 | Patient search | FRS §10.1 | Patient Svc | INT-PAT-03 | TC-PAT-004 | In scope |
-| FR-PAT-05 | FR-PAT-05 | Patient card / barcode | FRS §10.1 | Patient Svc | OD-01 | TC-PAT-005 | Blocked on OD-01 |
-| FR-PAT-06 | FR-PAT-06 | Duplicate detection | FRS §10.1 | Patient Svc | SRS-BRL-01 | TC-PAT-006 | In scope |
-| FR-PAT-07 | FR-PAT-07 | Patient history | FRS §10.1 | Patient Svc | Multiple entity links | TC-PAT-007 | In scope |
-| FR-PAT-08 | FR-PAT-08 | Soft delete | FRS §10.1 | Patient Svc | Patient.status field | TC-PAT-008 | In scope |
+| FR-PAT-01 | FR-PAT-01 | Patient registration | FRS §5.1.5 | Patient Svc | Patient entity; POST /patients | TC-PAT-001 | In scope |
+| FR-PAT-02 | FR-PAT-02 | Unique permanent patient ID | FRS §5.1.5 | Patient Svc | Patient entity; clinicId field | TC-PAT-002 | Blocked on OD-01 |
+| FR-PAT-03 | FR-PAT-03 | Mandatory demographics | FRS §5.1.5 | Patient Svc | Patient entity; required fields | TC-PAT-003 | In scope |
+| FR-PAT-04 | FR-PAT-04 | Optional patient contacts | FRS §5.1.5 | Patient Svc | Patient entity; contact fields | TC-PAT-004 | In scope |
+| FR-PAT-05 | FR-PAT-05 | Search by patient ID, name, phone, or date of birth | FRS §5.1.5 | Patient Svc | INT-PAT-03 | TC-PAT-005 | In scope |
+| FR-PAT-06 | FR-PAT-06 | List multiple search matches | FRS §5.1.5 | Patient Svc | Patient search API | TC-PAT-006 | In scope |
+| FR-PAT-07 | FR-PAT-07 | Duplicate warning on exact name/date-of-birth match | FRS §5.1.5 | Patient Svc | SRS-BRL-01 | TC-PAT-007 | In scope |
+| FR-PAT-08 | FR-PAT-08 | Explicit duplicate-warning override | FRS §5.1.5 | Patient Svc | AuditLog; patient registration | TC-PAT-008 | In scope |
+| FR-PAT-09 | FR-PAT-09 | Update non-clinical patient details | FRS §5.1.5 | Patient Svc | Patient entity; audit history | TC-PAT-009 | In scope |
+| FR-PAT-10 | FR-PAT-10 | Registration details and visit-history summary | FRS §5.1.5 | Patient Svc | Patient detail view | TC-PAT-010 | In scope |
+| FR-PAT-11 | FR-PAT-11 | Prevent deletion with dependent records | FRS §5.1.5 | Patient Svc | Patient entity; dependent records | TC-PAT-011 | In scope |
+| FR-PAT-12 | FR-PAT-12 | Offline registration and provisional ID | FRS §5.1.5 | Patient Svc / Sync Svc | Offline queue; ID mapping | TC-PAT-012 | In scope |
 | FR-APT-01 | FR-APT-01 | Appointment booking | FRS §10.2 | Appointment Svc | INT-APT-01; Appointment entity | TC-APT-001 | In scope |
 | FR-APT-02 | FR-APT-02 | Appointment calendar | FRS §10.2 | Appointment Svc | INT-APT-02 | TC-APT-002 | In scope |
 | FR-APT-03 | FR-APT-03 | Queue management | FRS §10.2 | Appointment Svc | INT-APT-04 | TC-APT-003 | In scope |
@@ -1604,7 +1603,7 @@ This matrix traces every requirement from its source through to its responsible 
 | FR-CLN-06 | FR-CLN-06 | Lab test request | FRS §10.3 | Clinical Svc | LabRequest entity; INT-CLN-04 | TC-CLN-006 | In scope |
 | FR-CLN-07 | FR-CLN-07 | Referral documentation | FRS §10.3 | Clinical Svc | Encounter.referral | TC-CLN-007 | In scope |
 | FR-CLN-08 | FR-CLN-08 | Lab results in encounter | FRS §10.3 | Clinical Svc | INT-CLN; FR-NOT-02 | TC-CLN-008 | In scope |
-| FR-CLN-09 | FR-CLN-09 | Encounter lock on finalise | FRS §10.3 | Clinical Svc | SRS-BRL-03 | TC-CLN-009 | In scope |
+| FR-CLN-09 | FR-CLN-09 | Encounter immutable on finalise; amendment policy unresolved | FRS §10.3 | Clinical Svc | SRS-BRL-03 | TC-CLN-009 | In scope; amendment workflow open |
 | FR-LAB-01 | FR-LAB-01 | Receive lab requests | FRS §10.4 | Lab Svc | LabRequest entity; INT-LAB-01 | TC-LAB-001 | In scope |
 | FR-LAB-02 | FR-LAB-02 | Specimen receipt | FRS §10.4 | Lab Svc | LabRequest.status | TC-LAB-002 | In scope |
 | FR-LAB-03 | FR-LAB-03 | Enter test results | FRS §10.4 | Lab Svc | LabRequest.resultValue | TC-LAB-003 | In scope |
@@ -1638,7 +1637,7 @@ This matrix traces every requirement from its source through to its responsible 
 | FR-IDN-02 | FR-IDN-02 | RBAC at API Gateway | FRS §10.9 | Identity Svc + API GW | NFR-SEC-02 | TC-IDN-002 | In scope |
 | FR-IDN-03 | FR-IDN-03 | Audit log | FRS §10.9 | Identity Svc | AuditLog entity; FR-IDN-03 | TC-IDN-003 | In scope |
 | FR-IDN-04 | FR-IDN-04 | MFA for Admin | FRS §10.9 | Identity Svc | OD-02 | TC-IDN-004 | Blocked on OD-02 |
-| FR-IDN-05 | FR-IDN-05 | Account lockout | FRS §10.9 | Identity Svc | SRS-BRL-09 | TC-IDN-005 | In scope |
+| FR-IDN-05 | FR-IDN-05 | No account lock; Gateway throttles after 10 requests/IP/15 min | FRS §5.9.5 | Identity Svc / API Gateway | SRS-BRL-09 | TC-IDN-005 | In scope |
 | FR-IDN-06 | FR-IDN-06 | User management | FRS §10.9 | Identity Svc | User entity | TC-IDN-006 | In scope |
 | FR-NOT-01 | FR-NOT-01 | Appointment SMS | FRS §10.10 | Notification Svc | SRS-INT-19; OD-05 | TC-NOT-001 | Blocked on OD-05 |
 | FR-NOT-02 | FR-NOT-02 | In-app lab result notify | FRS §10.10 | Notification Svc | INT-NOT-01 event | TC-NOT-002 | In scope |
@@ -1656,7 +1655,7 @@ This matrix traces every requirement from its source through to its responsible 
 
 | **OD ID** | **Description** | **Affected Reqs.** | **Why Needed** | **Recommended Option** | **Alternatives** | **Owner** | **Priority** | **Status** |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OD-01 | Patient ID format and check-digit algorithm | FR-PAT-01, FR-PAT-05, all cross-module patient links | Cannot implement patient ID generation or barcodes without confirmed format | CC-YYYY-NNNNNN with Luhn check digit | Numeric-only sequential; QR code with UUID | Product Owner (Dr. Ngwa) | CRITICAL — blocks Sprint 2 | Open |
+| OD-01 | Patient ID format and check-digit algorithm | FR-PAT-02 and dependent patient-ID links | Cannot implement the permanent patient-ID format without confirmation; proposed barcode extension also depends on the ID format | CC-YYYY-NNNNNN with Luhn check digit | Numeric-only sequential; QR code with UUID | Product Owner (Dr. Ngwa) | CRITICAL — blocks Sprint 2 | Open |
 | OD-02 | MFA method for Admin role | FR-IDN-04 | Cannot implement Admin MFA without method selection | TOTP (authenticator app) — no SMS cost; works offline | SMS OTP — simpler but requires SMS gateway | Product Owner + IT Admin | HIGH — needed by Sprint 2 | Open |
 | OD-03 | Database engine selection | All data requirements (Section 8) | Architecture and backup tooling depend on engine | PostgreSQL — robust, open-source, strong JSON support | MySQL, SQLite (insufficient for multi-service) | Technical Lead / Architect | HIGH — needed before Sprint 1 | Open |
 | OD-04 | Cloud connectivity scope | FR-SYN-*, SRS-CON-01, SRS-DEP-* | Determines whether cloud backup/sync is included; impacts infrastructure cost | On-premises only (simplest, lowest cost) | Hybrid: on-premises primary + cloud backup | Product Owner + IT Admin | MEDIUM — needed by Sprint 3 | Open |
@@ -1678,7 +1677,7 @@ This matrix traces every requirement from its source through to its responsible 
 | Idempotency key | A unique token included in a request so that re-submitting the same request does not create a duplicate transaction. |
 | Soft delete | Marking a record as inactive without physically removing it from the database, preserving the audit trail. |
 | SOAP note | A structured clinical documentation format: Subjective, Objective, Assessment, Plan. |
-| Finalised encounter | An encounter whose clinical record has been locked against further editing by the authoring doctor. |
+| Finalised encounter | An encounter whose clinical record is immutable for all users. The amendment workflow remains unresolved. |
 | Check digit | A calculated digit appended to an identifier to allow detection of transcription errors. |
 | Webhook / callback | An HTTP request sent by an external system (e.g. MTN MoMo) to notify ClinicCare of an event. |
 | Dead-letter store | A holding area for messages or events that have exhausted retry attempts and require manual investigation. |

@@ -39,7 +39,7 @@ services:
   # Local development database. Production target is Neon (AGENTS.md, ADR-0001);
   # services only see DATABASE_URL, so switching needs no code change.
   postgres:
-    image: postgres:18-alpine
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: clinic_care
       POSTGRES_USER: clinic
@@ -75,7 +75,7 @@ services:
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       MFA_METHOD: ${MFA_METHOD:-NONE}
-      INTERNAL_SERVICE_TOKEN: ${IDENTITY_INTERNAL_SERVICE_TOKEN:?Set IDENTITY_INTERNAL_SERVICE_TOKEN}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
       INVITATION_BASE_URL: "${IDENTITY_INVITATION_BASE_URL:?Set IDENTITY_INVITATION_BASE_URL to the frontend URL}"
       # Brevo remains the email provider; WhatsSMS is configured separately for supported messaging.
       BREVO_API_KEY: ${IDENTITY_BREVO_API_KEY:-}
@@ -117,7 +117,7 @@ services:
       STAFF_API_AUDIENCE: ${APPOINTMENT_STAFF_API_AUDIENCE:-cliniccare-staff-apis}
       PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
       IDENTITY_SVC_URL: http://identity-service:3002
-      IDENTITY_INTERNAL_TOKEN: ${APPOINTMENT_IDENTITY_INTERNAL_TOKEN:-}
+      IDENTITY_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       CLINICAL_SVC_URL: ${CLINICAL_SVC_URL:-}
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
@@ -148,7 +148,7 @@ services:
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       # Shared with identity-service: audit delivery out, prescription.created.v1 in.
-      INTERNAL_SERVICE_TOKEN: ${PATIENT_INTERNAL_SERVICE_TOKEN:?Set PATIENT_INTERNAL_SERVICE_TOKEN}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
       IDENTITY_SVC_URL: http://identity-service:3002
       NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
@@ -166,9 +166,9 @@ services:
     build: ./services/billing-service
     environment:
       PORT: 3006
-      NODE_ENV: production
-      # Neon: set BILLING_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${BILLING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care?sslmode=require}
+      NODE_ENV: development
+      # Production Neon URLs require sslmode=require. This is the approved local-compose exception.
+      DATABASE_URL: ${BILLING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care?sslmode=disable}
       DB_SCHEMA: billing_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${BILLING_API_DOCS_ENABLED:-false}
@@ -193,9 +193,9 @@ services:
     build: ./services/reporting-service
     environment:
       PORT: 3007
-      NODE_ENV: production
-      # Neon: set REPORTING_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care?sslmode=require}
+      NODE_ENV: development
+      # Production Neon URLs require verified TLS. Local Compose permits only host postgres.
+      DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DATABASE_TLS_DISABLED_HOST: postgres
       API_DOCS_ENABLED: ${REPORTING_API_DOCS_ENABLED:-false}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks

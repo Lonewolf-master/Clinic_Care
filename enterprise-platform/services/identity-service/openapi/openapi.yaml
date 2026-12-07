@@ -389,14 +389,14 @@ paths:
     post:
       tags: [Auth]
       operationId: requestPasswordReset
-      summary: Request a password reset OTP via email or SMS
+      summary: Start password recovery with an email or SMS code
       description: |
-        Public endpoint. Initiates a password reset by sending a one-time verification code (OTP) to the user's
-        registered email or phone. The OTP expires in 2 minutes (OD-09 proposed token TTL). WhatsApp is not an
-        approved delivery channel (OD-11 blocker). The request body must contain the username/identifier and the
-        chosen delivery method (EMAIL or SMS). On success, returns a reset token that must be presented to
-        `/api/v1/auth/verify-reset-code`. The reset token is single-use and expires with the OTP. Rate limited
-        to prevent enumeration and abuse.
+        Public endpoint. Requests a one-time code for the selected registered channel. The response is the same
+        HTTP 200 envelope for known and unknown identifiers; it never includes delivery status, destination, or
+        provider details. `challengeId` is an opaque handle used with `/api/v1/auth/verify-reset-code`; it is not
+        a JWT and only its digest is stored. The OTP is exactly six digits and expires after `expiresIn` seconds.
+        WhatsApp is not an approved recovery channel (OD-11). Response timing is padded to the configured provider
+        timeout to reduce account enumeration.
       security: []
       requestBody:
         required: true
@@ -416,7 +416,7 @@ paths:
               example: { identifier: "nurse_bih", deliveryMethod: "EMAIL" }
       responses:
         '200':
-          description: OTP sent successfully. Reset token returned for the next step.
+          description: Account-independent recovery acknowledgement for known and unknown identifiers.
           content:
             application/json:
               schema:
@@ -425,26 +425,28 @@ paths:
                   - properties:
                       data:
                         type: object
+                        required: [resetRequested, challengeId, deliveryMethod, expiresIn]
                         properties:
-                          resetToken:
+                          resetRequested: { type: boolean, enum: [true] }
+                          challengeId:
                             type: string
-                            description: Single-use token for the verify-reset-code step; expires with the OTP (2 min).
+                            description: Opaque 256-bit challenge handle; use with verify-reset-code. Not a password or JWT.
                           deliveryMethod:
                             type: string
                             enum: [EMAIL, SMS]
-                            description: Actual delivery channel used.
-                          maskedDestination:
-                            type: string
-                            description: Partially masked email/phone for user confirmation (e.g., n***@example.org, +237 6** *** **01).
+                            description: Requested recovery channel; does not confirm whether the identifier exists or delivery succeeded.
                           expiresIn:
                             type: integer
                             example: 120
-                            description: OTP validity in seconds (2 minutes).
-        '404':
-          description: No account found for the identifier (generic message to prevent enumeration).
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+                            description: OTP validity in seconds.
+              example:
+                status: success
+                data:
+                  resetRequested: true
+                  challengeId: '4oYkP5sYjxa1iB1TWXWhb1dA6pAd8ciwZ7oSSfzxHUQ'
+                  deliveryMethod: EMAIL
+                  expiresIn: 120
+                meta: { requestId: 'f04b1c16-15f4-4ba7-893a-bf522fa84e15', timestamp: '2026-12-07T10:00:00.000Z' }
         '422':
           $ref: '#/components/responses/ValidationError'
         '429':
@@ -458,10 +460,12 @@ paths:
       operationId: verifyResetCode
       summary: Verify the OTP code and obtain a password-reset session token
       description: |
-        Public endpoint. Verifies the 6-digit OTP sent via email/SMS. The resetToken from `forgot-password`
-        must be provided along with the code. On success, returns a short-lived password-reset session token
+        Public endpoint. Verifies the six-digit OTP sent via email/SMS. The opaque `challengeId` from
+        `forgot-password` must be provided along with the code. The verifier is HMAC-bound to this challenge and
+        the HMAC key is derived from server-side signing key material; it is not stored in the database. On
+        success, returns a short-lived password-reset session token
         (valid for 10 minutes) that authorizes the final `reset-password` step. Invalid or expired codes
-        return ERR_OTP_INVALID or ERR_OTP_EXPIRED respectively. Maximum 3 verification attempts per resetToken.
+        return ERR_OTP_INVALID or ERR_OTP_EXPIRED respectively. Maximum attempts are controlled by server config.
       security: []
       requestBody:
         required: true
@@ -469,16 +473,16 @@ paths:
           application/json:
             schema:
               type: object
-              required: [resetToken, code]
+              required: [challengeId, code]
               properties:
-                resetToken:
+                challengeId:
                   type: string
-                  description: The reset token returned by forgot-password.
+                  description: Opaque challenge handle returned by forgot-password.
                 code:
                   type: string
-                  pattern: '^\\d{6}$'
+                  pattern: '^[0-9]{6}$'
                   description: 6-digit OTP code.
-              example: { resetToken: "eyJhbGciOiJ...", code: "123456" }
+              example: { challengeId: '4oYkP5sYjxa1iB1TWXWhb1dA6pAd8ciwZ7oSSfzxHUQ', code: '004219' }
       responses:
         '200':
           description: Code verified. Password-reset session token returned.
@@ -498,8 +502,12 @@ paths:
                             type: integer
                             example: 600
                             description: Session token validity in seconds.
+              example:
+                status: success
+                data: { resetSessionToken: 'j6dRcf0l9EtRW6eHTA9r-6Jh_dhD-yIDnT0G2vFUHRw', expiresIn: 600 }
+                meta: { requestId: 'f04b1c16-15f4-4ba7-893a-bf522fa84e15', timestamp: '2026-12-07T10:02:00.000Z' }
         '400':
-          description: Invalid or expired resetToken, or maximum verification attempts exceeded.
+          description: Invalid or expired challengeId, or maximum verification attempts exceeded.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -550,6 +558,10 @@ paths:
                           resetComplete:
                             type: boolean
                             enum: [true]
+              example:
+                status: success
+                data: { resetComplete: true }
+                meta: { requestId: 'f04b1c16-15f4-4ba7-893a-bf522fa84e15', timestamp: '2026-12-07T10:03:00.000Z' }
         '400':
           description: Invalid or expired resetSessionToken.
           content:
@@ -563,11 +575,12 @@ paths:
     post:
       tags: [Auth]
       operationId: resendResetCode
-      summary: Resend the OTP code if not received or expired
+      summary: Resend a code while the recovery challenge is unexpired
       description: |
-        Public endpoint. Resends a new OTP to the same delivery channel using the existing resetToken.
-        The previous OTP is invalidated. The 2-minute timer restarts. Rate limited (max 3 resends per
-        resetToken). Returns new resetToken and expiry.
+        Public endpoint. Resends a replacement OTP to the registered destination while the existing `challengeId`
+        is unexpired. The prior OTP remains usable unless the replacement is accepted by the provider; provider
+        failure does not invalidate it. Provider outcome and destination are not returned. If the challenge has
+        expired, start again with `/api/v1/auth/forgot-password`. Resend count is limited by server configuration.
       security: []
       requestBody:
         required: true
@@ -575,15 +588,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [resetToken]
+              required: [challengeId]
               properties:
-                resetToken:
+                challengeId:
                   type: string
-                  description: The reset token from the original forgot-password request.
-              example: { resetToken: "eyJhbGciOiJ..." }
+                  description: The opaque challenge handle from the original forgot-password response.
+              example: { challengeId: '4oYkP5sYjxa1iB1TWXWhb1dA6pAd8ciwZ7oSSfzxHUQ' }
       responses:
         '200':
-          description: New OTP sent.
+          description: Account-independent resend acknowledgement; the previous code remains usable if delivery fails.
           content:
             application/json:
               schema:
@@ -592,20 +605,15 @@ paths:
                   - properties:
                       data:
                         type: object
+                        required: [resetRequested]
                         properties:
-                          resetToken:
-                            type: string
-                            description: New reset token (previous one invalidated).
-                          deliveryMethod:
-                            type: string
-                            enum: [EMAIL, SMS]
-                          maskedDestination:
-                            type: string
-                          expiresIn:
-                            type: integer
-                            example: 120
+                          resetRequested: { type: boolean, enum: [true] }
+              example:
+                status: success
+                data: { resetRequested: true }
+                meta: { requestId: 'f04b1c16-15f4-4ba7-893a-bf522fa84e15', timestamp: '2026-12-07T10:03:00.000Z' }
         '400':
-          description: Invalid or expired resetToken, or resend limit exceeded.
+          description: Invalid or expired challengeId, or resend limit exceeded. After expiry, call forgot-password.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -785,7 +793,7 @@ paths:
       description: |
         Authenticated user endpoint. Updates only the current caller's avatar reference and returns the updated
         synthetic avatar metadata. The caller cannot update another user's avatar. **Changes state** and records
-        an append-only audit entry; `avatarUrl` must be an allowed data URI or application-managed URL.
+        an append-only audit entry. `avatarUrl` must be an absolute HTTPS URL; external HTTPS hosts are accepted and data URIs are not.
       requestBody:
         required: true
         content:
@@ -797,7 +805,7 @@ paths:
                 avatarUrl:
                   type: string
                   maxLength: 2048
-                  description: Application-managed avatar URL or approved data URI.
+                  description: Absolute HTTPS URL for a hosted avatar image (up to 2048 characters). Any HTTPS host is accepted; data URIs are not accepted.
               example: { avatarUrl: 'https://example.org/avatars/synthetic-nurse.png' }
       responses:
         '200':
@@ -809,6 +817,33 @@ paths:
                   - $ref: '#/components/schemas/Success'
                   - properties:
                       data: { type: object }
+              example:
+                status: success
+                data:
+                  userId: '3ce1cd8a-82fb-4c36-b850-a265d8c6b499'
+                  username: nurse_amina
+                  fullName: Amina Example
+                  email: amina@example.org
+                  phone: '+237650000001'
+                  role: NURSE
+                  roles: [NURSE]
+                  profiles: [NURSE]
+                  permissions: []
+                  deniedPermissions: []
+                  isActive: true
+                  activatedAt: '2026-12-01T08:00:00.000Z'
+                  activationStatus: ACTIVE
+                  isLocked: false
+                  lockedAt: null
+                  failedLoginCount: 0
+                  mfaEnabled: false
+                  mfaEnrolled: false
+                  mustChangePassword: false
+                  lastLoginAt: '2026-12-07T09:00:00.000Z'
+                  createdAt: '2026-11-01T08:00:00.000Z'
+                  updatedAt: '2026-12-07T09:00:00.000Z'
+                  avatarUrl: 'https://images.example.org/avatars/nurse-amina.png'
+                meta: { requestId: 'f04b1c16-15f4-4ba7-893a-bf522fa84e15', timestamp: '2026-12-07T10:03:00.000Z' }
         '401': { $ref: '#/components/responses/AuthRequired' }
         '422': { $ref: '#/components/responses/ValidationError' }
 

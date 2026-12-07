@@ -441,8 +441,10 @@ export async function resetPassword({ pool, config }, id, actor, audit) {
  */
 export async function updateAvatar({ pool }, id, body, audit) {
   const e = new FieldErrors();
-  const avatarUrl = body?.avatarUrl?.trim();
-  if (!avatarUrl) e.add('avatarUrl', 'REQUIRED');
+  const rawAvatarUrl = body?.avatarUrl;
+  const avatarUrl = typeof rawAvatarUrl === 'string' ? rawAvatarUrl.trim() : '';
+  if (typeof rawAvatarUrl !== 'string') e.add('avatarUrl', 'INVALID_URL');
+  else if (!avatarUrl) e.add('avatarUrl', 'REQUIRED');
   else {
     try {
       const url = new URL(avatarUrl);

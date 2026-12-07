@@ -2,6 +2,12 @@
 
 This file records unresolved issues blocking safe integration or release of Billing, Reporting, and Notification Services. It does not create new requirement IDs or supersede an approved clinic decision.
 
+## Production EC2 database and migration ownership
+
+- **Source conflict:** the Reporting service documentation describes a dedicated Reporting database and requires an explicitly reviewed production migration (`REPORTING_MIGRATIONS_APPROVED=true`); the current production Compose additions point Reporting at the shared `clinic_care` database. Billing documentation labels its initial migration proposed and unexecuted, while the PostgreSQL first-run bootstrap currently applies it automatically.
+- **Decision required:** confirm whether Billing and Reporting use the shared `clinic_care` database or separate service databases, and explicitly approve or defer the Billing schema migration. Confirm how roles/schemas/migrations are provisioned on EC2's existing persistent PostgreSQL volume; Docker init scripts do not run again for an initialized volume.
+- **Current safe behavior:** do not deploy the new Billing/Reporting migration path or claim production parity until database ownership, migration approval, and existing-volume provisioning are confirmed. The new service blocks and CI migrator steps are unverified deployment changes.
+
 ## Existing decision references
 
 ### OD-12 — billing discount, payer, and charge timing
@@ -23,6 +29,7 @@ This file records unresolved issues blocking safe integration or release of Bill
 - **Source:** backend `AGENTS.md`; Module 6 Exc-2 and Sync Service dependency.
 - **Decision required:** authoritative offline payment and receipt behavior, local storage/protection, provisional IDs, synchronization, deduplication, conflict resolution, and recovery when Neon is unreachable.
 - **Current safe behavior:** Billing Service requires PostgreSQL and has no offline payment path or provisional receipt.
+- **Specific requirements conflict:** FRS OD-19 makes offline cash recording conditional on Product Owner approval, while SRS-INT-32 says payment transactions are server-only. Offline cash is recorded as in-scope, but local payment persistence, reconciliation, settlement, reversal and audit controls remain unresolved. Do not store a payment transaction locally until the authorized requirements owner resolves the conflict.
 
 ## Reporting decisions (Module 7 identifiers as written)
 
@@ -46,6 +53,14 @@ This file records unresolved issues blocking safe integration or release of Bill
 - **Decision required:** choose broker and approve producer event schemas, payload minimization, timestamp/clinic-date semantics, ordering/replay/retention, and Audit Service interface. Define Billing events for gross/discount/receivable/departmental parity, Pharmacy inventory snapshots, and Appointment/Queue active-state events.
 - **Current safe behavior:** only broker-neutral internal projections exist; no source event is consumed in deployment. Reports mark unavailable dimensions as unavailable, not zero.
 - **Operations required:** approve Identity role claim, Gateway route, public health/docs policy, query/freshness/export targets, Reporting database migration/rebuild/recovery, and deployment controls.
+
+## Notification reminder decision
+
+### OD-NOT-02 — appointment and ANC reminder timing
+
+- **Affected source requirements:** FRS `FR-ANC-07`, FRS `FR-APT-10`, and SRS `FR-NOT-03`.
+- **Decision required:** reconcile the 24-hour pre-appointment/ANC reminder behavior with the SRS missed-visit reminder traceability within 48 hours, including ownership, trigger precedence, cancel/reschedule invalidation and retry policy.
+- **Current safe behavior:** reminder dispatch is disabled until exact timing and content are approved; no reminder behavior is implemented as a confirmed release requirement.
 
 ## Notification decisions (Module 8 identifiers as written)
 

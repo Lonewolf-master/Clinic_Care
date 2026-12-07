@@ -4,7 +4,7 @@
 
 - ClinicCare_Offline_Operations_Synchronisation_Module_Consolidated_v1.0.docx
 - FRS synchronisation requirements and SRS M10 / synchronisation interfaces
-- Status: draft for review; open decisions remain in `../../06-decisions/open-decisions.md`
+- Status: draft for review; open decisions remain in [`../06-decisions/open-decisions.md`](../06-decisions/open-decisions.md)
 
 ## Audit requirements
 

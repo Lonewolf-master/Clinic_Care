@@ -5,7 +5,7 @@
 - **ClinicCare_Notifications_Communication_Module_Consolidated_v1.0.txt**
 - Consolidated source DOCX files: `ClinicCare_FRS_v1_0.docx` and `ClinicCare_SRS_v1_0.docx`.
 - Service scope: appointment SMS, in-app laboratory result notification, ANC reminders, and bilingual templates.
-- Email is not in scope unless specifically approved under `SRS-CON-10`.
+- Email delivery is in scope. Provider, template/content, recipient consent and dispatch approvals remain open.
 
 ## Source rule
 

@@ -147,7 +147,7 @@ The system defines 7 canonical roles. Access control is enforced at both the API
 
 ### Module 9: Identity, Access Control & Audit (`identity-service` & Audit)
 - **Requirements:** `FR-ADM-01` through `FR-ADM-12`
-- **Auth Architecture:** RS256 JWT key pair generation (`/api/v1/auth/jwks`). Argon2id password hashing. Account lockout after failed login threshold.
+- **Auth Architecture:** RS256 JWT key pair (`/api/v1/auth/jwks`) and Argon2id password hashing. Individual accounts are not locked after failed logins; the API Gateway throttles login and MFA verification at 10 requests per client IP per 15-minute window and returns HTTP 429 with `Retry-After` (BR-SEC-06; Identity migration 010 clears legacy lock state).
 - **Audit Logging:** Append-only SHA-256 hash-chained audit log tracking all authentication events, administrative actions, and PHI access.
 
 ### Module 10: Offline Synchronization & Resilience (`sync-service`)

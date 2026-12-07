@@ -96,10 +96,10 @@ All existing service `docs/` folders follow the canonical structure. Existing op
 
 ## Clarifications Requested Before Implementation Approval
 
-The following decisions need clearer owner/Product Owner/clinical approval:
+The following operational decisions need clearer owner/Product Owner/clinical approval. The scope decisions listed below are already recorded and should not be reopened:
 
-1. Confirm the authoritative offline deployment boundary: local server only, or approved local-plus-cloud scope.
-2. Confirm whether offline cash payment recording and medicine dispensing are in release scope.
+1. Define backup, failover and retention details for the approved local-server deployment with cloud backup.
+2. Resolve how the approved offline cash scope can be implemented consistently with SRS-INT-32; approve reconciliation, settlement, reversal and audit controls before local payment persistence.
 3. Approve one conflict-precedence and conflict-review policy for every offline domain operation.
 4. Approve queue-number allocation and offline queue reset/order behavior.
 5. Approve Maternity LMP/EDD, ANC visit, risk and partograph/delivery clinical rules.
@@ -107,7 +107,7 @@ The following decisions need clearer owner/Product Owner/clinical approval:
 7. Approve ANC reminder timing and Appointment/Maternity ownership.
 8. Approve laboratory notification recipients and patient/doctor scope.
 9. Approve notification retention, retry/dead-letter values and opt-out exceptions.
-10. Confirm the event broker under OD-08 and the HTTP/internal event fallback if it remains unresolved.
+10. Select the event broker under OD-08. The HTTP/internal event fallback is an approved implementation direction; broker selection and operational delivery guarantees remain open.
 
 ## Verification
 
