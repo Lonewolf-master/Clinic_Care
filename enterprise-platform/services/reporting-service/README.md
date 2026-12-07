@@ -32,8 +32,12 @@ The runner applies `migrations/NNN_*.sql` in order, once each, and records name 
 `public.reporting_schema_migrations` (an edited, already-applied file stops the run). A database where
 `001_reporting_read_model.sql` was applied earlier with `psql` is recorded, not re-run. It reads `DATABASE_URL` (and
 `DATABASE_TLS_DISABLED_HOST`) from the environment, not from `.env`; provide them through a secure local environment.
-Under the root docker-compose stack, the one-shot `reporting-service-migrate` job runs it before reporting-service
-starts. Outside that disposable local stack, run it only as the reviewed migration step. Then run:
+It adopts a hand-applied 001 only when all tables and their append-only triggers are present; otherwise it stops.
+
+It changes the database by itself only when `DATABASE_URL` points at the local compose host (`DATABASE_TLS_DISABLED_HOST`).
+For any other database it skips unless `REPORTING_MIGRATIONS_APPROVED=true` is set, which belongs only in the
+reviewed migration step. Under the root docker-compose stack, the one-shot `reporting-service-migrate` job runs it
+before reporting-service starts; with an external `REPORTING_DATABASE_URL` that job skips. Then run:
 
 ```powershell
 npm test

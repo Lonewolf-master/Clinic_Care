@@ -3,12 +3,19 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { migrate } from '../src/db/migrate.js';
+import { READ_MODEL_TRIGGERS } from '../src/db/read-model.js';
 
 const quiet = { info() {} };
 
-/** Fake pool with a ledger and a set of existing tables; records every statement it receives. */
-function fakePool({ ledger = new Map(), tables = new Set() } = {}) {
+const ALL_TABLES = Object.keys(READ_MODEL_TRIGGERS);
+const ALL_TRIGGERS = Object.values(READ_MODEL_TRIGGERS);
+
+/** Fake pool with a ledger, existing tables and enabled triggers; records every statement it receives. */
+function fakePool({ ledger = new Map(), tables = new Set(), triggers = new Set() } = {}) {
   const statements = [];
   const client = {
     async query(sql, values = []) {
@@ -16,6 +23,11 @@ function fakePool({ ledger = new Map(), tables = new Set() } = {}) {
       if (sql.startsWith('SELECT checksum')) return { rows: ledger.has(values[0]) ? [{ checksum: ledger.get(values[0]) }] : [] };
       if (sql.startsWith('INSERT INTO public.reporting_schema_migrations')) { ledger.set(values[0], values[1]); return { rows: [] }; }
       if (sql.startsWith('SELECT to_regclass')) return { rows: [{ present: tables.has(values[0]) }] };
+      if (sql.startsWith('SELECT t.name AS table_name')) {
+        return { rows: values[0].map((name, index) => ({
+          table_name: name, table_present: tables.has(`public.${name}`), trigger_present: triggers.has(values[1][index]),
+        })) };
+      }
       if (sql.includes('CREATE TABLE reporting_event_inbox')) tables.add('public.reporting_event_inbox');
       return { rows: [] };
     },
@@ -46,12 +58,32 @@ test('applies pending files once, in order, under an advisory lock', async () =>
   assert.equal(pool.statements.filter((sql) => sql === FIRST).length, 1);
 });
 
-test('records the read model without re-running it when it was applied by hand', async () => {
+test('records a complete hand-applied read model without re-running it', async () => {
   const dir = await migrationsDir({ '001_reporting_read_model.sql': FIRST });
-  const pool = fakePool({ tables: new Set(['public.reporting_event_inbox']) });
+  const pool = fakePool({ tables: new Set(ALL_TABLES.map((name) => `public.${name}`)), triggers: new Set(ALL_TRIGGERS) });
   assert.deepEqual(await migrate(pool, dir, quiet), { applied: [], adopted: ['001_reporting_read_model.sql'] });
   assert.ok(!pool.statements.includes(FIRST));
   assert.ok(pool.ledger.has('001_reporting_read_model.sql'));
+});
+
+test('refuses to record a hand-applied read model whose append-only triggers are missing', async () => {
+  const dir = await migrationsDir({ '001_reporting_read_model.sql': FIRST });
+  const pool = fakePool({
+    tables: new Set(ALL_TABLES.map((name) => `public.${name}`)),
+    triggers: new Set(ALL_TRIGGERS.filter((name) => name !== 'revenue_facts_immutable')),
+  });
+  await assert.rejects(migrate(pool, dir, quiet), /only partly installed \(missing trigger revenue_facts_immutable\)/);
+  assert.equal(pool.ledger.size, 0);
+  assert.ok(!pool.statements.includes(FIRST));
+});
+
+test('refuses a hand-applied read model with a missing table', async () => {
+  const dir = await migrationsDir({ '001_reporting_read_model.sql': FIRST });
+  const tables = new Set(ALL_TABLES.map((name) => `public.${name}`));
+  tables.delete('public.report_generation_logs');
+  const pool = fakePool({ tables, triggers: new Set(ALL_TRIGGERS) });
+  await assert.rejects(migrate(pool, dir, quiet), /missing table report_generation_logs/);
+  assert.equal(pool.ledger.size, 0);
 });
 
 test('stops when an applied file was edited, and still releases the lock', async () => {
@@ -60,4 +92,12 @@ test('stops when an applied file was edited, and still releases the lock', async
   await assert.rejects(migrate(pool, dir, quiet), /changed after it was applied/);
   assert.match(pool.statements.at(-1), /pg_advisory_unlock/);
   assert.equal(pool.client.released, true);
+});
+
+test('the job leaves a non-local database alone unless the reviewed step approves it', async () => {
+  const cli = fileURLToPath(new URL('../src/db/migrate-cli.js', import.meta.url));
+  const env = { ...process.env, DATABASE_URL: 'postgres://u:p@db.example.test:5432/reporting?sslmode=verify-full', DATABASE_TLS_DISABLED_HOST: 'postgres' };
+  delete env.REPORTING_MIGRATIONS_APPROVED;
+  const { stdout } = await promisify(execFile)(process.execPath, [cli], { env });
+  assert.match(stdout, /Skipped reporting migrations: db\.example\.test is not the local compose database/);
 });

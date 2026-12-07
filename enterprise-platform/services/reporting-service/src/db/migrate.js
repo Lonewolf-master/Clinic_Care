@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { missingReadModelObjects } from './read-model.js';
 
 const LOCK_KEY = 'reporting-service:migrations';
 const LEDGER = 'public.reporting_schema_migrations';
-// A database where a file was applied by hand before this runner existed: the named table proves it, so the file
-// is recorded instead of re-run (its statements are not repeat-safe).
-const APPLIED_IF_TABLE_EXISTS = {
-  '001_reporting_read_model.sql': 'public.reporting_event_inbox',
+// A database where a file was applied by hand before this runner existed: when its marker table is present the file
+// is not re-run (its statements are not repeat-safe). It is recorded only if `verify` finds the whole installation,
+// triggers included; a partial one stops the run instead of being recorded as complete.
+const APPLIED_BY_HAND = {
+  '001_reporting_read_model.sql': { marker: 'public.reporting_event_inbox', verify: missingReadModelObjects },
 };
 
 const checksum = (sql) => createHash('sha256').update(sql).digest('hex');
@@ -35,10 +37,14 @@ export async function migrate(pool, directory, logger = console) {
         if (rows[0].checksum.trim() !== sum) throw new Error(`Migration ${name} changed after it was applied`);
         continue;
       }
-      const marker = APPLIED_IF_TABLE_EXISTS[name];
-      if (marker) {
-        const { rows: found } = await client.query('SELECT to_regclass($1) IS NOT NULL AS present', [marker]);
+      const legacy = APPLIED_BY_HAND[name];
+      if (legacy) {
+        const { rows: found } = await client.query('SELECT to_regclass($1) IS NOT NULL AS present', [legacy.marker]);
         if (found[0]?.present) {
+          const missing = await legacy.verify(client);
+          if (missing.length) {
+            throw new Error(`${name} is only partly installed (missing ${missing.join(', ')}); repair it through the reviewed migration step`);
+          }
           await client.query(`INSERT INTO ${LEDGER} (name, checksum) VALUES ($1, $2)`, [name, sum]);
           adopted.push(name);
           logger.info?.(`Recorded ${name} (already applied by hand)`);

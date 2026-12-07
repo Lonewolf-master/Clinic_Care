@@ -4,7 +4,9 @@ All notable changes to Reporting Service are documented here.
 
 ## [Unreleased]
 ### Added
-- Migration runner `src/db/migrate-cli.js`: applies `migrations/*.sql` once each, in order, under an advisory lock, recording name and checksum in `public.reporting_schema_migrations`; an applied file that was edited stops the run. A database where `001_reporting_read_model.sql` was applied by hand is recorded instead of re-run. The root docker-compose stack runs it as the one-shot `reporting-service-migrate` job, and reporting-service waits for it: locally, report endpoints no longer return 503 "Reporting schema is unavailable". Elsewhere, migrations remain a reviewed deployment step.
+- Migration runner `src/db/migrate-cli.js`: applies `migrations/*.sql` once each, in order, under an advisory lock, recording name and checksum in `public.reporting_schema_migrations`; an applied file that was edited stops the run. A database where `001_reporting_read_model.sql` was applied by hand is recorded instead of re-run, but only after all 8 tables and their 8 append-only triggers are verified (enabled); a partial installation stops the run and is not recorded. The root docker-compose stack runs it as the one-shot `reporting-service-migrate` job, and reporting-service waits for it: locally, report endpoints no longer return 503 "Reporting schema is unavailable".
+- The runner migrates by itself only the local compose database (the `DATABASE_TLS_DISABLED_HOST` host). Any other database is migrated only when the reviewed deployment step sets `REPORTING_MIGRATIONS_APPROVED=true`; otherwise the job logs that it skipped and exits successfully, changing nothing.
+- `/health/ready` now also requires the 8 append-only triggers, not only the tables.
 
 ### Fixed
 - docker-compose no longer passes `DB_SCHEMA=reporting_svc` and `RUN_MIGRATIONS=true`: the service reads neither, and its tables live in `public`.
