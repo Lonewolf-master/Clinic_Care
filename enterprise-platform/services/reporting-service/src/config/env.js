@@ -31,9 +31,14 @@ export function loadConfig(rawEnv = process.env) {
   if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) || !databaseUrl.hostname || databaseUrl.pathname.length < 2) {
     throw new Error('DATABASE_URL must use PostgreSQL');
   }
-  // DATABASE_TLS_DISABLED=true is only for a database on an isolated local network (the docker-compose postgres).
-  const databaseTls = env.DATABASE_TLS_DISABLED !== 'true';
-  if (databaseTls && !['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
+  // DATABASE_TLS_DISABLED_HOST names the one database host allowed without TLS (docker-compose's local `postgres`).
+  // Any other host, or a URL that asks for TLS itself, keeps verified TLS: pointing DATABASE_URL at Neon or another
+  // external server never inherits the local exception.
+  const sslmode = databaseUrl.searchParams.get('sslmode');
+  const tlsRequested = ['require', 'verify-ca', 'verify-full'].includes(sslmode);
+  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
+  const databaseTls = tlsRequested || !plaintextHost || databaseUrl.hostname !== plaintextHost;
+  if (databaseTls && !tlsRequested) {
     throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
   }
 

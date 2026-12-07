@@ -11,7 +11,8 @@ const IDENTITY_ROLE_NAMES = Object.freeze({
 export const toReportingRole = (role) => IDENTITY_ROLE_NAMES[role] ?? role;
 
 export function createAuthMiddleware(config) {
-  const jwks = createRemoteJWKSet(new URL(config.jwksUrl));
+  // `config.jwks` may supply a key resolver directly (tests); otherwise identity's JWKS is fetched.
+  const jwks = config.jwks ?? createRemoteJWKSet(new URL(config.jwksUrl));
 
   return async function authenticate(req, res, next) {
     const header = req.get('authorization');

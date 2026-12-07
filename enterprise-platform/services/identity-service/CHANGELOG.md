@@ -6,7 +6,8 @@ All notable changes to this service. Format: Keep a Changelog.
 ### Added
 - maternity-svc action codes in the permission catalogue (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`,
   `RECORD_LABOUR`), matching maternity-svc (`services/maternity-service/src/permissions.js`). The DOCTOR and NURSE
-  profiles get them; ADMIN and RECEPTION get none, so maternity-svc refuses receptionists and admins (FR-ANC-01).
+  profiles get them; the ADMIN and RECEPTION profiles get none, so maternity-svc refuses accounts holding only those
+  profiles (FR-ANC-01). An Admin account explicitly given a Doctor or Nurse profile gets that profile's codes.
   Signed `permissions` in access tokens change at next login or refresh.
 - Migration `012_maternity_permissions.sql`: extends the default-profile trigger (latest body from 011) and appends the
   codes to existing accounts holding the DOCTOR or NURSE profile, skipping denied codes. Repeat-safe. Run with or before

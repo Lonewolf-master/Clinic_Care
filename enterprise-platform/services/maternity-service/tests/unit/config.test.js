@@ -6,7 +6,7 @@ const base = {
   STAFF_JWT_SECRET: '0123456789abcdef0123456789abcdef',
 };
 
-const identity = { JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks', JWT_ISSUER: 'identity-svc' };
+const identity = { JWKS_URL: 'http://identity-service:3002/api/v1/auth/jwks', JWKS_ALLOW_HTTP: 'true', JWT_ISSUER: 'identity-svc' };
 
 describe('configuration decisions', () => {
   it('pins the service schema and defaults clinical extensions off', () => {
@@ -39,11 +39,20 @@ describe('configuration decisions', () => {
     expect(() => loadConfig({ ...identity, DATABASE_URL: base.DATABASE_URL, JWKS_URL: 'ftp://identity/jwks' })).toThrow(/JWKS_URL/);
   });
 
+  it('refuses a plain-http JWKS on another host unless explicitly allowed', () => {
+    const { JWKS_ALLOW_HTTP, ...noOptIn } = { DATABASE_URL: base.DATABASE_URL, ...identity };
+    expect(() => loadConfig(noOptIn)).toThrow(/JWKS_URL must use https/);
+    expect(() => loadConfig({ ...noOptIn, JWKS_ALLOW_HTTP: 'yes' })).toThrow();
+    expect(loadConfig({ ...noOptIn, JWKS_URL: 'https://identity.example.test/jwks' }).jwksUrl).toMatch(/^https:/);
+    expect(loadConfig({ ...noOptIn, JWKS_URL: 'http://localhost:3002/api/v1/auth/jwks' }).jwksUrl).toMatch(/localhost/);
+    expect(loadConfig({ ...noOptIn, JWKS_ALLOW_HTTP }).jwksUrl).toBe(identity.JWKS_URL);
+  });
+
   it('needs JWKS_URL or a local secret, and JWKS_URL plus an issuer in production', () => {
     expect(() => loadConfig({ DATABASE_URL: base.DATABASE_URL })).toThrow(/JWKS_URL is required/);
     expect(loadConfig(base).staffJwtAudience).toBe('cliniccare-staff-portal');
     const production = { ...base, NODE_ENV: 'production', EVENT_BUS_OPTIONAL: 'true' };
     expect(() => loadConfig(production)).toThrow(/JWKS_URL is required when NODE_ENV=production/);
-    expect(() => loadConfig({ ...production, JWKS_URL: identity.JWKS_URL })).toThrow(/JWT_ISSUER is required/);
+    expect(() => loadConfig({ ...production, JWKS_URL: identity.JWKS_URL, JWKS_ALLOW_HTTP: 'true' })).toThrow(/JWT_ISSUER is required/);
   });
 });

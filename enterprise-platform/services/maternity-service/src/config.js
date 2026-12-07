@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8008),
@@ -8,6 +10,7 @@ const schema = z.object({
   // secret is kept only for local development and tests without identity-service.
   JWKS_URL: z.string().optional().default(''),
   JWT_ISSUER: z.string().optional().default(''),
+  JWKS_ALLOW_HTTP: z.enum(['true', 'false']).default('false'),
   STAFF_JWT_SECRET: z.string().optional().default('')
     .refine((value) => !value || Buffer.byteLength(value) >= 32, 'STAFF_JWT_SECRET must contain at least 32 bytes'),
   STAFF_JWT_AUDIENCE: z.string().optional().default(''),
@@ -99,6 +102,11 @@ export function loadConfig(env = process.env) {
     let url;
     try { url = new URL(jwksUrl); } catch { throw new Error('Invalid configuration: JWKS_URL'); }
     if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid configuration: JWKS_URL');
+    // Plain HTTP lets anyone on the key-fetch path substitute the signing keys: allowed to this host, or when the
+    // operator accepts it explicitly for an isolated network (JWKS_ALLOW_HTTP=true, set by docker-compose).
+    if (url.protocol === 'http:' && !LOOPBACK_HOSTS.includes(url.hostname) && value.JWKS_ALLOW_HTTP !== 'true') {
+      throw new Error('Invalid configuration: JWKS_URL must use https (or JWKS_ALLOW_HTTP=true on an isolated network)');
+    }
   } else if (!value.STAFF_JWT_SECRET) {
     throw new Error('Invalid configuration: JWKS_URL is required (STAFF_JWT_SECRET only for local development)');
   }
