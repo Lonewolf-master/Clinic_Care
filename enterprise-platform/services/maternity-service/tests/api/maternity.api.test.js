@@ -149,6 +149,19 @@ describe('Maternity API (CMP-MAT-01..15)', () => {
     expect(printed.body.data.printableHtml).toContain('<td></td>');
   });
 
+  it('keeps one open labour episode per pregnancy and points a second opening at it', async () => {
+    const ctx = createTestContext({
+      config: { partographEnabled: true, partographTemplate: { version: 'approved-1', fields: ['cervicalDilation'] } },
+    });
+    const pregnancy = await request(ctx.app).post('/api/v1/maternity/pregnancies').set(headers()).send(enrollment()).expect(201);
+    const body = { pregnancyId: pregnancy.body.data.pregnancyId, startedAt: new Date().toISOString() };
+    const first = await request(ctx.app).post('/api/v1/maternity/labour-episodes').set(headers()).send(body).expect(201);
+    const second = await request(ctx.app).post('/api/v1/maternity/labour-episodes').set(headers()).send(body).expect(409);
+    expect(second.body.error.code).toBe('ERR_LABOUR_EPISODE_OPEN');
+    expect(second.body.error.details.labourEpisodeId).toBe(first.body.data.labourEpisodeId);
+    expect(ctx.models.state.episodes.size).toBe(1);
+  });
+
   it('restricts read projections for ADMIN while allowing summary access', async () => {
     const ctx = createTestContext();
     const pregnancy = await request(ctx.app).post('/api/v1/maternity/pregnancies').set(headers()).send(enrollment()).expect(201);

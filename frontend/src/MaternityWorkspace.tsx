@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ACCESS_TOKEN_KEY, API_BASE_URL } from './api';
 
@@ -47,12 +47,16 @@ const copy = {
     invalidResponse: 'The maternity service returned an unexpected response.',
     forbidden: 'Your account is not allowed to perform this maternity action.',
     unavailable: 'The maternity service is unavailable. Try again shortly.',
+    dependencyUnavailable: 'A service maternity depends on (the patient registry or audit) could not be reached. Nothing was saved; try again shortly.',
     patientStep: 'Patient',
     searchLabel: 'Find the patient',
     searchPlaceholder: 'Name, ClinicCare ID, phone number or date of birth',
     search: 'Search',
     searching: 'Searching…',
     noMatches: 'No patient records matched this search.',
+    resultsFor: (query: string, total: number) => `${total} record(s) for “${query}”`,
+    page: (page: number, pages: number) => `Page ${page} of ${pages}`,
+    previous: 'Previous', nextPage: 'Next',
     select: 'Select',
     idLabel: 'Or enter the patient ID',
     useId: 'Use this ID',
@@ -106,7 +110,10 @@ const copy = {
     earlyBody: (n: number, expected: number, given: number) => `Visit ${n} is scheduled from ${expected} weeks; this visit is at ${given} weeks. Confirm it and give a reason to save it.`,
     confirmEarly: 'I confirm this early visit', overrideReason: 'Reason for the early visit',
     // labour
-    labourDisabled: 'Labour, partograph and delivery capture are switched off until the clinic approves the clinical standard. Nothing was saved.',
+    labourDisabled: 'This step is switched off until the clinic approves its clinical standard. This entry was not saved.',
+    partographDisabled: 'Labour episode and partograph capture are switched off until the clinic approves the partograph standard.',
+    deliveryDisabled: 'Delivery capture is switched off until the clinic approves the delivery and newborn scope.',
+    episodeResumed: 'A labour episode was already open for this pregnancy; it has been resumed.',
     openEpisode: 'Open a labour episode', startedAt: 'Labour started at', location: 'Location',
     openingEpisode: 'Opening…', episodeOpen: 'Labour episode open',
     partograph: 'Partograph observation', observedAt: 'Observed at',
@@ -141,12 +148,16 @@ const copy = {
     invalidResponse: 'Le service de maternité a renvoyé une réponse inattendue.',
     forbidden: 'Votre compte n’est pas autorisé à effectuer cette action de maternité.',
     unavailable: 'Le service de maternité est indisponible. Réessayez bientôt.',
+    dependencyUnavailable: 'Un service dont dépend la maternité (registre des patients ou audit) est injoignable. Rien n’a été enregistré ; réessayez bientôt.',
     patientStep: 'Patiente',
     searchLabel: 'Rechercher la patiente',
     searchPlaceholder: 'Nom, identifiant ClinicCare, téléphone ou date de naissance',
     search: 'Rechercher',
     searching: 'Recherche…',
     noMatches: 'Aucun dossier patient ne correspond à cette recherche.',
+    resultsFor: (query: string, total: number) => `${total} dossier(s) pour « ${query} »`,
+    page: (page: number, pages: number) => `Page ${page} sur ${pages}`,
+    previous: 'Précédent', nextPage: 'Suivant',
     select: 'Choisir',
     idLabel: 'Ou saisissez l’identifiant patient',
     useId: 'Utiliser cet identifiant',
@@ -196,7 +207,10 @@ const copy = {
     earlyTitle: 'Cette visite précède le calendrier prénatal',
     earlyBody: (n: number, expected: number, given: number) => `La visite ${n} est prévue à partir de ${expected} semaines ; cette visite est à ${given} semaines. Confirmez-la et indiquez un motif pour l’enregistrer.`,
     confirmEarly: 'Je confirme cette visite anticipée', overrideReason: 'Motif de la visite anticipée',
-    labourDisabled: 'La saisie du travail, du partogramme et de l’accouchement est désactivée jusqu’à l’approbation du standard clinique. Rien n’a été enregistré.',
+    labourDisabled: 'Cette étape est désactivée jusqu’à l’approbation de son standard clinique. Cette saisie n’a pas été enregistrée.',
+    partographDisabled: 'La saisie de l’épisode de travail et du partogramme est désactivée jusqu’à l’approbation du standard de partogramme.',
+    deliveryDisabled: 'La saisie de l’accouchement est désactivée jusqu’à l’approbation du périmètre accouchement et nouveau-né.',
+    episodeResumed: 'Un épisode de travail était déjà ouvert pour cette grossesse ; il a été repris.',
     openEpisode: 'Ouvrir un épisode de travail', startedAt: 'Début du travail', location: 'Lieu',
     openingEpisode: 'Ouverture…', episodeOpen: 'Épisode de travail ouvert',
     partograph: 'Observation du partogramme', observedAt: 'Observé le',
@@ -229,10 +243,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function newKey() {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/**
+ * Idempotency key derived from the operation and the exact submitted content: a retry of the same entry (after a
+ * lost response, a reload or navigating away and back) replays the stored result instead of recording it twice,
+ * while any edit produces a different key and is saved as a new entry. Two 32-bit FNV-1a variants → 16 hex chars.
+ */
+export function contentKey(scope: string, body: unknown) {
+  const input = `${scope}|${JSON.stringify(body)}`;
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b ^ code, 0x5bd1e995) ^ (b >>> 15);
+  }
+  const hex = (value: number) => (value >>> 0).toString(16).padStart(8, '0');
+  return `maternity-${scope}-${hex(a)}${hex(b)}`;
 }
 
 function today() {
@@ -258,8 +284,13 @@ function formatDate(value: string | null | undefined, language: Language) {
   return date.toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function weeksBetween(lmpDate: string, at: string) {
-  const days = (new Date(at).getTime() - new Date(`${lmpDate}T00:00:00`).getTime()) / 86400000;
+/** Completed weeks between two calendar dates (YYYY-MM-DD), independent of time of day and daylight saving. */
+export function gestationalWeeks(lmpDate: string, onDate: string) {
+  const day = (value: string) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+    return match ? Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86400000 : NaN;
+  };
+  const days = day(onDate) - day(lmpDate);
   return Number.isFinite(days) && days >= 0 ? Math.floor(days / 7) : '';
 }
 
@@ -286,7 +317,8 @@ function readFailure(payload: unknown, status: number, text: Copy): ApiFailure {
   const message = code === 'ERR_PATIENT_INELIGIBLE' ? text.ineligible
     : code === 'ERR_PATIENT_NOT_FOUND' ? text.patientNotFound
       : code === 'ERR_DECISION_REQUIRED' ? text.labourDisabled
-        : typeof error.message === 'string' && error.message.trim() ? error.message : fallback;
+        : code === 'ERR_SERVICE_UNAVAILABLE' ? text.dependencyUnavailable
+          : typeof error.message === 'string' && error.message.trim() ? error.message : fallback;
   return { status, code, message, fields, details: error.details };
 }
 
@@ -374,36 +406,50 @@ function parsePatients(payload: unknown): Patient[] {
 function PatientPicker({ text, language, canSearch, onSelect }: {
   text: Copy; language: Language; canSearch: boolean; onSelect: (patient: Patient) => void;
 }) {
+  const PAGE_SIZE = 10;
   const [query, setQuery] = useState('');
   const [manualId, setManualId] = useState('');
-  const [results, setResults] = useState<Patient[] | null>(null);
+  const [submitted, setSubmitted] = useState<{ query: string; page: number } | null>(null);
+  const [results, setResults] = useState<{ query: string; page: number; total: number; items: Patient[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  async function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!query.trim()) return;
+  // Results always belong to the submitted search (and page), never to what is being typed; a slower earlier
+  // response is discarded when a newer search has started.
+  useEffect(() => {
+    if (!submitted) return undefined;
+    const controller = new AbortController();
     const token = sessionStorage.getItem(ACCESS_TOKEN_KEY);
-    if (!token) { setError(text.noToken); return; }
+    if (!token) { setError(text.noToken); return undefined; }
     setLoading(true);
     setError('');
-    setResults(null);
     const url = new URL(`${API_BASE_URL}/api/v1/PatientServices`, window.location.origin);
-    url.searchParams.set('q', query.trim());
-    url.searchParams.set('page', '1');
-    url.searchParams.set('pageSize', '10');
-    try {
-      const response = await fetch(url.toString(), {
-        headers: { Accept: 'application/json', 'Accept-Language': language, Authorization: `Bearer ${token}` },
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new MaternityRequestError(readFailure(payload, response.status, text));
-      setResults(parsePatients(payload));
-    } catch (searchError) {
-      setError(failureOf(searchError, text).message);
-    } finally {
-      setLoading(false);
-    }
+    url.searchParams.set('q', submitted.query);
+    url.searchParams.set('page', String(submitted.page));
+    url.searchParams.set('pageSize', String(PAGE_SIZE));
+    fetch(url.toString(), {
+      headers: { Accept: 'application/json', 'Accept-Language': language, Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const payload: unknown = await response.json().catch(() => null);
+        if (!response.ok) throw new MaternityRequestError(readFailure(payload, response.status, text));
+        const items = parsePatients(payload);
+        const meta = isRecord(payload) && isRecord(payload.meta) ? payload.meta : {};
+        const data = isRecord(payload) && isRecord(payload.data) && isRecord(payload.data.pagination) ? payload.data.pagination : meta;
+        const total = typeof data.total === 'number' ? data.total : items.length;
+        setResults({ query: submitted.query, page: submitted.page, total, items });
+      })
+      .catch((searchError) => { if (!controller.signal.aborted) setError(failureOf(searchError, text).message); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [submitted, text, language]);
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!query.trim()) return;
+    setResults(null);
+    setSubmitted({ query: query.trim(), page: 1 });
   }
 
   function useManualId(event: FormEvent<HTMLFormElement>) {
@@ -414,6 +460,7 @@ function PatientPicker({ text, language, canSearch, onSelect }: {
     onSelect({ patientId: id, name: id });
   }
 
+  const pages = results ? Math.max(1, Math.ceil(results.total / PAGE_SIZE)) : 1;
   return (
     <section className="patient-registration-section maternity-step" aria-label={text.patientStep}>
       <h2>{text.patientStep}</h2>
@@ -436,18 +483,30 @@ function PatientPicker({ text, language, canSearch, onSelect }: {
         </form>
       )}
       {results && (
-        <ul className="maternity-patient-results">
-          {results.map((patient) => (
-            <li key={patient.patientId}>
-              <span>
-                <strong>{patient.name}</strong>
-                <small>{patient.clinicId ? `${patient.clinicId} · ` : ''}<code>{patient.patientId}</code></small>
-              </span>
-              <button type="button" className="button button-secondary" onClick={() => onSelect(patient)}>{text.select}</button>
-            </li>
-          ))}
-          {!results.length && <li className="admin-empty">{text.noMatches}</li>}
-        </ul>
+        <>
+          <p className="patient-search-hint" role="status">{text.resultsFor(results.query, results.total)}</p>
+          <ul className="maternity-patient-results">
+            {results.items.map((patient) => (
+              <li key={patient.patientId}>
+                <span>
+                  <strong>{patient.name}</strong>
+                  <small>{patient.clinicId ? `${patient.clinicId} · ` : ''}<code>{patient.patientId}</code></small>
+                </span>
+                <button type="button" className="button button-secondary" onClick={() => onSelect(patient)}>{text.select}</button>
+              </li>
+            ))}
+            {!results.items.length && <li className="admin-empty">{text.noMatches}</li>}
+          </ul>
+          {pages > 1 && (
+            <nav className="admin-pagination" aria-label={text.page(results.page, pages)}>
+              <span>{text.page(results.page, pages)}</span>
+              <button type="button" className="button button-secondary" disabled={loading || results.page <= 1}
+                onClick={() => setSubmitted({ query: results.query, page: results.page - 1 })}>{text.previous}</button>
+              <button type="button" className="button button-secondary" disabled={loading || results.page >= pages}
+                onClick={() => setSubmitted({ query: results.query, page: results.page + 1 })}>{text.nextPage}</button>
+            </nav>
+          )}
+        </>
       )}
       <form className="patient-search-form maternity-inline-form" onSubmit={useManualId}>
         <label htmlFor="maternity-patient-id">
@@ -527,21 +586,19 @@ function StatusPill({ text, status }: { text: Copy; status: string }) {
 
 /* ───────────────────────── Enrolment ───────────────────────── */
 
-function EnrolForm({ text, language, patient, onEnrolled, onOpen }: {
-  text: Copy; language: Language; patient: Patient; onEnrolled?: () => void; onOpen: (pregnancy: Pregnancy) => void;
+function EnrolForm({ text, language, patient, canOpen, onOpen }: {
+  text: Copy; language: Language; patient: Patient; canOpen: boolean; onOpen: (pregnancy: Pregnancy) => void;
 }) {
   const [form, setForm] = useState({
     lmpDate: '', eddDate: '', calculateEdd: true, gravidity: '1', parity: '0',
     bloodGroup: '', rhesusFactor: '', previousObstetricHistory: '',
   });
-  const [key, setKey] = useState(newKey);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [created, setCreated] = useState<Pregnancy | null>(null);
 
   function update<K extends keyof typeof form>(field: K, value: (typeof form)[K]) {
     setForm((current) => ({ ...current, [field]: value }));
-    setKey(newKey());
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -569,10 +626,9 @@ function EnrolForm({ text, language, patient, onEnrolled, onOpen }: {
     setFailure(null);
     try {
       const { data } = await callApi<Pregnancy>('/api/v1/maternity/pregnancies', text, language, {
-        method: 'POST', body, idempotencyKey: key,
+        method: 'POST', body, idempotencyKey: contentKey('enrol', body),
       });
       setCreated(data);
-      onEnrolled?.();
     } catch (error) {
       setFailure(failureOf(error, text));
     } finally {
@@ -589,7 +645,7 @@ function EnrolForm({ text, language, patient, onEnrolled, onOpen }: {
           <div><dt>{text.edd}</dt><dd>{formatDate(created.eddDate, language)}</dd></div>
           <div><dt>{text.gp}</dt><dd>{created.gravidity} / {created.parity}</dd></div>
         </dl>
-        <button type="button" className="button button-primary" onClick={() => onOpen(created)}>{text.openRecord}</button>
+        {canOpen && <button type="button" className="button button-primary" onClick={() => onOpen(created)}>{text.openRecord}</button>}
       </section>
     );
   }
@@ -598,58 +654,60 @@ function EnrolForm({ text, language, patient, onEnrolled, onOpen }: {
   return (
     <form className="patient-registration-form" onSubmit={submit} noValidate>
       {failure && <div className="maternity-form-alert"><Alert kind="error">{failure.message}</Alert></div>}
-      <section className="patient-registration-section">
-        <h2>{text.titles.enrol}</h2>
-        <div className="identity-form-grid patient-registration-grid">
-          <label>
-            <span>{text.lmpDate} · {text.required}</span>
-            <input type="date" max={today()} value={form.lmpDate} aria-invalid={Boolean(error.lmpDate)}
-              onChange={(event) => update('lmpDate', event.target.value)} />
-            <FieldError id="lmpDate" message={error.lmpDate} />
+      <fieldset className="maternity-fieldset" disabled={saving}>
+        <section className="patient-registration-section">
+          <h2>{text.titles.enrol}</h2>
+          <div className="identity-form-grid patient-registration-grid">
+            <label>
+              <span>{text.lmpDate} · {text.required}</span>
+              <input type="date" max={today()} value={form.lmpDate} aria-invalid={Boolean(error.lmpDate)}
+                onChange={(event) => update('lmpDate', event.target.value)} />
+              <FieldError id="lmpDate" message={error.lmpDate} />
+            </label>
+            <label>
+              <span>{text.eddDate}{form.calculateEdd ? '' : ` · ${text.required}`}</span>
+              <input type="date" value={form.eddDate} disabled={form.calculateEdd} aria-invalid={Boolean(error.eddDate)}
+                onChange={(event) => update('eddDate', event.target.value)} />
+              <FieldError id="eddDate" message={error.eddDate} />
+            </label>
+            <label className="maternity-check">
+              <input type="checkbox" checked={form.calculateEdd}
+                onChange={(event) => { update('calculateEdd', event.target.checked); if (event.target.checked) update('eddDate', ''); }} />
+              <span>{text.calculateEdd}</span>
+            </label>
+            <span />
+            <label>
+              <span>{text.gravidity} · {text.required}</span>
+              <input type="number" min={1} step={1} value={form.gravidity} aria-invalid={Boolean(error.gravidity)}
+                onChange={(event) => update('gravidity', event.target.value)} />
+              <FieldError id="gravidity" message={error.gravidity} />
+            </label>
+            <label>
+              <span>{text.parity} · {text.required}</span>
+              <input type="number" min={0} step={1} value={form.parity} aria-invalid={Boolean(error.parity)}
+                onChange={(event) => update('parity', event.target.value)} />
+              <FieldError id="parity" message={error.parity} />
+            </label>
+            <label>
+              <span>{text.bloodGroup}</span>
+              <input value={form.bloodGroup} onChange={(event) => update('bloodGroup', event.target.value)} />
+            </label>
+            <label>
+              <span>{text.rhesus}</span>
+              <input value={form.rhesusFactor} onChange={(event) => update('rhesusFactor', event.target.value)} />
+            </label>
+          </div>
+          <label className="maternity-wide">
+            <span>{text.history}</span>
+            <textarea rows={3} value={form.previousObstetricHistory}
+              onChange={(event) => update('previousObstetricHistory', event.target.value)} />
           </label>
-          <label>
-            <span>{text.eddDate}{form.calculateEdd ? '' : ` · ${text.required}`}</span>
-            <input type="date" value={form.eddDate} disabled={form.calculateEdd} aria-invalid={Boolean(error.eddDate)}
-              onChange={(event) => update('eddDate', event.target.value)} />
-            <FieldError id="eddDate" message={error.eddDate} />
-          </label>
-          <label className="maternity-check">
-            <input type="checkbox" checked={form.calculateEdd}
-              onChange={(event) => { update('calculateEdd', event.target.checked); if (event.target.checked) update('eddDate', ''); }} />
-            <span>{text.calculateEdd}</span>
-          </label>
-          <span />
-          <label>
-            <span>{text.gravidity} · {text.required}</span>
-            <input type="number" min={1} step={1} value={form.gravidity} aria-invalid={Boolean(error.gravidity)}
-              onChange={(event) => update('gravidity', event.target.value)} />
-            <FieldError id="gravidity" message={error.gravidity} />
-          </label>
-          <label>
-            <span>{text.parity} · {text.required}</span>
-            <input type="number" min={0} step={1} value={form.parity} aria-invalid={Boolean(error.parity)}
-              onChange={(event) => update('parity', event.target.value)} />
-            <FieldError id="parity" message={error.parity} />
-          </label>
-          <label>
-            <span>{text.bloodGroup}</span>
-            <input value={form.bloodGroup} onChange={(event) => update('bloodGroup', event.target.value)} />
-          </label>
-          <label>
-            <span>{text.rhesus}</span>
-            <input value={form.rhesusFactor} onChange={(event) => update('rhesusFactor', event.target.value)} />
-          </label>
+          <p className="patient-search-hint">{text.vocabularyNote}</p>
+        </section>
+        <div className="patient-registration-actions">
+          <button type="submit" className="button button-primary">{saving ? text.enrolling : text.enrol}</button>
         </div>
-        <label className="maternity-wide">
-          <span>{text.history}</span>
-          <textarea rows={3} value={form.previousObstetricHistory}
-            onChange={(event) => update('previousObstetricHistory', event.target.value)} />
-        </label>
-        <p className="patient-search-hint">{text.vocabularyNote}</p>
-      </section>
-      <div className="patient-registration-actions">
-        <button type="submit" className="button button-primary" disabled={saving}>{saving ? text.enrolling : text.enrol}</button>
-      </div>
+      </fieldset>
     </form>
   );
 }
@@ -657,18 +715,18 @@ function EnrolForm({ text, language, patient, onEnrolled, onOpen }: {
 /* ───────────────────────── Summary & visits ───────────────────────── */
 
 function useVisits(text: Copy, language: Language, pregnancyId: string, refresh: number) {
-  const [visits, setVisits] = useState<Visit[] | null>(null);
-  const [error, setError] = useState('');
+  const [state, setState] = useState<{ visits: Visit[] | null; error: string; loadedFor: number | null }>({ visits: null, error: '', loadedFor: null });
   useEffect(() => {
     const controller = new AbortController();
-    setVisits(null);
-    setError('');
+    setState({ visits: null, error: '', loadedFor: null });
     callApi<Visit[]>(`/api/v1/maternity/pregnancies/${encodeURIComponent(pregnancyId)}/visits?page=1&pageSize=100`, text, language, { signal: controller.signal })
-      .then(({ data }) => setVisits(Array.isArray(data) ? data : []))
-      .catch((loadError) => { if (!controller.signal.aborted) setError(failureOf(loadError, text).message); });
+      .then(({ data }) => setState({ visits: Array.isArray(data) ? data : [], error: '', loadedFor: refresh }))
+      .catch((loadError) => {
+        if (!controller.signal.aborted) setState({ visits: null, error: failureOf(loadError, text).message, loadedFor: null });
+      });
     return () => controller.abort();
   }, [pregnancyId, refresh, text, language]);
-  return { visits, error };
+  return state;
 }
 
 function VisitTable({ text, language, visits }: { text: Copy; language: Language; visits: Visit[] }) {
@@ -777,7 +835,7 @@ interface EarlyWarning { visitNumber: number; scheduledGestationalAgeWeeks: numb
 function readEarlyWarning(details: unknown): EarlyWarning | null {
   const warning = isRecord(details) && isRecord(details.warning) ? details.warning : null;
   if (!warning) return null;
-  const expected = warning.scheduledGestationalAgeWeeks ?? warning.milestoneGestationalAgeWeeks ?? warning.expectedGestationalAgeWeeks;
+  const expected = warning.milestoneGestationalAgeWeeks ?? warning.scheduledGestationalAgeWeeks;
   return {
     visitNumber: Number(warning.visitNumber),
     scheduledGestationalAgeWeeks: Number(expected),
@@ -785,63 +843,56 @@ function readEarlyWarning(details: unknown): EarlyWarning | null {
   };
 }
 
-function VisitForm({ text, language, pregnancy, onSaved }: {
-  text: Copy; language: Language; pregnancy: Pregnancy; onSaved: () => void;
-}) {
+interface VisitDraft {
+  visitDate: string; visitNumber: string; ga: string; observations: Record<string, string>;
+  riskFlag: boolean; riskDescription: string; clinicalNotes: string; nextVisitDate: string;
+}
+
+function emptyDraft(lmpDate: string): VisitDraft {
+  const now = nowLocal();
+  return {
+    visitDate: now, visitNumber: '', ga: String(gestationalWeeks(lmpDate, now)), observations: {},
+    riskFlag: false, riskDescription: '', clinicalNotes: '', nextVisitDate: '',
+  };
+}
+
+function VisitForm({ text, language, pregnancy }: { text: Copy; language: Language; pregnancy: Pregnancy }) {
   const [refresh, setRefresh] = useState(0);
-  const { visits, error: visitsError } = useVisits(text, language, pregnancy.pregnancyId, refresh);
-  const [visitDate, setVisitDate] = useState(nowLocal);
-  const [visitNumber, setVisitNumber] = useState('');
-  const [ga, setGa] = useState(() => String(weeksBetween(pregnancy.lmpDate, nowLocal())));
-  const [observations, setObservations] = useState<Record<string, string>>({});
-  const [riskFlag, setRiskFlag] = useState(false);
-  const [riskDescription, setRiskDescription] = useState('');
-  const [clinicalNotes, setClinicalNotes] = useState('');
-  const [nextVisitDate, setNextVisitDate] = useState('');
+  const { visits, error: visitsError, loadedFor } = useVisits(text, language, pregnancy.pregnancyId, refresh);
+  const [draft, setDraft] = useState<VisitDraft>(() => emptyDraft(pregnancy.lmpDate));
+  // The early-visit confirmation belongs to the draft it was raised for: any edit to the visit withdraws it.
   const [early, setEarly] = useState<EarlyWarning | null>(null);
   const [confirmEarly, setConfirmEarly] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
-  const [key, setKey] = useState(newKey);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saved, setSaved] = useState(false);
 
+  // Suggest the next visit number only from a list loaded after the latest save, never from the pre-save list.
   useEffect(() => {
-    if (visits && visitNumber === '') setVisitNumber(String(visits.length + 1));
-  }, [visits, visitNumber]);
+    if (visits && loadedFor === refresh && draft.visitNumber === '') {
+      const highest = visits.reduce((max, visit) => Math.max(max, visit.visitNumber), 0);
+      setDraft((current) => (current.visitNumber === '' ? { ...current, visitNumber: String(highest + 1) } : current));
+    }
+  }, [visits, loadedFor, refresh, draft.visitNumber]);
 
-  const changed = useCallback(() => { setKey(newKey()); setSaved(false); }, []);
-
-  function changeDate(value: string) {
-    setVisitDate(value);
-    setGa(String(weeksBetween(pregnancy.lmpDate, value)));
-    changed();
-  }
-
-  function reset() {
-    setVisitDate(nowLocal());
-    setGa(String(weeksBetween(pregnancy.lmpDate, nowLocal())));
-    setVisitNumber('');
-    setObservations({});
-    setRiskFlag(false);
-    setRiskDescription('');
-    setClinicalNotes('');
-    setNextVisitDate('');
+  function edit(patch: Partial<VisitDraft>) {
+    setDraft((current) => ({ ...current, ...patch }));
     setEarly(null);
     setConfirmEarly(false);
     setOverrideReason('');
-    setKey(newKey());
+    setSaved(false);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields: Record<string, string> = {};
-    if (!/^\d+$/.test(visitNumber) || Number(visitNumber) < 1) fields.visitNumber = text.wholeNumber;
-    if (!/^\d+$/.test(ga) || Number(ga) > 42) fields.gestationalAgeWeeks = text.wholeNumber;
-    if (!toIso(visitDate)) fields.visitDate = text.required;
-    if (riskFlag && !riskDescription.trim()) fields.riskDescription = text.required;
+    if (!/^\d+$/.test(draft.visitNumber) || Number(draft.visitNumber) < 1) fields.visitNumber = text.wholeNumber;
+    if (!/^\d+$/.test(draft.ga) || Number(draft.ga) > 42) fields.gestationalAgeWeeks = text.wholeNumber;
+    if (!toIso(draft.visitDate)) fields.visitDate = text.required;
+    if (draft.riskFlag && !draft.riskDescription.trim()) fields.riskDescription = text.required;
     for (const field of NUMERIC_ANC_FIELDS) {
-      const value = observations[field]?.trim();
+      const value = draft.observations[field]?.trim();
       if (value && !/^\d+(\.\d+)?$/.test(value)) fields[field] = text.number;
     }
     if (early && (!confirmEarly || !overrideReason.trim())) fields.overrideReason = text.required;
@@ -851,35 +902,39 @@ function VisitForm({ text, language, pregnancy, onSaved }: {
     }
     const observationBody: Record<string, string | number> = {};
     for (const field of ANC_FIELDS) {
-      const value = observations[field]?.trim();
+      const value = draft.observations[field]?.trim();
       if (value) observationBody[field] = NUMERIC_ANC_FIELDS.has(field) ? Number(value) : scalar(value);
     }
     const body: Record<string, unknown> = {
-      visitNumber: Number(visitNumber),
-      visitDate: toIso(visitDate),
-      gestationalAgeWeeks: Number(ga),
+      visitNumber: Number(draft.visitNumber),
+      visitDate: toIso(draft.visitDate),
+      gestationalAgeWeeks: Number(draft.ga),
       observations: observationBody,
-      riskFlag,
-      ...(riskFlag ? { riskDescription: riskDescription.trim() } : {}),
-      ...(clinicalNotes.trim() ? { clinicalNotes: clinicalNotes.trim() } : {}),
-      ...(nextVisitDate ? { nextVisitDate } : {}),
+      riskFlag: draft.riskFlag,
+      ...(draft.riskFlag ? { riskDescription: draft.riskDescription.trim() } : {}),
+      ...(draft.clinicalNotes.trim() ? { clinicalNotes: draft.clinicalNotes.trim() } : {}),
+      ...(draft.nextVisitDate ? { nextVisitDate: draft.nextVisitDate } : {}),
       ...(early ? { confirmEarlyVisit: confirmEarly, overrideReason: overrideReason.trim() } : {}),
     };
+    // The form is disabled while saving, so the draft that receives the response is the one that was sent.
     setSaving(true);
     setFailure(null);
     try {
       await callApi<Visit>(`/api/v1/maternity/pregnancies/${encodeURIComponent(pregnancy.pregnancyId)}/visits`, text, language, {
-        method: 'POST', body, idempotencyKey: key,
+        method: 'POST', body, idempotencyKey: contentKey(`visit-${pregnancy.pregnancyId}`, body),
       });
+      setDraft(emptyDraft(pregnancy.lmpDate));
+      setEarly(null);
+      setConfirmEarly(false);
+      setOverrideReason('');
       setSaved(true);
-      reset();
       setRefresh((value) => value + 1);
-      onSaved();
     } catch (error) {
       const result = failureOf(error, text);
       if (result.code === 'ERR_EARLY_VISIT_CONFIRMATION_REQUIRED') {
-        setEarly(readEarlyWarning(result.details) ?? { visitNumber: Number(visitNumber), scheduledGestationalAgeWeeks: NaN, submittedGestationalAgeWeeks: Number(ga) });
-        setFailure(null);
+        setEarly(readEarlyWarning(result.details) ?? {
+          visitNumber: Number(draft.visitNumber), scheduledGestationalAgeWeeks: NaN, submittedGestationalAgeWeeks: Number(draft.ga),
+        });
       } else {
         setFailure(result);
       }
@@ -894,95 +949,94 @@ function VisitForm({ text, language, pregnancy, onSaved }: {
       <form className="patient-registration-form" onSubmit={submit} noValidate>
         {saved && <div className="maternity-form-alert"><Alert kind="success">{text.visitSaved}</Alert></div>}
         {failure && <div className="maternity-form-alert"><Alert kind="error">{failure.message}</Alert></div>}
-        <section className="patient-registration-section">
-          <h2>{text.recordVisit}</h2>
-          <div className="identity-form-grid patient-registration-grid">
-            <label>
-              <span>{text.visitDate} · {text.required}</span>
-              <input type="datetime-local" value={visitDate} max={nowLocal()} aria-invalid={Boolean(error.visitDate)}
-                onChange={(event) => changeDate(event.target.value)} />
-              <FieldError id="visitDate" message={error.visitDate} />
-            </label>
-            <label>
-              <span>{text.visitNumber} · {text.required}</span>
-              <input type="number" min={1} step={1} value={visitNumber} aria-invalid={Boolean(error.visitNumber)}
-                onChange={(event) => { setVisitNumber(event.target.value); setEarly(null); changed(); }} />
-              <FieldError id="visitNumber" message={error.visitNumber} />
-            </label>
-            <label>
-              <span>{text.gaWeeks} · {text.required}</span>
-              <input type="number" min={0} max={42} step={1} value={ga} aria-invalid={Boolean(error.gestationalAgeWeeks)}
-                aria-describedby="maternity-ga-hint"
-                onChange={(event) => { setGa(event.target.value); setEarly(null); changed(); }} />
-              <small id="maternity-ga-hint" className="patient-search-hint">{text.gaHint}</small>
-              <FieldError id="gestationalAgeWeeks" message={error.gestationalAgeWeeks} />
-            </label>
-            <label>
-              <span>{text.nextVisitDate}</span>
-              <input type="date" min={today()} value={nextVisitDate}
-                onChange={(event) => { setNextVisitDate(event.target.value); changed(); }} />
-            </label>
-          </div>
-        </section>
-        <section className="patient-registration-section">
-          <h2>{text.observations}</h2>
-          <div className="identity-form-grid patient-registration-grid maternity-grid-3">
-            {ANC_FIELDS.map((field) => (
-              <label key={field}>
-                <span>{text.obs[field]}</span>
-                <input
-                  inputMode={NUMERIC_ANC_FIELDS.has(field) ? 'decimal' : undefined}
-                  value={observations[field] ?? ''}
-                  aria-invalid={Boolean(error[field])}
-                  onChange={(event) => { setObservations((current) => ({ ...current, [field]: event.target.value })); changed(); }}
-                />
-                <FieldError id={field} message={error[field]} />
-              </label>
-            ))}
-          </div>
-        </section>
-        <section className="patient-registration-section">
-          <label className="maternity-check">
-            <input type="checkbox" checked={riskFlag}
-              onChange={(event) => { setRiskFlag(event.target.checked); changed(); }} />
-            <span>{text.riskFlag}</span>
-          </label>
-          {riskFlag && (
-            <label className="maternity-wide">
-              <span>{text.riskDescription} · {text.required}</span>
-              <textarea rows={2} value={riskDescription} aria-invalid={Boolean(error.riskDescription)}
-                onChange={(event) => { setRiskDescription(event.target.value); changed(); }} />
-              <FieldError id="riskDescription" message={error.riskDescription} />
-            </label>
-          )}
-          <label className="maternity-wide">
-            <span>{text.clinicalNotes}</span>
-            <textarea rows={3} value={clinicalNotes} onChange={(event) => { setClinicalNotes(event.target.value); changed(); }} />
-          </label>
-        </section>
-        {early && (
+        <fieldset className="maternity-fieldset" disabled={saving}>
           <section className="patient-registration-section">
-            <Alert kind="warning">
-              <strong>{text.earlyTitle}.</strong>{' '}
-              {Number.isFinite(early.scheduledGestationalAgeWeeks)
-                ? text.earlyBody(early.visitNumber, early.scheduledGestationalAgeWeeks, early.submittedGestationalAgeWeeks)
-                : ''}
-            </Alert>
+            <h2>{text.recordVisit}</h2>
+            <div className="identity-form-grid patient-registration-grid">
+              <label>
+                <span>{text.visitDate} · {text.required}</span>
+                <input type="datetime-local" value={draft.visitDate} max={nowLocal()} aria-invalid={Boolean(error.visitDate)}
+                  onChange={(event) => edit({ visitDate: event.target.value, ga: String(gestationalWeeks(pregnancy.lmpDate, event.target.value)) })} />
+                <FieldError id="visitDate" message={error.visitDate} />
+              </label>
+              <label>
+                <span>{text.visitNumber} · {text.required}</span>
+                <input type="number" min={1} step={1} value={draft.visitNumber} aria-invalid={Boolean(error.visitNumber)}
+                  onChange={(event) => edit({ visitNumber: event.target.value })} />
+                <FieldError id="visitNumber" message={error.visitNumber} />
+              </label>
+              <label>
+                <span>{text.gaWeeks} · {text.required}</span>
+                <input type="number" min={0} max={42} step={1} value={draft.ga} aria-invalid={Boolean(error.gestationalAgeWeeks)}
+                  aria-describedby="maternity-ga-hint" onChange={(event) => edit({ ga: event.target.value })} />
+                <small id="maternity-ga-hint" className="patient-search-hint">{text.gaHint}</small>
+                <FieldError id="gestationalAgeWeeks" message={error.gestationalAgeWeeks} />
+              </label>
+              <label>
+                <span>{text.nextVisitDate}</span>
+                <input type="date" min={today()} value={draft.nextVisitDate} onChange={(event) => edit({ nextVisitDate: event.target.value })} />
+              </label>
+            </div>
+          </section>
+          <section className="patient-registration-section">
+            <h2>{text.observations}</h2>
+            <div className="identity-form-grid patient-registration-grid maternity-grid-3">
+              {ANC_FIELDS.map((field) => (
+                <label key={field}>
+                  <span>{text.obs[field]}</span>
+                  <input
+                    inputMode={NUMERIC_ANC_FIELDS.has(field) ? 'decimal' : undefined}
+                    value={draft.observations[field] ?? ''}
+                    aria-invalid={Boolean(error[field])}
+                    onChange={(event) => edit({ observations: { ...draft.observations, [field]: event.target.value } })}
+                  />
+                  <FieldError id={field} message={error[field]} />
+                </label>
+              ))}
+            </div>
+          </section>
+          <section className="patient-registration-section">
             <label className="maternity-check">
-              <input type="checkbox" checked={confirmEarly} onChange={(event) => setConfirmEarly(event.target.checked)} />
-              <span>{text.confirmEarly}</span>
+              <input type="checkbox" checked={draft.riskFlag} onChange={(event) => edit({ riskFlag: event.target.checked })} />
+              <span>{text.riskFlag}</span>
             </label>
+            {draft.riskFlag && (
+              <label className="maternity-wide">
+                <span>{text.riskDescription} · {text.required}</span>
+                <textarea rows={2} value={draft.riskDescription} aria-invalid={Boolean(error.riskDescription)}
+                  onChange={(event) => edit({ riskDescription: event.target.value })} />
+                <FieldError id="riskDescription" message={error.riskDescription} />
+              </label>
+            )}
             <label className="maternity-wide">
-              <span>{text.overrideReason} · {text.required}</span>
-              <textarea rows={2} value={overrideReason} aria-invalid={Boolean(error.overrideReason)}
-                onChange={(event) => setOverrideReason(event.target.value)} />
-              <FieldError id="overrideReason" message={error.overrideReason} />
+              <span>{text.clinicalNotes}</span>
+              <textarea rows={3} value={draft.clinicalNotes} onChange={(event) => edit({ clinicalNotes: event.target.value })} />
             </label>
           </section>
-        )}
-        <div className="patient-registration-actions">
-          <button type="submit" className="button button-primary" disabled={saving}>{saving ? text.saving : text.saveVisit}</button>
-        </div>
+          {early && (
+            <section className="patient-registration-section">
+              <Alert kind="warning">
+                <strong>{text.earlyTitle}.</strong>{' '}
+                {Number.isFinite(early.scheduledGestationalAgeWeeks)
+                  ? text.earlyBody(early.visitNumber, early.scheduledGestationalAgeWeeks, early.submittedGestationalAgeWeeks)
+                  : ''}
+              </Alert>
+              <label className="maternity-check">
+                <input type="checkbox" checked={confirmEarly} onChange={(event) => setConfirmEarly(event.target.checked)} />
+                <span>{text.confirmEarly}</span>
+              </label>
+              <label className="maternity-wide">
+                <span>{text.overrideReason} · {text.required}</span>
+                <textarea rows={2} value={overrideReason} aria-invalid={Boolean(error.overrideReason)}
+                  onChange={(event) => setOverrideReason(event.target.value)} />
+                <FieldError id="overrideReason" message={error.overrideReason} />
+              </label>
+            </section>
+          )}
+          <div className="patient-registration-actions">
+            <button type="submit" className="button button-primary">{saving ? text.saving : text.saveVisit}</button>
+          </div>
+        </fieldset>
       </form>
       <section className="patient-registration-section" aria-label={text.visits}>
         <h2>{text.visits}</h2>
@@ -997,42 +1051,56 @@ function VisitForm({ text, language, pregnancy, onSaved }: {
 
 interface Episode { labourEpisodeId: string; startedAt: string; location?: string | null }
 
+function readOpenEpisode(details: unknown): Episode | null {
+  if (!isRecord(details) || typeof details.labourEpisodeId !== 'string' || typeof details.startedAt !== 'string') return null;
+  return { labourEpisodeId: details.labourEpisodeId, startedAt: details.startedAt, location: typeof details.location === 'string' ? details.location : null };
+}
+
+/**
+ * Partograph (episode + observations) and delivery are separate clinical approvals on the server
+ * (PARTOGRAPH_ENABLED, DELIVERY_CAPTURE_ENABLED): a refusal switches off only the step that was refused, and an
+ * episode opened earlier (here or elsewhere) is resumed rather than duplicated.
+ */
 function LabourPanel({ text, language, pregnancy }: { text: Copy; language: Language; pregnancy: Pregnancy }) {
   const [episode, setEpisode] = useState<Episode | null>(null);
-  const [disabled, setDisabled] = useState(false);
+  const [partographOff, setPartographOff] = useState(false);
+  const [deliveryOff, setDeliveryOff] = useState(false);
   const [startedAt, setStartedAt] = useState(nowLocal);
   const [location, setLocation] = useState('');
-  const [episodeKey, setEpisodeKey] = useState(newKey);
   const [busy, setBusy] = useState<'' | 'episode' | 'observation' | 'delivery'>('');
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [notice, setNotice] = useState('');
 
   const [observedAt, setObservedAt] = useState(nowLocal);
   const [partograph, setPartograph] = useState<Record<string, string>>({});
-  const [observationKey, setObservationKey] = useState(newKey);
   const [observationCount, setObservationCount] = useState(0);
 
   const [delivery, setDelivery] = useState({ deliveredAt: nowLocal(), modeOfDelivery: '', birthWeight: '', babySex: '', apgar1Minute: '', apgar5Minute: '', complications: '' });
-  const [deliveryKey, setDeliveryKey] = useState(newKey);
   const [delivered, setDelivered] = useState(false);
 
-  function handle(error: unknown) {
+  function refused(error: unknown, step: 'partograph' | 'delivery') {
     const result = failureOf(error, text);
-    if (result.code === 'ERR_DECISION_REQUIRED') setDisabled(true);
+    if (result.code === 'ERR_DECISION_REQUIRED') {
+      if (step === 'partograph') setPartographOff(true); else setDeliveryOff(true);
+    }
     setFailure(result);
   }
 
   async function openEpisode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!toIso(startedAt)) { setFailure({ status: 400, code: 'ERR_VALIDATION', message: text.required, fields: { startedAt: text.required } }); return; }
+    const body = { pregnancyId: pregnancy.pregnancyId, startedAt: toIso(startedAt), ...(location.trim() ? { location: location.trim() } : {}) };
     setBusy('episode'); setFailure(null); setNotice('');
     try {
       const { data } = await callApi<Episode>('/api/v1/maternity/labour-episodes', text, language, {
-        method: 'POST', idempotencyKey: episodeKey,
-        body: { pregnancyId: pregnancy.pregnancyId, startedAt: toIso(startedAt), ...(location.trim() ? { location: location.trim() } : {}) },
+        method: 'POST', idempotencyKey: contentKey('labour', body), body,
       });
       setEpisode(data);
-    } catch (error) { handle(error); } finally { setBusy(''); }
+    } catch (error) {
+      const result = failureOf(error, text);
+      const open = result.code === 'ERR_LABOUR_EPISODE_OPEN' ? readOpenEpisode(result.details) : null;
+      if (open) { setEpisode(open); setNotice(text.episodeResumed); } else refused(error, 'partograph');
+    } finally { setBusy(''); }
   }
 
   async function saveObservation(event: FormEvent<HTMLFormElement>) {
@@ -1041,17 +1109,17 @@ function LabourPanel({ text, language, pregnancy }: { text: Copy; language: Lang
     const observations: Record<string, string | number> = {};
     for (const field of PARTOGRAPH_FIELDS) if (partograph[field]?.trim()) observations[field] = scalar(partograph[field]);
     if (!Object.keys(observations).length) { setFailure({ status: 400, code: 'ERR_VALIDATION', message: text.atLeastOne, fields: {} }); return; }
+    const body = { observedAt: toIso(observedAt), observations };
     setBusy('observation'); setFailure(null); setNotice('');
     try {
       await callApi(`/api/v1/maternity/labour-episodes/${encodeURIComponent(episode.labourEpisodeId)}/observations`, text, language, {
-        method: 'POST', idempotencyKey: observationKey, body: { observedAt: toIso(observedAt), observations },
+        method: 'POST', idempotencyKey: contentKey(`partograph-${episode.labourEpisodeId}`, body), body,
       });
       setObservationCount((count) => count + 1);
       setPartograph({});
       setObservedAt(nowLocal());
-      setObservationKey(newKey());
       setNotice(text.observationSaved);
-    } catch (error) { handle(error); } finally { setBusy(''); }
+    } catch (error) { refused(error, 'partograph'); } finally { setBusy(''); }
   }
 
   async function saveDelivery(event: FormEvent<HTMLFormElement>) {
@@ -1071,131 +1139,132 @@ function LabourPanel({ text, language, pregnancy }: { text: Copy; language: Lang
     setBusy('delivery'); setFailure(null); setNotice('');
     try {
       await callApi(`/api/v1/maternity/pregnancies/${encodeURIComponent(pregnancy.pregnancyId)}/delivery`, text, language, {
-        method: 'POST', idempotencyKey: deliveryKey, body,
+        method: 'POST', idempotencyKey: contentKey(`delivery-${pregnancy.pregnancyId}`, body), body,
       });
       setDelivered(true);
       setNotice(text.deliverySaved);
-    } catch (error) { handle(error); } finally { setBusy(''); }
+    } catch (error) { refused(error, 'delivery'); } finally { setBusy(''); }
   }
 
   const error = failure?.fields ?? {};
-  const updateDelivery = (field: keyof typeof delivery, value: string) => {
-    setDelivery((current) => ({ ...current, [field]: value }));
-    setDeliveryKey(newKey());
-  };
+  const updateDelivery = (field: keyof typeof delivery, value: string) => setDelivery((current) => ({ ...current, [field]: value }));
 
   return (
     <>
-      {disabled && <section className="patient-registration-section"><Alert kind="warning">{text.labourDisabled}</Alert></section>}
-      {failure && !disabled && <div className="maternity-form-alert"><Alert kind="error">{failure.message}</Alert></div>}
+      {failure && <div className="maternity-form-alert"><Alert kind="error">{failure.message}</Alert></div>}
       {notice && <div className="maternity-form-alert"><Alert kind="success">{notice}</Alert></div>}
 
-      {!episode ? (
+      {partographOff ? (
+        <section className="patient-registration-section"><Alert kind="warning">{text.partographDisabled}</Alert></section>
+      ) : !episode ? (
         <form className="patient-registration-form" onSubmit={openEpisode} noValidate>
-          <section className="patient-registration-section">
-            <h2>{text.openEpisode}</h2>
-            <div className="identity-form-grid patient-registration-grid">
-              <label>
-                <span>{text.startedAt} · {text.required}</span>
-                <input type="datetime-local" value={startedAt} max={nowLocal()} aria-invalid={Boolean(error.startedAt)}
-                  onChange={(event) => { setStartedAt(event.target.value); setEpisodeKey(newKey()); }} />
-                <FieldError id="startedAt" message={error.startedAt} />
-              </label>
-              <label>
-                <span>{text.location}</span>
-                <input value={location} onChange={(event) => { setLocation(event.target.value); setEpisodeKey(newKey()); }} />
-              </label>
+          <fieldset className="maternity-fieldset" disabled={busy !== ''}>
+            <section className="patient-registration-section">
+              <h2>{text.openEpisode}</h2>
+              <div className="identity-form-grid patient-registration-grid">
+                <label>
+                  <span>{text.startedAt} · {text.required}</span>
+                  <input type="datetime-local" value={startedAt} max={nowLocal()} aria-invalid={Boolean(error.startedAt)}
+                    onChange={(event) => setStartedAt(event.target.value)} />
+                  <FieldError id="startedAt" message={error.startedAt} />
+                </label>
+                <label>
+                  <span>{text.location}</span>
+                  <input value={location} onChange={(event) => setLocation(event.target.value)} />
+                </label>
+              </div>
+            </section>
+            <div className="patient-registration-actions">
+              <button type="submit" className="button button-primary">{busy === 'episode' ? text.openingEpisode : text.openEpisode}</button>
             </div>
-          </section>
-          <div className="patient-registration-actions">
-            <button type="submit" className="button button-primary" disabled={busy !== '' || disabled}>
-              {busy === 'episode' ? text.openingEpisode : text.openEpisode}
-            </button>
-          </div>
+          </fieldset>
         </form>
       ) : (
         <form className="patient-registration-form" onSubmit={saveObservation} noValidate>
-          <section className="patient-registration-section">
-            <div className="maternity-section-heading">
-              <h2>{text.partograph}</h2>
-              <span className="status-pill status-active">{text.episodeOpen} · {formatDate(episode.startedAt, language)}</span>
-            </div>
-            <p className="patient-search-hint">{text.partographNote}</p>
-            <div className="identity-form-grid patient-registration-grid maternity-grid-3">
-              <label>
-                <span>{text.observedAt} · {text.required}</span>
-                <input type="datetime-local" value={observedAt} max={nowLocal()}
-                  onChange={(event) => { setObservedAt(event.target.value); setObservationKey(newKey()); }} />
-              </label>
-              {PARTOGRAPH_FIELDS.map((field) => (
-                <label key={field}>
-                  <span>{text.part[field]}</span>
-                  <input value={partograph[field] ?? ''} aria-invalid={Boolean(error[field])}
-                    onChange={(event) => { setPartograph((current) => ({ ...current, [field]: event.target.value })); setObservationKey(newKey()); }} />
-                  <FieldError id={field} message={error[field]} />
+          <fieldset className="maternity-fieldset" disabled={busy !== ''}>
+            <section className="patient-registration-section">
+              <div className="maternity-section-heading">
+                <h2>{text.partograph}</h2>
+                <span className="status-pill status-active">{text.episodeOpen} · {formatDate(episode.startedAt, language)}</span>
+              </div>
+              <p className="patient-search-hint">{text.partographNote}</p>
+              <div className="identity-form-grid patient-registration-grid maternity-grid-3">
+                <label>
+                  <span>{text.observedAt} · {text.required}</span>
+                  <input type="datetime-local" value={observedAt} max={nowLocal()} onChange={(event) => setObservedAt(event.target.value)} />
                 </label>
-              ))}
+                {PARTOGRAPH_FIELDS.map((field) => (
+                  <label key={field}>
+                    <span>{text.part[field]}</span>
+                    <input value={partograph[field] ?? ''} aria-invalid={Boolean(error[field])}
+                      onChange={(event) => setPartograph((current) => ({ ...current, [field]: event.target.value }))} />
+                    <FieldError id={field} message={error[field]} />
+                  </label>
+                ))}
+              </div>
+              {observationCount > 0 && <p className="patient-search-hint"><strong>{observationCount}</strong> {text.observationsCount}</p>}
+            </section>
+            <div className="patient-registration-actions">
+              <button type="submit" className="button button-primary">{busy === 'observation' ? text.saving : text.saveObservation}</button>
             </div>
-            {observationCount > 0 && <p className="patient-search-hint"><strong>{observationCount}</strong> {text.observationsCount}</p>}
-          </section>
-          <div className="patient-registration-actions">
-            <button type="submit" className="button button-primary" disabled={busy !== '' || disabled}>
-              {busy === 'observation' ? text.saving : text.saveObservation}
-            </button>
-          </div>
+          </fieldset>
         </form>
       )}
 
-      <form className="patient-registration-form" onSubmit={saveDelivery} noValidate>
-        <section className="patient-registration-section">
-          <h2>{text.delivery}</h2>
-          {episode && <p className="patient-search-hint">{text.linkEpisode}</p>}
-          <div className="identity-form-grid patient-registration-grid maternity-grid-3">
-            <label>
-              <span>{text.deliveredAt} · {text.required}</span>
-              <input type="datetime-local" value={delivery.deliveredAt} max={nowLocal()} aria-invalid={Boolean(error.deliveredAt)}
-                onChange={(event) => updateDelivery('deliveredAt', event.target.value)} />
-              <FieldError id="deliveredAt" message={error.deliveredAt} />
-            </label>
-            <label>
-              <span>{text.mode}</span>
-              <input value={delivery.modeOfDelivery} onChange={(event) => updateDelivery('modeOfDelivery', event.target.value)} />
-            </label>
-            <label>
-              <span>{text.babySex}</span>
-              <input value={delivery.babySex} onChange={(event) => updateDelivery('babySex', event.target.value)} />
-            </label>
-            <label>
-              <span>{text.birthWeight}</span>
-              <input inputMode="decimal" value={delivery.birthWeight} aria-invalid={Boolean(error.birthWeight)} aria-describedby="maternity-weight-hint"
-                onChange={(event) => updateDelivery('birthWeight', event.target.value)} />
-              <small id="maternity-weight-hint" className="patient-search-hint">{text.birthWeightHint}</small>
-              <FieldError id="birthWeight" message={error.birthWeight} />
-            </label>
-            <label>
-              <span>{text.apgar1}</span>
-              <input inputMode="numeric" value={delivery.apgar1Minute} aria-invalid={Boolean(error.apgar1Minute)}
-                onChange={(event) => updateDelivery('apgar1Minute', event.target.value)} />
-              <FieldError id="apgar1Minute" message={error.apgar1Minute} />
-            </label>
-            <label>
-              <span>{text.apgar5}</span>
-              <input inputMode="numeric" value={delivery.apgar5Minute} aria-invalid={Boolean(error.apgar5Minute)}
-                onChange={(event) => updateDelivery('apgar5Minute', event.target.value)} />
-              <FieldError id="apgar5Minute" message={error.apgar5Minute} />
-            </label>
-          </div>
-          <label className="maternity-wide">
-            <span>{text.complications}</span>
-            <textarea rows={2} value={delivery.complications} onChange={(event) => updateDelivery('complications', event.target.value)} />
-          </label>
-        </section>
-        <div className="patient-registration-actions">
-          <button type="submit" className="button button-primary" disabled={busy !== '' || disabled || delivered}>
-            {busy === 'delivery' ? text.saving : text.saveDelivery}
-          </button>
-        </div>
-      </form>
+      {deliveryOff ? (
+        <section className="patient-registration-section"><Alert kind="warning">{text.deliveryDisabled}</Alert></section>
+      ) : (
+        <form className="patient-registration-form" onSubmit={saveDelivery} noValidate>
+          <fieldset className="maternity-fieldset" disabled={busy !== '' || delivered}>
+            <section className="patient-registration-section">
+              <h2>{text.delivery}</h2>
+              {episode && <p className="patient-search-hint">{text.linkEpisode}</p>}
+              <div className="identity-form-grid patient-registration-grid maternity-grid-3">
+                <label>
+                  <span>{text.deliveredAt} · {text.required}</span>
+                  <input type="datetime-local" value={delivery.deliveredAt} max={nowLocal()} aria-invalid={Boolean(error.deliveredAt)}
+                    onChange={(event) => updateDelivery('deliveredAt', event.target.value)} />
+                  <FieldError id="deliveredAt" message={error.deliveredAt} />
+                </label>
+                <label>
+                  <span>{text.mode}</span>
+                  <input value={delivery.modeOfDelivery} onChange={(event) => updateDelivery('modeOfDelivery', event.target.value)} />
+                </label>
+                <label>
+                  <span>{text.babySex}</span>
+                  <input value={delivery.babySex} onChange={(event) => updateDelivery('babySex', event.target.value)} />
+                </label>
+                <label>
+                  <span>{text.birthWeight}</span>
+                  <input inputMode="decimal" value={delivery.birthWeight} aria-invalid={Boolean(error.birthWeight)} aria-describedby="maternity-weight-hint"
+                    onChange={(event) => updateDelivery('birthWeight', event.target.value)} />
+                  <small id="maternity-weight-hint" className="patient-search-hint">{text.birthWeightHint}</small>
+                  <FieldError id="birthWeight" message={error.birthWeight} />
+                </label>
+                <label>
+                  <span>{text.apgar1}</span>
+                  <input inputMode="numeric" value={delivery.apgar1Minute} aria-invalid={Boolean(error.apgar1Minute)}
+                    onChange={(event) => updateDelivery('apgar1Minute', event.target.value)} />
+                  <FieldError id="apgar1Minute" message={error.apgar1Minute} />
+                </label>
+                <label>
+                  <span>{text.apgar5}</span>
+                  <input inputMode="numeric" value={delivery.apgar5Minute} aria-invalid={Boolean(error.apgar5Minute)}
+                    onChange={(event) => updateDelivery('apgar5Minute', event.target.value)} />
+                  <FieldError id="apgar5Minute" message={error.apgar5Minute} />
+                </label>
+              </div>
+              <label className="maternity-wide">
+                <span>{text.complications}</span>
+                <textarea rows={2} value={delivery.complications} onChange={(event) => updateDelivery('complications', event.target.value)} />
+              </label>
+            </section>
+            <div className="patient-registration-actions">
+              <button type="submit" className="button button-primary">{busy === 'delivery' ? text.saving : text.saveDelivery}</button>
+            </div>
+          </fieldset>
+        </form>
+      )}
     </>
   );
 }
@@ -1278,8 +1347,8 @@ export function MaternityPage({ language, backTo, mode, permissions }: {
               />
             )}
             {view === 'enrol' && can.enrol && (
-              <EnrolForm text={text} language={language} patient={patient}
-                onOpen={(created) => { setPregnancy(created); setView(canList ? 'summary' : 'enrol'); }} />
+              <EnrolForm text={text} language={language} patient={patient} canOpen={canList}
+                onOpen={(created) => { setPregnancy(created); setView('summary'); }} />
             )}
             {view === 'summary' && pregnancy && canList && (
               <PregnancySummary
@@ -1290,7 +1359,7 @@ export function MaternityPage({ language, backTo, mode, permissions }: {
               />
             )}
             {view === 'visit' && pregnancy && can.visit && (
-              <VisitForm text={text} language={language} pregnancy={pregnancy} onSaved={() => undefined} />
+              <VisitForm text={text} language={language} pregnancy={pregnancy} />
             )}
             {view === 'labour' && pregnancy && can.labour && (
               <LabourPanel text={text} language={language} pregnancy={pregnancy} />

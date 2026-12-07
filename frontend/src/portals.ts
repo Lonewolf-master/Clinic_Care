@@ -49,6 +49,14 @@ const unavailable = (id: string, title: Copy, description: Copy, comingSoon: Cop
   comingSoon,
 });
 
+/** One definition for every portal that offers maternity work (Nurse and Doctor), so both stay in step. */
+const maternityActions = (): PortalAction[] => [
+  action('maternity-records', { en: 'Pregnancy records', fr: 'Dossiers de grossesse' }, { en: 'Open a patient’s pregnancy record, antenatal visits and risk status.', fr: 'Ouvrez le dossier de grossesse, les visites prénatales et le risque d’une patiente.' }, 'maternity', 'get', '/api/v1/maternity/pregnancies'),
+  action('maternity-enrol', { en: 'Enrol a pregnancy', fr: 'Inscrire une grossesse' }, { en: 'Open an antenatal record for a registered patient.', fr: 'Ouvrez un dossier prénatal pour une patiente enregistrée.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies'),
+  action('maternity-visit', { en: 'Record an ANC visit', fr: 'Consigner une visite prénatale' }, { en: 'Record observations, risk and the next visit for an enrolled pregnancy.', fr: 'Consignez observations, risque et prochaine visite d’une grossesse inscrite.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies/{pregnancyId}/visits'),
+  action('maternity-labour', { en: 'Labour & delivery', fr: 'Travail et accouchement' }, { en: 'Open a labour episode, record the partograph and the delivery outcome.', fr: 'Ouvrez un épisode de travail, consignez le partogramme et l’accouchement.' }, 'maternity', 'post', '/api/v1/maternity/labour-episodes'),
+];
+
 export const STAFF_PORTALS: StaffPortal[] = [
   {
     id: 'admin',
@@ -124,10 +132,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
         title: { en: 'Maternity & antenatal care', fr: 'Maternité et soins prénatals' },
         description: { en: 'Pregnancy records, antenatal visits, labour and delivery.', fr: 'Dossiers de grossesse, visites prénatales, travail et accouchement.' },
         actions: [
-          action('maternity-records', { en: 'Pregnancy records', fr: 'Dossiers de grossesse' }, { en: 'Open a patient’s pregnancy record, antenatal visits and risk status.', fr: 'Ouvrez le dossier de grossesse, les visites prénatales et le risque d’une patiente.' }, 'maternity', 'get', '/api/v1/maternity/pregnancies'),
-          action('maternity-enrol', { en: 'Enrol a pregnancy', fr: 'Inscrire une grossesse' }, { en: 'Open an antenatal record for a registered patient.', fr: 'Ouvrez un dossier prénatal pour une patiente enregistrée.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies'),
-          action('maternity-visit', { en: 'Record an ANC visit', fr: 'Consigner une visite prénatale' }, { en: 'Record observations, risk and the next visit for an enrolled pregnancy.', fr: 'Consignez observations, risque et prochaine visite d’une grossesse inscrite.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies/{pregnancyId}/visits'),
-          action('maternity-labour', { en: 'Labour & delivery', fr: 'Travail et accouchement' }, { en: 'Open a labour episode, record the partograph and the delivery outcome.', fr: 'Ouvrez un épisode de travail, consignez le partogramme et l’accouchement.' }, 'maternity', 'post', '/api/v1/maternity/labour-episodes'),
+          ...maternityActions(),
         ],
       },
       {
@@ -181,10 +186,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Clinical triage and antenatal workflows.', fr: 'Triage clinique et suivi prénatal.' },
         actions: [
           unavailable('triage', { en: 'Triage & vital signs', fr: 'Triage et constantes' }, { en: 'Capture triage and vital signs within the clinical workflow.', fr: 'Saisissez le triage et les constantes dans le flux clinique.' }, { en: 'Clinical / EMR API is not registered in the Gateway.', fr: 'L’API clinique / DME n’est pas enregistrée dans la passerelle.' }),
-          action('maternity-records', { en: 'Pregnancy records', fr: 'Dossiers de grossesse' }, { en: 'Open a patient’s pregnancy record, antenatal visits and risk status.', fr: 'Ouvrez le dossier de grossesse, les visites prénatales et le risque d’une patiente.' }, 'maternity', 'get', '/api/v1/maternity/pregnancies'),
-          action('maternity-enrol', { en: 'Enrol a pregnancy', fr: 'Inscrire une grossesse' }, { en: 'Open an antenatal record for a registered patient.', fr: 'Ouvrez un dossier prénatal pour une patiente enregistrée.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies'),
-          action('maternity-visit', { en: 'Record an ANC visit', fr: 'Consigner une visite prénatale' }, { en: 'Record observations, risk and the next visit for an enrolled pregnancy.', fr: 'Consignez observations, risque et prochaine visite d’une grossesse inscrite.' }, 'maternity', 'post', '/api/v1/maternity/pregnancies/{pregnancyId}/visits'),
-          action('maternity-labour', { en: 'Labour & delivery', fr: 'Travail et accouchement' }, { en: 'Open a labour episode, record the partograph and the delivery outcome.', fr: 'Ouvrez un épisode de travail, consignez le partogramme et l’accouchement.' }, 'maternity', 'post', '/api/v1/maternity/labour-episodes'),
+          ...maternityActions(),
         ],
       },
     ],

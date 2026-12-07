@@ -114,7 +114,7 @@ const MATERNITY_TABS: Record<string, MaternityMode> = {
   'maternity-labour': 'labour',
 };
 
-function requiredPermission(action: PortalAction) {
+function requiredPermission(action: PortalAction): string | string[] | null {
   const endpoint = action.endpoint;
   if (!endpoint) return null;
   const { moduleId, method, path } = endpoint;
@@ -156,8 +156,9 @@ function requiredPermission(action: PortalAction) {
   }
   if (moduleId === 'maternity') {
     // Same codes maternity-service enforces from the signed token (Reception and Admin profiles do not hold them).
-    if (path.includes('/labour-episodes') || path.includes('/delivery')) return MATERNITY_PERMISSIONS.labour;
-    if (path.includes('/visits') && method === 'post') return MATERNITY_PERMISSIONS.visit;
+    // Visit and labour screens start from the pregnancy list, so they also need VIEW_PREGNANCY; enrolment does not.
+    if (path.includes('/labour-episodes') || path.includes('/delivery')) return [MATERNITY_PERMISSIONS.labour, MATERNITY_PERMISSIONS.view];
+    if (path.includes('/visits') && method === 'post') return [MATERNITY_PERMISSIONS.visit, MATERNITY_PERMISSIONS.view];
     if (method === 'post') return MATERNITY_PERMISSIONS.enrol;
     return MATERNITY_PERMISSIONS.view;
   }
@@ -174,7 +175,8 @@ function requiredPermission(action: PortalAction) {
 function isActionAllowed(action: PortalAction, permissions: string[]) {
   if (!action.endpoint) return true;
   const required = requiredPermission(action);
-  return required !== null && permissions.includes(required);
+  if (required === null) return false;
+  return (Array.isArray(required) ? required : [required]).every((code) => permissions.includes(code));
 }
 
 function PortalIllustration({ portal, hero = false, language }: { portal: StaffPortal; hero?: boolean; language: Language }) {

@@ -57,6 +57,9 @@ export function createMemoryModel() {
       return structuredClone(saved);
     },
     getLabourEpisode: async (id) => structuredClone(state.episodes.get(id) ?? null),
+    lockLabourFor: async () => {},
+    openLabourEpisodeFor: async (pregnancyId) => structuredClone(
+      [...state.episodes.values()].find((row) => row.pregnancyId === pregnancyId && !row.endedAt) ?? null),
     createPartographObservation: async (record) => {
       const saved = { ...record, observationId: randomUUID(), recordedAt: new Date().toISOString() };
       const rows = state.observations.get(record.labourEpisodeId) ?? [];

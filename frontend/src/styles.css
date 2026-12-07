@@ -3865,3 +3865,5 @@ a.portal-card:hover {
   .maternity-privacy{padding:14px 18px 0}
   .maternity-selected,.maternity-patient-results li{flex-direction:column;align-items:stretch}
 }
+.maternity-fieldset{min-width:0;margin:0;padding:0;border:0}
+.maternity-fieldset:disabled{opacity:.72}

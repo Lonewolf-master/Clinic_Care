@@ -141,6 +141,10 @@
     "swaggerServerUrl": "/api/v1",
     "routePrefixes": [
       "/api/v1/maternity"
-    ]
+    ],
+    "requireTargetEnv": true,
+    "requireHttps": true,
+    "allowHttpEnv": "MATERNITY_SVC_ALLOW_HTTP",
+    "throttleAuthFailures": true
   }
 ]

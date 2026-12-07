@@ -181,7 +181,7 @@ paths:
       operationId: recordAncVisit
       summary: Record an ANC visit
       x-requirements: [CMP-MAT-03, CMP-MAT-06, CMP-MAT-08, CMP-MAT-14, FR-ANC-03, FR-ANC-04, FR-ANC-06, SRS-FR-MAT-02, SRS-BRL-10]
-      x-decision-status: clinical ranges/vocabularies OD-MAT-01; schedule protocol OD-MAT-03; gestational age provided pending OD-MAT-02
+      x-decision-status: implemented; clinical ranges/vocabularies OD-MAT-01; schedule protocol OD-MAT-03; gestational age provided pending OD-MAT-02
       description: |
         Adds an immutable, timestamped visit linked to the pregnancy and canonical patient UUID. No visit update route
         is provided; corrections require an approved amendment policy. Observations accept only named fields and do not
@@ -295,6 +295,8 @@ paths:
         Creates a labour episode for an existing pregnancy. **Who:** `RECORD_LABOUR` (NURSE or DOCTOR only).
         The feature returns `ERR_DECISION_REQUIRED` until partograph scope and clinical standard have been approved.
         No episode lifecycle or monitoring cadence is inferred. State change writes an outbox event and audit reference.
+        Only one episode may be open per pregnancy: a second request returns 409 `ERR_LABOUR_EPISODE_OPEN` with the
+        open episode's `labourEpisodeId`, `startedAt` and `location` in `error.details`, so a client resumes it.
       security: [{ staffBearer: [] }]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -312,6 +314,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '503': { $ref: '#/components/responses/DecisionRequired' }
   /maternity/labour-episodes/{labourEpisodeId}/observations:
     post:

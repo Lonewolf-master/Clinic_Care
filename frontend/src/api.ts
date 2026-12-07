@@ -225,7 +225,8 @@ export function makeExample(
 
 export function isProposedOperation(operation: OpenApiOperation): boolean {
   const decisionStatus = operation['x-decision-status'];
-  if (decisionStatus && !/^\s*approved\b/i.test(decisionStatus)) return true;
+  // "implemented" marks an operation the service performs today with documented defaults for open decisions.
+  if (decisionStatus && !/^\s*(approved|implemented)\b/i.test(decisionStatus)) return true;
   return /\bproposed\b/i.test(`${operation.summary ?? ''} ${operation.description ?? ''}`);
 }
 
