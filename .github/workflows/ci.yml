@@ -3,24 +3,49 @@ name: Clinic Care Deployment
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
-
-concurrency:
-  group: clinic-care-production
-  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
 
 jobs:
+  test-patient-service:
+    name: Test PatientService
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: enterprise-platform/services/PatientService/package-lock.json
+
+      - name: Install PatientService dependencies
+        working-directory: enterprise-platform/services/PatientService
+        run: npm ci
+
+      - name: Run PatientService tests
+        working-directory: enterprise-platform/services/PatientService
+        run: npm test
+
   deploy:
     name: Build and Deploy to EC2
     if: github.ref == 'refs/heads/main'
+    needs: test-patient-service
     runs-on: ubuntu-latest
+    concurrency:
+      group: clinic-care-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
     environment: production
     steps:
       - name: Checkout repository
