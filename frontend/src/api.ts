@@ -131,7 +131,9 @@ export const MODULES: ModuleDefinition[] = [
     description: 'Antenatal enrollment, visits and maternity workflows.',
     icon: 'maternity',
     accent: 'pink',
-    available: false,
+    available: true,
+    tag: 'M10 — Maternity & ANC',
+    routePrefix: '/api/v1/maternity',
   },
   {
     id: 'sync',

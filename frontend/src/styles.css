@@ -3821,3 +3821,47 @@ a.portal-card:hover {
 .mfa-setup-panel{display:grid;gap:8px;padding:14px;border:1px solid #dcebe5;border-radius:10px;background:#f4faf7;color:#405b52;font-size:12px}
 .mfa-setup-panel p{margin:0;color:#6b7c75;line-height:1.55}
 .mfa-setup-panel code{overflow-wrap:anywhere;padding:8px;border-radius:6px;background:#e8f2ed;color:#335447}
+
+/* Maternity & ANC workspace — reuses the patient registration panel, form grid and table styles. */
+.maternity-privacy{margin:0;padding:16px 22px 0}
+.maternity-step>h2{margin-bottom:4px}
+.maternity-step .identity-alert{margin:10px 0}
+.maternity-inline-form{padding:12px 0 0}
+.maternity-patient-results{display:grid;gap:8px;margin:12px 0 4px;padding:0;list-style:none}
+.maternity-patient-results li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid #dce5e4;border-radius:10px;background:#fff}
+.maternity-patient-results li>span{display:grid;gap:4px}
+.maternity-patient-results small{color:#728188;font-size:12px}
+.maternity-selected{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#f8fbf9}
+.maternity-selected>span{display:grid;gap:3px}
+.maternity-selected small{color:#728188;font-size:11px;font-weight:750;text-transform:uppercase}
+.maternity-selected strong{color:#30493f;font-size:17px}
+.maternity-selected>span>span{color:#68777e;font-size:12px}
+.maternity-section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.maternity-section-heading h2{margin:0}
+.maternity-crumbs{padding:12px 22px 0}
+.maternity-form-alert{padding:16px 22px 0}
+.maternity-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.maternity-wide{display:grid;gap:7px;margin-top:16px}
+.maternity-wide>span{color:#3a4b52;font-size:13px;font-weight:700}
+.maternity-wide textarea{width:100%;padding:10px 13px;border:1px solid #dce5e4;border-radius:9px;background:#fff;color:var(--ink);font:inherit;resize:vertical}
+.maternity-wide textarea:focus{outline:2px solid #9ed5c4;outline-offset:1px}
+.maternity-check{display:flex!important;align-items:center;gap:10px;color:#3a4b52;font-size:13px;font-weight:700;cursor:pointer}
+.maternity-check input{width:auto!important;min-height:0!important;accent-color:var(--teal)}
+.maternity-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.maternity-facts>div{padding:13px 14px;border:1px solid #e1eae4;border-radius:10px}
+.maternity-facts dt{margin-bottom:6px;color:#728188;font-size:11px;font-weight:750;text-transform:uppercase}
+.maternity-facts dd{margin:0;color:#30493f;font-size:14px;overflow-wrap:anywhere}
+.maternity-facts dd small{color:#728188;font-size:11px}
+.maternity-facts-wide{grid-column:span 3}
+.maternity-banner{margin:0 0 12px}
+.maternity-actions{padding:4px 0 0;justify-content:flex-start}
+.maternity-schedule{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.maternity-schedule li{display:grid;gap:4px;padding:12px 14px;border:1px solid #e1eae4;border-radius:10px;color:#68777e;font-size:12px}
+.maternity-schedule strong{color:#30493f;font-size:13px}
+@media(max-width:860px){.maternity-grid-3,.maternity-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.maternity-facts-wide{grid-column:span 2}}
+@media(max-width:600px){
+  .maternity-grid-3,.maternity-facts{grid-template-columns:1fr}
+  .maternity-facts-wide{grid-column:auto}
+  .maternity-privacy{padding:14px 18px 0}
+  .maternity-selected,.maternity-patient-results li{flex-direction:column;align-items:stretch}
+}

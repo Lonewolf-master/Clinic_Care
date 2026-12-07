@@ -186,6 +186,21 @@ describe('API Gateway unit tests', () => {
     }
   });
 
+  it('routes maternity under /api/v1/maternity unchanged and lists its contract from the bundled fallback', async () => {
+    const { buildUnifiedGatewaySpec } = require('../../src/config/openapi.aggregator');
+    const maternity = require('../../src/config/services.json').find((service) => service.slug === 'maternity-service');
+    assert.deepEqual(maternity.routePrefixes, ['/api/v1/maternity']);
+    assert.equal(maternity.rewritePrefixFrom, undefined);
+    assert.equal(maternity.targetEnv, 'MATERNITY_SVC_URL');
+    const offline = { ...maternity, target: 'http://127.0.0.1:9', targetEnv: undefined };
+    const spec = await buildUnifiedGatewaySpec({ paths: {} }, [offline]);
+    for (const path of ['/api/v1/maternity/pregnancies', '/api/v1/maternity/pregnancies/{pregnancyId}/visits',
+      '/api/v1/maternity/labour-episodes', '/api/v1/maternity/pregnancies/{pregnancyId}/delivery']) {
+      assert.ok(spec.paths[path], `${path} is in the gateway contract`);
+    }
+    assert.equal(spec.paths['/api/v1/health/live'], undefined);
+  });
+
   it('falls back to registered service YAML OpenAPI spec when upstream service is offline', async () => {
     const res = await fetch(`${baseUrl}/docs/appointment-service.json`);
     const spec = await res.json();

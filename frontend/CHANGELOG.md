@@ -3,6 +3,13 @@
 ## [Unreleased]
 
 ### Added
+- Added bilingual Maternity & ANC screens to the Nurse portal (Triage & maternity) and a new Maternity area in the Doctor portal, calling maternity-service through the Gateway (`/api/v1/maternity/*`) with the signed-in bearer token:
+  - **Pregnancy records:** find the patient (registry search or patient ID), list her pregnancies, and open the record with EDD, gravidity/parity, latest risk, ANC schedule and visit history.
+  - **Enrol a pregnancy:** LMP with EDD entered or calculated as LMP + 280 days, gravidity, parity, and free-text blood group, rhesus and history (vocabularies pending OD-MAT-01). Eligibility and patient-not-found refusals are shown as such.
+  - **Record an ANC visit:** visit number and gestational age prefilled from the history and LMP, the approved observation fields, risk flag with description, and next visit. A visit earlier than the schedule asks for explicit confirmation and a reason before it is resubmitted.
+  - **Labour & delivery:** open a labour episode, record partograph observations and the delivery outcome. While maternity-service keeps this capture switched off (`ERR_DECISION_REQUIRED`), the screen says so and saves nothing.
+  - Every write sends an `Idempotency-Key`, so a retried submission is not recorded twice.
+- Maternity workflows appear only for accounts whose signed permissions hold the matching code (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`); direct links without it show "Portal not found". Reception and Admin accounts do not see them. Maternity-service enforces the same codes on every request.
 - Added a bilingual patient-record search tab to existing staff workflows. It calls `GET /api/v1/PatientServices` with the implementation's `q`, `page`, and `pageSize` parameters, uses the signed-in bearer token, requires a search term, and displays paginated patient ID, name, and status results.
 - Added a bilingual patient-registration tab using `POST /api/v1/PatientServices` and the current implementation's validated fields. It handles validation responses and possible duplicates, allowing selection of an existing record only; proceed-as-new, merge, and link actions are not offered.
 

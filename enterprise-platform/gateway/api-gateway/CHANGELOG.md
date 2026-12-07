@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- Registered maternity-service (M10 — Maternity & ANC): `/api/v1/maternity/*` is proxied unchanged to `MATERNITY_SVC_URL` (compose: `http://maternity-service:8008`) with the caller's bearer token, and its contract appears in `/docs/all.json`. The image bundles the maternity OpenAPI file as the offline fallback. Access is still decided by maternity-service (identity-signed `VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`).
 - Added a 10-per-15-minute login and MFA verification throttle keyed by the resolved client IP. The Gateway trusts private proxy hops and overwrites forwarded-IP headers before proxying.
 
 - Added `src/config/openapi.aggregator.js` and `GET /docs/all.json` to merge all microservice OpenAPI contracts into the gateway Swagger UI grouped by ClinicCare module (`M2`–`M9`) with namespaced component `$ref`s.
