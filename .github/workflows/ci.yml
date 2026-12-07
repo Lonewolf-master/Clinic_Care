@@ -25,6 +25,9 @@ env:
   # Written before any other host mutation, removed only after the production
   # stack starts, so it survives exactly the failures a re-run may resume.
   RELEASE_MARKER: .clinic-care-release
+  # Superseded release kept alongside the active one, so a failed handoff can
+  # still resume the release it displaced.
+  PREVIOUS_MARKER: .clinic-care-release.previous
 
 jobs:
   test-patient-service:
@@ -66,6 +69,7 @@ jobs:
     environment: production
     steps:
       - name: Refuse to deploy a superseded commit
+        id: freshness
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_COMMIT: ${{ github.sha }}
@@ -95,9 +99,14 @@ jobs:
           }
           if [[ "${RESUMING_RELEASE}" == "true" ]]; then
             if [[ "${RELEASE_COMMIT}" == "${tip}" ]]; then
-              echo "Re-run of ${RELEASE_COMMIT}, which is the current tip of main; resuming the release directly."
+              # A plain retry of a current-tip run needs no recovery exception:
+              # it may have failed before touching the host at all (test job,
+              # image build, registry login), so it must stay retryable.
+              echo "Re-run of ${RELEASE_COMMIT}, which is the current tip of main; no recovery exception needed."
+              echo "stale_rerun=false" >> "${GITHUB_OUTPUT}"
             else
-              echo "::warning::Re-run ${GITHUB_RUN_ATTEMPT:-2} of ${RELEASE_COMMIT}, which is no longer the tip of main (${tip:-unknown}). This run may continue only to finish recovery for its own release, and the next step confirms on the host that PatientService is still stopped."
+              echo "::warning::Re-run ${GITHUB_RUN_ATTEMPT:-2} of ${RELEASE_COMMIT}, which is no longer the tip of main (${tip:-unknown}). This run may continue only to finish recovery for its own release, and the next step confirms on the host that this release still owns the interruption."
+              echo "stale_rerun=true" >> "${GITHUB_OUTPUT}"
             fi
             exit 0
           fi
@@ -339,11 +348,12 @@ jobs:
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
       - name: Confirm this run owns the interrupted release
-        if: github.run_attempt > 1 && github.ref == 'refs/heads/main'
+        if: steps.freshness.outputs.stale_rerun == 'true'
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+          PREVIOUS_MARKER: .clinic-care-release.previous
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
           set -eo pipefail
@@ -354,7 +364,8 @@ jobs:
           # read as proof that PatientService is stopped.
           probe="$(ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' 2>/dev/null || { echo MISSING_DIR; exit 0; }; \
-             printf 'release=%s\\n' \"\$(cat '${RELEASE_MARKER}' 2>/dev/null)\"; \
+             printf 'current=%s\\n' \"\$(cat '${RELEASE_MARKER}' 2>/dev/null)\"; \
+             printf 'previous=%s\\n' \"\$(cat '${PREVIOUS_MARKER}' 2>/dev/null)\"; \
              if running=\$(docker compose -f docker-compose.prod.yml ps --status running -q patient-service 2>&1); then \
                printf 'inspection=ok\\nrunning=%s\\n' \"\$running\"; \
              else \
@@ -371,13 +382,20 @@ jobs:
             echo "::error::The docker compose inspection of patient-service failed on the deployment host. Refusing to resume: an inconclusive inspection is not evidence that PatientService is stopped."
             exit 1
           fi
-          recorded="$(printf '%s\n' "${probe}" | sed -n 's/^release=//p')"
-          if [[ -z "${recorded}" ]]; then
-            echo "::error::No release marker (${RELEASE_MARKER}) on the deployment host. The interrupted release cannot be identified, so this re-run cannot prove it owns the interruption. Establish which release was interrupted and whether migration 005 committed before choosing a recovery route."
+          current="$(printf '%s\n' "${probe}" | sed -n 's/^current=//p')"
+          previous="$(printf '%s\n' "${probe}" | sed -n 's/^previous=//p')"
+          if [[ -z "${current}" && -z "${previous}" ]]; then
+            echo "::error::No release marker (${RELEASE_MARKER} or ${PREVIOUS_MARKER}) on the deployment host. The interrupted release cannot be identified, so this re-run cannot prove it owns the interruption. Establish which release was interrupted and whether migration 005 committed before choosing a recovery route."
             exit 1
           fi
-          if [[ "${recorded}" != "${RELEASE_COMMIT}" ]]; then
-            echo "::error::The interrupted release on the deployment host is ${recorded}, but this run would deploy ${RELEASE_COMMIT}. A re-run may only resume its own release. Resume ${recorded} by re-running that release's run, or deploy the newest main commit once host access is restored and the database state is known."
+          # A newer release may have taken over the active marker before failing
+          # in host preparation, so the release it displaced keeps a claim.
+          if [[ "${RELEASE_COMMIT}" == "${current}" ]]; then
+            owner="active"
+          elif [[ "${RELEASE_COMMIT}" == "${previous}" ]]; then
+            owner="superseded"
+          else
+            echo "::error::The deployment host records ${current:-none} as the active release and ${previous:-none} as the superseded one, but this run would deploy ${RELEASE_COMMIT}. A re-run may only resume its own release. Resume the recorded release by re-running that release's run, or deploy the newest main commit once host access is restored and the database state is known."
             exit 1
           fi
           running="$(printf '%s\n' "${probe}" | sed -n 's/^running=//p')"
@@ -385,7 +403,7 @@ jobs:
             echo "::error::This is a re-run of ${RELEASE_COMMIT} and PatientService is still running (${running}). A re-run resumes an interrupted release only while PatientService is stopped."
             exit 1
           fi
-          echo "::warning::Re-run of ${RELEASE_COMMIT} is resuming its own interrupted release: the host records ${recorded} as the release in flight and PatientService is stopped. Confirm migration 005's state before starting the new image, record this in the incident log, and deploy the newest main commit once recovery completes."
+          echo "::warning::Re-run of ${RELEASE_COMMIT} is resuming its own interrupted release (${owner} marker) and PatientService is stopped. Confirm migration 005's state before starting the new image, record this in the incident log, and deploy the newest main commit once recovery completes."
 
       - name: Prepare production deployment on EC2
         id: prepare_deployment
@@ -395,12 +413,16 @@ jobs:
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
           RELEASE_COMMIT: ${{ github.sha }}
+          PREVIOUS_MARKER: .clinic-care-release.previous
         run: |
           # Record the release before any other host mutation: a re-run may
           # resume only the release recorded here, so this must survive every
           # later failure and is cleared only after the stack starts.
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "mkdir -p '${VM_DIR}' && chmod 700 '${VM_DIR}' && printf '%s' '${RELEASE_COMMIT}' > '${VM_DIR}/${RELEASE_MARKER}' && chmod 600 '${VM_DIR}/${RELEASE_MARKER}'"
+            "set -e && mkdir -p '${VM_DIR}' && chmod 700 '${VM_DIR}' && \
+             tmp=\$(mktemp '${VM_DIR}/${RELEASE_MARKER}.XXXXXX') && printf '%s' '${RELEASE_COMMIT}' > \"\$tmp\" && chmod 600 \"\$tmp\" && \
+             if [ -s '${VM_DIR}/${RELEASE_MARKER}' ] && [ \"\$(cat '${VM_DIR}/${RELEASE_MARKER}')\" != '${RELEASE_COMMIT}' ]; then mv -f '${VM_DIR}/${RELEASE_MARKER}' '${VM_DIR}/${PREVIOUS_MARKER}'; fi && \
+             mv -f \"\$tmp\" '${VM_DIR}/${RELEASE_MARKER}'"
           scp -o StrictHostKeyChecking=accept-new docker-compose.prod.yml \
             "${VM_USER}@${VM_HOST}:${VM_DIR}/docker-compose.prod.yml"
           scp -o StrictHostKeyChecking=accept-new "$RUNNER_TEMP/clinic-care.env" \
@@ -458,13 +480,16 @@ jobs:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+          PREVIOUS_MARKER: .clinic-care-release.previous
         run: |
+          # --wait blocks until every service with a health check reports
+          # healthy, including patient-service, which the Gateway does not wait
+          # for. Recovery eligibility is discarded only after that, so a release
+          # cannot lose its retry while PatientService is still unhealthy.
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --remove-orphans"
-          # The release counts as delivered only once the stack is up, so the
-          # marker is cleared last; until then a re-run may still resume it.
+            "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait --remove-orphans"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "rm -f '${VM_DIR}/${RELEASE_MARKER}'"
+            "rm -f '${VM_DIR}/${RELEASE_MARKER}' '${VM_DIR}/${PREVIOUS_MARKER}'"
 
       - name: Restore previously running services after preparation failure
         if: ${{ always() && (steps.prepare_deployment.outcome == 'failure' || steps.prepare_deployment.outcome == 'cancelled' || (steps.prepare_deployment.outcome == 'success' && steps.identity_migration.outcome == 'skipped')) }}
