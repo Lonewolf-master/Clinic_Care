@@ -303,10 +303,22 @@ jobs:
           WHATSSMS_SIM: ${{ vars.PROD_WHATSSMS_SIM || '1' }}
           WHATSSMS_WHATSAPP_ACCOUNT_ID: ${{ vars.PROD_WHATSSMS_WHATSAPP_ACCOUNT_ID }}
           INVITATION_BASE_URL: ${{ vars.PROD_INVITATION_BASE_URL }}
+          INVITATION_DELIVERY_URL: ${{ vars.PROD_INVITATION_DELIVERY_URL }}
+          INVITATION_DELIVERY_TOKEN: ${{ secrets.PROD_INVITATION_DELIVERY_TOKEN }}
+          INVITATION_DELIVERY_TIMEOUT_MS: ${{ vars.PROD_INVITATION_DELIVERY_TIMEOUT_MS || '5000' }}
+          MFA_METHOD: ${{ vars.PROD_MFA_METHOD || 'NONE' }}
+          MFA_ENCRYPTION_KEY: ${{ secrets.PROD_MFA_ENCRYPTION_KEY }}
+          MFA_ISSUER_LABEL: ${{ vars.PROD_MFA_ISSUER_LABEL || 'ClinicCare' }}
+          MFA_CHALLENGE_TTL_SEC: ${{ vars.PROD_MFA_CHALLENGE_TTL_SEC || '300' }}
           CLOUDINARY_CLOUD_NAME: ${{ vars.PROD_CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_API_KEY: ${{ secrets.PROD_CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.PROD_CLOUDINARY_API_SECRET }}
           CLOUDINARY_UPLOAD_PRESET: ${{ vars.PROD_CLOUDINARY_UPLOAD_PRESET || 'cliniccare_profile' }}
+          SMS_GATEWAY_ENABLED: ${{ vars.PROD_SMS_GATEWAY_ENABLED || 'false' }}
+          SMS_GATEWAY_URL: ${{ vars.PROD_SMS_GATEWAY_URL }}
+          SMS_GATEWAY_API_KEY: ${{ secrets.PROD_SMS_GATEWAY_API_KEY }}
+          SMS_SENDER_ID: ${{ vars.PROD_SMS_SENDER_ID }}
+          SMS_GATEWAY_TIMEOUT_MS: ${{ vars.PROD_SMS_GATEWAY_TIMEOUT_MS || '10000' }}
           STAFF_JWT_SECRET: ${{ secrets.PROD_STAFF_JWT_SECRET }}
           PATIENT_JWT_SECRET: ${{ secrets.PROD_PATIENT_JWT_SECRET }}
           OTP_HMAC_SECRET: ${{ secrets.PROD_OTP_HMAC_SECRET }}
@@ -445,6 +457,9 @@ jobs:
           cloudinary_api_key="$(printf '%s' "$CLOUDINARY_API_KEY" | sed 's/[$]/&&/g')"
           cloudinary_api_secret="$(printf '%s' "$CLOUDINARY_API_SECRET" | sed 's/[$]/&&/g')"
           cloudinary_upload_preset="$(printf '%s' "$CLOUDINARY_UPLOAD_PRESET" | sed 's/[$]/&&/g')"
+          invitation_delivery_token="$(printf '%s' "$INVITATION_DELIVERY_TOKEN" | sed 's/[$]/&&/g')"
+          mfa_encryption_key="$(printf '%s' "$MFA_ENCRYPTION_KEY" | sed 's/[$]/&&/g')"
+          sms_gateway_api_key="$(printf '%s' "$SMS_GATEWAY_API_KEY" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -474,6 +489,13 @@ jobs:
             printf 'WHATSSMS_SIM=%s\n' "$whatssms_sim"
             printf 'WHATSSMS_WHATSAPP_ACCOUNT_ID=%s\n' "$whatssms_whatsapp_account_id"
             printf 'INVITATION_BASE_URL=%s\n' "$invitation_base_url"
+            printf 'INVITATION_DELIVERY_URL=%s\n' "$INVITATION_DELIVERY_URL"
+            printf 'INVITATION_DELIVERY_TOKEN=%s\n' "$invitation_delivery_token"
+            printf 'INVITATION_DELIVERY_TIMEOUT_MS=%s\n' "$INVITATION_DELIVERY_TIMEOUT_MS"
+            printf 'MFA_METHOD=%s\n' "$MFA_METHOD"
+            printf 'MFA_ENCRYPTION_KEY=%s\n' "$mfa_encryption_key"
+            printf 'MFA_ISSUER_LABEL=%s\n' "$MFA_ISSUER_LABEL"
+            printf 'MFA_CHALLENGE_TTL_SEC=%s\n' "$MFA_CHALLENGE_TTL_SEC"
             printf 'PATIENT_DATABASE_URL=%s\n' "$PATIENT_DATABASE_URL"
             printf 'PATIENT_MIGRATION_DATABASE_URL=%s\n' "$PATIENT_MIGRATION_DATABASE_URL"
             printf 'MATERNITY_DATABASE_URL=%s\n' "$MATERNITY_DATABASE_URL"
@@ -490,6 +512,11 @@ jobs:
             printf 'CLOUDINARY_API_KEY=%s\n' "$cloudinary_api_key"
             printf 'CLOUDINARY_API_SECRET=%s\n' "$cloudinary_api_secret"
             printf 'CLOUDINARY_UPLOAD_PRESET=%s\n' "$cloudinary_upload_preset"
+            printf 'SMS_GATEWAY_ENABLED=%s\n' "$SMS_GATEWAY_ENABLED"
+            printf 'SMS_GATEWAY_URL=%s\n' "$SMS_GATEWAY_URL"
+            printf 'SMS_GATEWAY_API_KEY=%s\n' "$sms_gateway_api_key"
+            printf 'SMS_SENDER_ID=%s\n' "$SMS_SENDER_ID"
+            printf 'SMS_GATEWAY_TIMEOUT_MS=%s\n' "$SMS_GATEWAY_TIMEOUT_MS"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
 
