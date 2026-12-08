@@ -8,6 +8,21 @@
 5. Create a new microservice: `bash scripts/create-service.sh <service-name> <port>`
    Example: `bash scripts/create-service.sh order-service 3001`
 
+## Running the Tests
+
+Run every workspace test suite from this directory:
+
+```bash
+npm test
+```
+
+The database-backed suites (identity, appointment, clinical, laboratory and pharmacy) migrate their
+own test schema into a real PostgreSQL. They connect through `TEST_DATABASE_URL` when it is set and
+reachable (the CI workflows provide `postgres://clinic:clinic@127.0.0.1:5433/clinic_care`); when
+nothing listens there, the shared vitest setup in `shared/test-db` starts an embedded PostgreSQL 16
+server for the duration of the run and removes it again afterwards, so `npm test` needs no external
+database.
+
 
 
 # Generating a New Microservice

@@ -28,6 +28,18 @@ module.exports = [
     },
   },
   {
+    // ESM shared packages (package.json declares "type": "module"), unlike the
+    // CommonJS gateway/shared/script modules above.
+    files: ['shared/test-db/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
     files: ['services/**/*.js'],
     linterOptions: {
       reportUnusedDisableDirectives: 'off',
