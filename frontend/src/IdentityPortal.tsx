@@ -11,6 +11,7 @@ export interface IdentityUser {
   email?: string | null;
   phone?: string | null;
   role: string;
+  activeRole?: string;
   roles: string[];
   profiles: string[];
   permissions: string[];
@@ -485,7 +486,7 @@ export function IdentityEntry({
           <div className="identity-aside-mark">+</div>
           <p className="eyebrow">CLINIC OPERATIONS</p>
           <h2>Connected care starts with the right access.</h2>
-          <p>Your assigned profiles determine which workspaces and actions are available to you.</p>
+          <p>Your assigned profiles determine which work-area tabs and actions are available in the shared staff portal.</p>
         </aside>
 
     </main>

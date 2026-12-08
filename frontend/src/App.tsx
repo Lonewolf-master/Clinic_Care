@@ -6,6 +6,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   useParams,
   useSearchParams,
 } from 'react-router-dom';
@@ -33,8 +34,8 @@ import type {
 } from './types';
 import {
   PortalDashboardPage,
-  PortalHomePage,
   PortalWorkspacePage,
+  StaffRoleTabs,
 } from './PortalPages';
 import { BillingWorkspacePage } from './BillingWorkspace';
 import { BILLING_ENTRY_PERMISSIONS } from './billingApi';
@@ -55,7 +56,7 @@ type OperationFilter = 'all' | 'read' | 'write';
 const translations = {
   en: {
     mainNavigation: 'Main navigation',
-    staffPortals: 'Staff portals',
+    staffPortals: 'Staff portal',
     apiTools: 'API tools',
     developerToolsNote: 'Integration tools — staff workspaces are organized by role.',
     overview: 'Overview',
@@ -123,10 +124,11 @@ const translations = {
     readOnly: 'Read',
     changesData: 'Changes data',
     gatewayHelp: 'Start the API Gateway and check that /docs/all.json is reachable.',
+    roleSwitchFailed: 'Could not change your active work area. Your access has not changed.',
   },
   fr: {
     mainNavigation: 'Navigation principale',
-    staffPortals: 'Portails du personnel',
+    staffPortals: 'Espace du personnel',
     apiTools: 'Outils API',
     developerToolsNote: 'Outils d’intégration — les espaces sont organisés par rôle.',
     overview: 'Aperçu',
@@ -194,6 +196,7 @@ const translations = {
     readOnly: 'Lecture',
     changesData: 'Modifie les données',
     gatewayHelp: 'Démarrez la passerelle API et vérifiez que /docs/all.json est accessible.',
+    roleSwitchFailed: 'Impossible de changer votre espace actif. Vos autorisations restent inchangées.',
   },
 } as const;
 
@@ -276,6 +279,11 @@ function AppShell({
   token,
   retrySpec,
   identityUser,
+  staffRoles,
+  activeRole,
+  onSelectRole,
+  switchingRole,
+  roleSwitchError,
   onLogout,
   children,
 }: {
@@ -286,12 +294,20 @@ function AppShell({
   token: string;
   retrySpec: () => void;
   identityUser: IdentityUser;
+  staffRoles: string[];
+  activeRole: string;
+  onSelectRole: (role: string) => void;
+  switchingRole: string;
+  roleSwitchError: string;
   onLogout: () => void;
   children: ReactNode;
 }) {
   const copy = useCopy(language);
   const location = useLocation();
   const isDeveloperPage = location.pathname.startsWith('/developer/api');
+  const isAdminPage = identityUser.profiles.includes('ADMIN')
+    && (location.pathname === '/' || location.pathname.startsWith('/admin'));
+  const staffHome = activeRole ? `/portals/${PORTAL_BY_ROLE[activeRole]}` : '/admin';
   return (
     <div className="app-shell app-shell-portals">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -304,9 +320,11 @@ function AppShell({
           </span>
         </Link>
         <nav className="portal-header-nav" aria-label={copy.mainNavigation}>
-          <NavLink to={identityUser.profiles.includes('ADMIN') ? '/workspaces' : '/'} end className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
-            {copy.staffPortals}
-          </NavLink>
+          {staffRoles.length > 0 && (
+            <NavLink to={staffHome} className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
+              {copy.staffPortals}
+            </NavLink>
+          )}
           {identityUser.profiles.includes('ADMIN') && (
             <NavLink to="/admin" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>Administration</NavLink>
           )}
@@ -342,7 +360,19 @@ function AppShell({
           )}
         </div>
       )}
-      <main id="main-content" className="main-content main-content-portals">{children}</main>
+      <main id="main-content" className="main-content main-content-portals">
+        {!isAdminPage && staffRoles.length > 0 && (
+          <StaffRoleTabs
+            roles={staffRoles}
+            activeRole={activeRole}
+            language={language}
+            onSelectRole={onSelectRole}
+            switchingRole={switchingRole}
+            error={roleSwitchError}
+          />
+        )}
+        {children}
+      </main>
       <footer className="app-footer app-footer-portals">
         <span>{copy.footer}</span>
         <span>API v1 · {operationCount} {copy.operations}</span>
@@ -988,14 +1018,18 @@ function cleanDescription(description: string) {
   return description.replace(/\*\*/g, '').replace(/`/g, '');
 }
 
-const PORTAL_BY_PROFILE: Record<string, string> = {
+const PORTAL_BY_ROLE: Record<string, string> = {
   DOCTOR: 'doctor',
   NURSE: 'nurse',
-  RECEPTION: 'reception',
   LABORATORY: 'laboratory',
   PHARMACY: 'pharmacy',
   CASHIER: 'cashier',
 };
+
+function staffRolesFor(user: IdentityUser) {
+  const roles = user.roles.length > 0 ? user.roles : [user.role];
+  return roles.filter((role) => Boolean(PORTAL_BY_ROLE[role]));
+}
 
 function AuthorizedPortalRoute({ allowedPortalIds, children }: { allowedPortalIds: string[]; children: ReactNode }) {
   const { portalId } = useParams();
@@ -1003,12 +1037,15 @@ function AuthorizedPortalRoute({ allowedPortalIds, children }: { allowedPortalId
 }
 
 function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUser: IdentityUser; onLogout: () => void; onUserUpdate: (user: IdentityUser) => void }) {
+  const navigate = useNavigate();
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
   const [loadError, setLoadError] = useState('');
   const [gatewayState, setGatewayState] = useState<GatewayState>('checking');
   const [language, setLanguage] = useState<Language>('en');
   const [token, setToken] = useState(() => sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '');
   const [reloadCounter, setReloadCounter] = useState(0);
+  const [switchingRole, setSwitchingRole] = useState('');
+  const [roleSwitchError, setRoleSwitchError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1039,6 +1076,41 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
   const operations = useMemo(() => document ? listOperations(document) : [], [document]);
   const availableModules = MODULES;
   const copy = useCopy(language);
+  const staffRoles = staffRolesFor(identityUser);
+  const activeRole = staffRoles.includes(identityUser.activeRole ?? identityUser.role)
+    ? identityUser.activeRole ?? identityUser.role
+    : staffRoles[0] ?? '';
+  const staffHome = activeRole ? `/portals/${PORTAL_BY_ROLE[activeRole]}` : '/admin';
+
+  async function selectStaffRole(role: string) {
+    const portalId = PORTAL_BY_ROLE[role];
+    if (!portalId || !staffRoles.includes(role) || switchingRole) return;
+    setRoleSwitchError('');
+    if (role === activeRole) {
+      navigate(`/portals/${portalId}`);
+      return;
+    }
+    const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    if (!refreshToken || !token) {
+      setRoleSwitchError(copy.roleSwitchFailed);
+      return;
+    }
+    setSwitchingRole(role);
+    try {
+      const result = await identityRequest<{
+        accessToken: string;
+        activeRole: string;
+        user: Partial<IdentityUser>;
+      }>('/api/v1/auth/switch-role', token, { role, refreshToken });
+      saveIdentityTokens({ accessToken: result.accessToken });
+      onUserUpdate({ ...identityUser, ...result.user, role: result.activeRole, activeRole: result.activeRole });
+      navigate(`/portals/${portalId}`);
+    } catch {
+      setRoleSwitchError(copy.roleSwitchFailed);
+    } finally {
+      setSwitchingRole('');
+    }
+  }
 
   function retrySpec() {
     setDocument(null);
@@ -1055,6 +1127,11 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
         token={token}
         retrySpec={retrySpec}
         identityUser={identityUser}
+        staffRoles={staffRoles}
+        activeRole={activeRole}
+        onSelectRole={selectStaffRole}
+        switchingRole={switchingRole}
+        roleSwitchError={roleSwitchError}
         onLogout={onLogout}
       >
         {loadError && !document && (
@@ -1066,29 +1143,16 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
             element={
               identityUser.profiles.includes('ADMIN')
                 ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
-                : <PortalHomePage
-                    language={language}
-                    operations={operations}
-                    gatewayState={gatewayState}
-                    contractAvailable={Boolean(document)}
-                    allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}
-                  />
+                : <Navigate to={staffHome} replace />
             }
           />
-          <Route
-            path="/workspaces"
-            element={<PortalHomePage
-              language={language}
-              operations={operations}
-              gatewayState={gatewayState}
-              contractAvailable={Boolean(document)}
-              allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}
-            />}
-          />
-          <Route path="/admin" element={<AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />} />
+          <Route path="/workspaces" element={<Navigate to={staffHome} replace />} />
+          <Route path="/admin" element={identityUser.profiles.includes('ADMIN')
+            ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
+            : <Navigate to={staffHome} replace />} />
           <Route
             path="/billing"
-            element={(identityUser.profiles.includes('ADMIN') || identityUser.profiles.includes('CASHIER')) &&
+            element={(identityUser.profiles.includes('ADMIN') || identityUser.roles.includes('CASHIER')) &&
               BILLING_ENTRY_PERMISSIONS.some((permission) => identityUser.permissions.includes(permission))
               ? <BillingWorkspacePage
                   language={language}
@@ -1097,17 +1161,17 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
                   isCashier={identityUser.profiles.includes('CASHIER')}
                   backTo={identityUser.profiles.includes('ADMIN')
                     ? '/admin'
-                    : identityUser.profiles.includes('CASHIER') ? '/portals/cashier' : '/workspaces'}
+                    : staffHome}
                 />
               : <Navigate to="/" replace />}
           />
           <Route
             path="/portals/:portalId"
-            element={<AuthorizedPortalRoute allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}><PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
+            element={<AuthorizedPortalRoute allowedPortalIds={staffRoles.map((role) => PORTAL_BY_ROLE[role])}><PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
           />
           <Route
             path="/portals/:portalId/work/:areaId"
-            element={<AuthorizedPortalRoute allowedPortalIds={[...new Set(identityUser.profiles.map((profile) => PORTAL_BY_PROFILE[profile]).filter(Boolean))]}><PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
+            element={<AuthorizedPortalRoute allowedPortalIds={staffRoles.map((role) => PORTAL_BY_ROLE[role])}><PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
           />
           <Route
             path="/developer/api"

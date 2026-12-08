@@ -4,7 +4,7 @@ All notable changes to **notification-service** will be documented in this file.
 
 ## [Unreleased]
 ### Configuration
-- Production Compose and CI now pass SMS gateway settings through to Notification Service. Delivery remains disabled by default; enabling it requires the approved provider endpoint, API key, sender ID, and documented OD-05 approval.
+- Removed unused SMS gateway and recipient-encryption settings: Notification Service had no dispatch worker consuming them. SMS delivery remains unimplemented pending an approved provider and delivery contract.
 
 ### Documentation
 - Updated SMS content guidance to require approved templates before dispatch, preserved provider-secret redaction, recorded OD-NOT-02 for the 24-hour versus missed-visit reminder conflict, and clarified that email delivery is in scope with provider/content/consent approvals unresolved.

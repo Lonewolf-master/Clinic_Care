@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 import { ACCESS_TOKEN_KEY } from './api';
-import type { IdentityUser } from './IdentityPortal';
+import { REFRESH_TOKEN_STORAGE_KEY, type IdentityUser } from './IdentityPortal';
 
 const signedInUser = {
   userId: '00000000-0000-4000-8000-000000000001',
   username: 'nurse_amina',
   fullName: 'Amina Example',
   role: 'NURSE',
-  roles: ['NURSE'],
+  activeRole: 'NURSE',
+  roles: ['NURSE', 'LABORATORY'],
   profiles: ['NURSE', 'RECEPTION', 'LABORATORY'],
   permissions: [
     'BOOK_APPOINTMENT', 'VIEW_CALENDAR', 'CANCEL_APPOINTMENT', 'MODIFY_APPOINTMENT',
@@ -83,7 +84,8 @@ beforeEach(() => {
   currentUser = signedInUser;
   sessionStorage.clear();
   sessionStorage.setItem(ACCESS_TOKEN_KEY, 'test-access-token');
-  fetchMock.mockImplementation(async (input) => {
+  sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, 'test-refresh-token');
+  fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/api/v1/auth/me')) {
       return new Response(JSON.stringify({ status: 'success', data: { user: currentUser } }), {
@@ -96,6 +98,17 @@ beforeEach(() => {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+    if (url.endsWith('/api/v1/auth/switch-role')) {
+      const request = JSON.parse(String(init?.body)) as { role: string };
+      return new Response(JSON.stringify({
+        status: 'success',
+        data: {
+          accessToken: 'switched-access-token',
+          activeRole: request.role,
+          user: { ...currentUser, role: request.role, activeRole: request.role },
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (url.includes('/api/v1/billing/invoices')) {
       return new Response(JSON.stringify({
@@ -118,21 +131,16 @@ afterEach(() => {
 });
 
 describe('ClinicCare staff portals', () => {
-  it('opens role-based portal workflows and reports live actions', async () => {
+  it('opens one staff workspace with actions limited by effective permissions', async () => {
     render(
       <MemoryRouter>
         <App />
       </MemoryRouter>,
     );
 
-    expect(
-      await screen.findByRole('heading', { name: 'Care works better, together.' }),
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
-    });
+    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Nurse' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Laboratory staff' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: /appointments & queue/i }));
     expect(await screen.findByRole('heading', { name: 'Appointments & queue' })).toBeTruthy();
@@ -143,6 +151,28 @@ describe('ClinicCare staff portals', () => {
     expect(screen.getByText(/contract marks this operation as proposed/i)).toBeTruthy();
   });
 
+  it('switches the active staff role through Identity without losing the account permission set', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const laboratoryTab = await screen.findByRole('tab', { name: 'Laboratory staff' });
+    fireEvent.click(laboratoryTab);
+
+    await waitFor(() => expect(laboratoryTab.getAttribute('aria-selected')).toBe('true'));
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/auth/switch-role'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ role: 'LABORATORY', refreshToken: 'test-refresh-token' }),
+      }),
+    );
+    expect(sessionStorage.getItem(ACCESS_TOKEN_KEY)).toBe('switched-access-token');
+    expect(screen.getByRole('tab', { name: 'Nurse' })).toBeTruthy();
+  });
+
   it('opens the patient search tab from the nurse registration workflow', async () => {
     render(
       <MemoryRouter>
@@ -150,8 +180,6 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
     expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
@@ -169,8 +197,6 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: /nurse/i }));
     expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
@@ -202,9 +228,8 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
-    expect(screen.getByText(/Gateway contract could not be loaded/i)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /laboratory/i })).toBeTruthy();
+    expect(await screen.findByText(/Could not load the Gateway API contract/i)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /laboratory/i })).toBeTruthy();
   });
 
   it('opens the permission-scoped Billing workspace from the Cashier portal', async () => {
@@ -215,8 +240,6 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: /Cashier & billing/i }));
     expect(await screen.findByRole('heading', { name: 'Welcome to Cashier & billing' })).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: /Patient & invoice/i }));
     expect(await screen.findByRole('heading', { name: 'Patient & invoice' })).toBeTruthy();

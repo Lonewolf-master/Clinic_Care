@@ -100,6 +100,51 @@ function actionState(
   return isProposedOperation(operation.operation) ? 'proposed' : 'ready';
 }
 
+export function StaffRoleTabs({
+  roles,
+  activeRole,
+  language,
+  onSelectRole,
+  switchingRole,
+  error,
+}: {
+  roles: string[];
+  activeRole: string;
+  language: Language;
+  onSelectRole: (role: string) => void;
+  switchingRole: string;
+  error: string;
+}) {
+  const tabs = roles
+    .map((role) => ({ role, portal: STAFF_PORTALS.find((item) => item.id === role.toLowerCase()) }))
+    .filter((item): item is { role: string; portal: StaffPortal } => Boolean(item.portal));
+
+  if (tabs.length === 0) return null;
+
+  return (
+    <div className="staff-role-tabs-wrap">
+      <div className="staff-role-tabs" role="tablist" aria-label={language === 'fr' ? 'Espaces professionnels' : 'Staff work areas'}>
+        {tabs.map(({ role, portal }) => (
+          <button
+            key={role}
+            type="button"
+            role="tab"
+            aria-selected={role === activeRole}
+            aria-controls="staff-role-panel"
+            disabled={Boolean(switchingRole)}
+            className={`staff-role-tab${role === activeRole ? ' active' : ''}`}
+            onClick={() => onSelectRole(role)}
+          >
+            {portal.role[language]}
+            {switchingRole === role && <span className="staff-role-tab-status">…</span>}
+          </button>
+        ))}
+      </div>
+      {error && <p className="staff-role-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function countActions(portal: StaffPortal, operations: ApiOperationEntry[], contractAvailable: boolean) {
   return portal.areas.reduce((counts, area) => {
     for (const action of area.actions) counts[actionState(action, operations, contractAvailable)] += 1;

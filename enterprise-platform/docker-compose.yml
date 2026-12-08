@@ -62,8 +62,7 @@ services:
     environment:
       PORT: 3002
       NODE_ENV: production
-      # Neon: set IDENTITY_DATABASE_URL (direct endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${IDENTITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: identity_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${IDENTITY_API_DOCS_ENABLED:-false}
@@ -107,8 +106,7 @@ services:
       NODE_ENV: production
       API_PREFIX: /api
       CLINIC_TZ: Africa/Douala
-      # Neon: set APPOINTMENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${APPOINTMENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "true"
       # Tokens come from identity-service (RS256); verified locally against its public keys.
@@ -140,8 +138,7 @@ services:
     environment:
       PORT: 3005
       NODE_ENV: production
-      # Neon: set PHARMACY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${PHARMACY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: pharmacy_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${PHARMACY_API_DOCS_ENABLED:-false}
@@ -168,7 +165,7 @@ services:
       PORT: 3006
       NODE_ENV: development
       # Production Neon URLs require sslmode=require. This is the approved local-compose exception.
-      DATABASE_URL: ${BILLING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care?sslmode=disable}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: billing_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${BILLING_API_DOCS_ENABLED:-false}
@@ -195,7 +192,7 @@ services:
       PORT: 3007
       NODE_ENV: development
       # Production Neon URLs require verified TLS. Local Compose permits only host postgres.
-      DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DATABASE_TLS_DISABLED_HOST: postgres
       API_DOCS_ENABLED: ${REPORTING_API_DOCS_ENABLED:-false}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -225,7 +222,7 @@ services:
     command: ["node", "src/db/migrate-cli.js"]
     restart: "no"
     environment:
-      DATABASE_URL: ${REPORTING_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:-${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}}
       DATABASE_TLS_DISABLED_HOST: postgres
       # The only database this job migrates without the reviewed step: this stack's own disposable postgres.
       REPORTING_AUTO_MIGRATE_HOST: postgres
@@ -242,7 +239,7 @@ services:
     command: ["node", "src/db/migrate-cli.js"]
     restart: "no"
     environment:
-      DATABASE_URL: ${MATERNITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:-${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}}
     depends_on:
       postgres:
         condition: service_healthy
@@ -254,8 +251,7 @@ services:
     environment:
       PORT: 8008
       NODE_ENV: production
-      # Neon: set MATERNITY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${MATERNITY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: maternity_svc
       API_DOCS_ENABLED: ${MATERNITY_API_DOCS_ENABLED:-false}
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -307,8 +303,7 @@ services:
     environment:
       PORT: 8002
       NODE_ENV: production
-      # Neon: set PATIENT_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${PATIENT_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: patient_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${PATIENT_API_DOCS_ENABLED:-false}
@@ -361,7 +356,7 @@ services:
       NODE_ENV: production
       API_DOCS_ENABLED: ${NOTIFICATION_API_DOCS_ENABLED:-false}
       # Database
-      DATABASE_URL: ${NOTIFICATION_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: notification_svc
       RUN_MIGRATIONS: "true"
       # JWT verification
@@ -385,8 +380,7 @@ services:
     environment:
       PORT: 3004
       NODE_ENV: production
-      # Neon: set LABORATORY_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${LABORATORY_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: laboratory_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${LABORATORY_API_DOCS_ENABLED:-false}
@@ -415,8 +409,7 @@ services:
     environment:
       PORT: 3003
       NODE_ENV: production
-      # Neon: set CLINICAL_DATABASE_URL (direct, non-pooled endpoint, sslmode=verify-full) in the root .env.
-      DATABASE_URL: ${CLINICAL_DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
+      DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: clinical_svc
       RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${CLINICAL_API_DOCS_ENABLED:-false}

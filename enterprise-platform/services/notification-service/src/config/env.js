@@ -58,30 +58,6 @@ export function loadConfig(env = process.env) {
     protocols: ['https:'],
     allowLocalHttp: true,
   });
-  const encryptionKey = env.SMS_RECIPIENT_ENCRYPTION_KEY?.trim() || '';
-  if (!/^[0-9a-f]{64}$/i.test(encryptionKey)) {
-    throw new Error('SMS_RECIPIENT_ENCRYPTION_KEY must be a 32-byte hexadecimal key from the secret manager');
-  }
-
-  const smsGatewayEnabled = readBoolean(env.SMS_GATEWAY_ENABLED, 'SMS_GATEWAY_ENABLED', false);
-  let smsGatewayUrl = null;
-  let smsGatewayApiKey = null;
-  let smsSenderId = null;
-  if (smsGatewayEnabled) {
-    if (!env.SMS_GATEWAY_URL?.trim() || !env.SMS_GATEWAY_API_KEY?.trim() || !env.SMS_SENDER_ID?.trim()) {
-      throw new Error('SMS_GATEWAY_URL, SMS_GATEWAY_API_KEY, and SMS_SENDER_ID are required when SMS_GATEWAY_ENABLED=true');
-    }
-    smsGatewayUrl = parseUrl(env.SMS_GATEWAY_URL, 'SMS_GATEWAY_URL', {
-      protocols: ['https:'],
-      allowLocalHttp: env.NODE_ENV !== 'production',
-    }).href;
-    smsGatewayApiKey = env.SMS_GATEWAY_API_KEY.trim();
-    smsSenderId = env.SMS_SENDER_ID.trim();
-    if (!/^[A-Za-z0-9_-]{1,11}$/.test(smsSenderId)) {
-      throw new Error('SMS_SENDER_ID must contain 1-11 letters, digits, underscores, or hyphens');
-    }
-  }
-
   const apiDocsEnabled = readBoolean(
     env.API_DOCS_ENABLED,
     'API_DOCS_ENABLED',
@@ -105,17 +81,7 @@ export function loadConfig(env = process.env) {
     jwtIssuer: env.JWT_ISSUER.trim(),
     jwtAudience: env.JWT_AUDIENCE.trim(),
     jwtRoleClaim: env.JWT_ROLE_CLAIM.trim(),
-    encryptionKey: Buffer.from(encryptionKey, 'hex'),
     clinicName,
     apiDocsEnabled,
-    smsGatewayEnabled,
-    smsGatewayUrl,
-    smsGatewayApiKey,
-    smsSenderId,
-    smsGatewayTimeoutMs: readInteger(env.SMS_GATEWAY_TIMEOUT_MS, 'SMS_GATEWAY_TIMEOUT_MS', 10000, 1000, 30000),
-    smsPollIntervalMs: readInteger(env.SMS_POLL_INTERVAL_MS, 'SMS_POLL_INTERVAL_MS', 5000, 1000, 60000),
-    smsMaxAttempts: readInteger(env.SMS_MAX_ATTEMPTS, 'SMS_MAX_ATTEMPTS', 5, 1, 5),
-    smsRetryWindowHours: readInteger(env.SMS_RETRY_WINDOW_HOURS, 'SMS_RETRY_WINDOW_HOURS', 6, 1, 6),
-    appointmentReminderHours: readInteger(env.APPOINTMENT_REMINDER_HOURS, 'APPOINTMENT_REMINDER_HOURS', 24, 1, 168),
   });
 }

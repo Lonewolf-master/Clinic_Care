@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Replaced the non-admin role portal chooser with shared staff role tabs. Tab changes use Identity's existing `/api/v1/auth/switch-role` endpoint and preserve the account's additive effective-permission set; the Admin workspace remains separate. No JWT signing key, JWK, or new secret was added.
+
 ### Fixed
 - Restored Identity recovery phases and submit controls, separated recovery challenge/session state, added real resend/account/audit actions, and aligned the Admin table with six headers/cells plus mobile labels.
 
