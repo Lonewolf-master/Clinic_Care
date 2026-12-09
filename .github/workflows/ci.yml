@@ -324,43 +324,43 @@ jobs:
             echo "::error::Set the PROD_POSTGRES_PASSWORD repository secret."
             exit 1
           fi
-            if [[ -z "$DATABASE_URL" || -z "$DATABASE_MIGRATION_URL" ]]; then
+          if [[ -z "$DATABASE_URL" || -z "$DATABASE_MIGRATION_URL" ]]; then
             echo "::error::Set PROD_DATABASE_URL and PROD_DATABASE_MIGRATION_URL in the production environment."
             exit 1
           fi
           python3 - <<'PY'
           import os
-            import re
+          import re
           from urllib.parse import unquote, urlsplit
 
-            connections = (
+          connections = (
               ("DATABASE_URL", "clinic_runtime"),
               ("DATABASE_MIGRATION_URL", "clinic_migrator"),
           )
-            passwords = []
-            for name, expected_role in connections:
+          passwords = []
+          for name, expected_role in connections:
               value = os.environ[name]
               parsed = urlsplit(value)
               if (parsed.scheme not in ("postgres", "postgresql")
                       or parsed.hostname != "postgres"
-                  or parsed.port != 5432
-                  or unquote(parsed.username or "") != expected_role
+                      or parsed.port != 5432
+                      or unquote(parsed.username or "") != expected_role
                       or parsed.password is None
                       or parsed.path != f"/{os.environ['POSTGRES_DB']}"
                       or parsed.fragment
                       or any(char.isspace() for char in value)):
-                raise SystemExit(f"{name} must use host postgres, database {os.environ['POSTGRES_DB']}, and role {expected_role}")
+                  raise SystemExit(f"{name} must use host postgres, database {os.environ['POSTGRES_DB']}, and role {expected_role}")
               if parsed.query != "sslmode=require":
-                raise SystemExit(f"{name} must set sslmode=require")
+                  raise SystemExit(f"{name} must set sslmode=require")
               password = unquote(parsed.password)
               if not re.fullmatch(r"[0-9a-fA-F]{64}", password):
-                raise SystemExit(f"{name} password must be 32 random bytes encoded as 64 hexadecimal characters")
+                  raise SystemExit(f"{name} password must be 32 random bytes encoded as 64 hexadecimal characters")
               passwords.append(password)
-            if passwords[0] == passwords[1]:
+          if passwords[0] == passwords[1]:
               raise SystemExit("DATABASE_URL and DATABASE_MIGRATION_URL must use different role passwords")
           PY
-            DATABASE_RUNTIME_PASSWORD="$(DATABASE_URL="$DATABASE_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_URL"]).password or ""))')"
-            DATABASE_MIGRATION_PASSWORD="$(DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_MIGRATION_URL"]).password or ""))')"
+          DATABASE_RUNTIME_PASSWORD="$(DATABASE_URL="$DATABASE_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_URL"]).password or ""))')"
+          DATABASE_MIGRATION_PASSWORD="$(DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_MIGRATION_URL"]).password or ""))')"
           if [[ -z "$JWT_PRIVATE_KEY" || -z "$BOOTSTRAP_ADMIN_USERNAME" || -z "$BOOTSTRAP_ADMIN_PASSWORD" ]]; then
             echo "::error::Set PROD_JWT_PRIVATE_KEY, PROD_BOOTSTRAP_ADMIN_USERNAME, and PROD_BOOTSTRAP_ADMIN_PASSWORD repository secrets."
             exit 1
