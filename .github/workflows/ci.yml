@@ -340,18 +340,26 @@ jobs:
           passwords = []
           for name, expected_role in connections:
               value = os.environ[name]
+              if any(char.isspace() for char in value):
+                  raise SystemExit(f"{name} must not contain whitespace - a pasted newline or space in the secret?")
               parsed = urlsplit(value)
-              if (parsed.scheme not in ("postgres", "postgresql")
-                      or parsed.hostname != "postgres"
-                      or parsed.port != 5432
-                      or unquote(parsed.username or "") != expected_role
-                      or parsed.password is None
-                      or parsed.path != f"/{os.environ['POSTGRES_DB']}"
-                      or parsed.fragment
-                      or any(char.isspace() for char in value)):
-                  raise SystemExit(f"{name} must use host postgres, database {os.environ['POSTGRES_DB']}, and role {expected_role}")
+              if parsed.scheme not in ("postgres", "postgresql"):
+                  raise SystemExit(f"{name} must use the postgres or postgresql scheme (got scheme {parsed.scheme!r})")
+              if parsed.hostname != "postgres":
+                  raise SystemExit(f"{name} must use host postgres (got host {parsed.hostname!r})")
+              if parsed.port not in (None, 5432):
+                  raise SystemExit(f"{name} must use port 5432 or omit the port (got port {parsed.port})")
+              username = unquote(parsed.username or "")
+              if username != expected_role:
+                  raise SystemExit(f"{name} must authenticate as role {expected_role} (got username {username!r})")
+              if parsed.password is None:
+                  raise SystemExit(f"{name} must include the password for role {expected_role}")
+              if parsed.path != f"/{os.environ['POSTGRES_DB']}":
+                  raise SystemExit(f"{name} must use database {os.environ['POSTGRES_DB']} (got path {parsed.path!r})")
+              if parsed.fragment:
+                  raise SystemExit(f"{name} must not include a URL fragment")
               if parsed.query != "sslmode=require":
-                  raise SystemExit(f"{name} must set sslmode=require")
+                  raise SystemExit(f"{name} must set sslmode=require as its only query parameter (got query {parsed.query!r})")
               password = unquote(parsed.password)
               if not re.fullmatch(r"[0-9a-fA-F]{64}", password):
                   raise SystemExit(f"{name} password must be 32 random bytes encoded as 64 hexadecimal characters")
