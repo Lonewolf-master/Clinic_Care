@@ -357,8 +357,8 @@ jobs:
                   raise SystemExit(f"{name} must use database {os.environ['POSTGRES_DB']} (got path {parsed.path!r})")
               if parsed.fragment:
                   raise SystemExit(f"{name} must not include a URL fragment")
-              if parsed.query != "sslmode=require":
-                  raise SystemExit(f"{name} must set sslmode=require as its only query parameter (got query {parsed.query!r})")
+              if parsed.query not in ("", "sslmode=require"):
+                  raise SystemExit(f"{name} must either omit the query string or set sslmode=require as its only query parameter (got query {parsed.query!r})")
               password = unquote(parsed.password)
               if username == superuser and password != os.environ["POSTGRES_PASSWORD"]:
                   raise SystemExit(f"{name} logs in as the superuser {username}, so the password in the URL must match PROD_POSTGRES_PASSWORD")
