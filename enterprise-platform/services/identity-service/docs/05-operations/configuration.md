@@ -50,5 +50,9 @@ Implemented in `src/config.js`; invalid values stop the service at startup. Port
 | `WHATSSMS_SMS_MODE` | `devices` | `devices` (linked Android) or `credits` (gateway/partner routes). |
 | `WHATSSMS_SIM` | `1` | SIM card index when using `devices` mode. |
 | `WHATSSMS_WHATSAPP_ACCOUNT_ID` | *required for WhatsApp* | WhatsApp account unique ID from WhatsSMS dashboard (`/get/wa.accounts`). |
+| Production WhatsSMS | Secret `PROD_WHATSSMS_API_SECRET`; variables `PROD_WHATSSMS_API_URL`, `PROD_WHATSSMS_SMS_MODE`, `PROD_WHATSSMS_SIM`, `PROD_WHATSSMS_WHATSAPP_ACCOUNT_ID` | The workflow writes these to the production `.env`; secret/account ID are only needed for channels that use them. |
+| Production invitation callback | Secret `PROD_INVITATION_DELIVERY_TOKEN`; variables `PROD_INVITATION_DELIVERY_URL`, `PROD_INVITATION_DELIVERY_TIMEOUT_MS` | Optional HTTPS callback. Leave URL empty to keep callback delivery unused; token must be at least 32 bytes when configured. |
+| Production TOTP MFA | Secret `PROD_MFA_ENCRYPTION_KEY`; variables `PROD_MFA_METHOD`, `PROD_MFA_ISSUER_LABEL`, `PROD_MFA_CHALLENGE_TTL_SEC` | Defaults to `MFA_METHOD=NONE`. To enable TOTP, set method to `TOTP` and provide a 32-byte encryption key; SMS OTP remains unsupported. |
+| Production Cloudinary | Secrets `PROD_CLOUDINARY_API_KEY`, `PROD_CLOUDINARY_API_SECRET`; variables `PROD_CLOUDINARY_CLOUD_NAME`, `PROD_CLOUDINARY_UPLOAD_PRESET` | Optional profile-image storage settings passed to Identity by production Compose. |
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | hops allowed to set `X-Forwarded-For` (audit `sourceIp`) |
 | `LOG_LEVEL`, `API_DOCS_ENABLED` | `info`, on outside production | |

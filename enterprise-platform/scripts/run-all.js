@@ -25,6 +25,16 @@ function loadDotEnv(dir) {
   return parsed;
 }
 
+function hostDatabaseUrl(value) {
+  if (!value) return value;
+  const url = new URL(value);
+  if (url.hostname === 'postgres') {
+    url.hostname = 'localhost';
+    if (!url.port || url.port === '5432') url.port = '5433';
+  }
+  return url.toString();
+}
+
 function discoverWorkspaces() {
   const targets = [];
 
@@ -83,9 +93,12 @@ function prefixStream(stream, prefix, output) {
 
 const targets = discoverWorkspaces();
 const rootEnv = loadDotEnv(rootDir);
-const sharedDatabaseEnv = rootEnv.DATABASE_URL
-  ? { DATABASE_URL: rootEnv.DATABASE_URL }
-  : {};
+const sharedDatabaseEnv = {
+  ...(rootEnv.DATABASE_URL ? { DATABASE_URL: hostDatabaseUrl(rootEnv.DATABASE_URL) } : {}),
+  ...(rootEnv.DATABASE_MIGRATION_URL
+    ? { DATABASE_MIGRATION_URL: hostDatabaseUrl(rootEnv.DATABASE_MIGRATION_URL) }
+    : {}),
+};
 const sharedInternalTokenEnv = rootEnv.INTERNAL_SERVICE_TOKEN
   ? {
       INTERNAL_SERVICE_TOKEN: rootEnv.INTERNAL_SERVICE_TOKEN,
@@ -156,7 +169,7 @@ for (const target of targets) {
 
   const child = spawn('npm', ['run', scriptName], {
     cwd: target.cwd,
-    env: { ...sharedDatabaseEnv, ...serviceEnv, ...sharedInternalTokenEnv, ...sharedUniversalEnv, ...centralServiceEnv, ...process.env },
+    env: { ...serviceEnv, ...centralServiceEnv, ...sharedDatabaseEnv, ...sharedInternalTokenEnv, ...sharedUniversalEnv, ...process.env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 

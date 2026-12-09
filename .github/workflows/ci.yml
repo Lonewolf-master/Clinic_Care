@@ -278,16 +278,10 @@ jobs:
           VM_HOST: ${{ secrets.PROD_HOST }}
           VM_USER: ${{ secrets.PROD_USER }}
           POSTGRES_PASSWORD: ${{ secrets.PROD_POSTGRES_PASSWORD }}
-          DATABASE_RUNTIME_PASSWORD: ${{ secrets.PROD_DATABASE_RUNTIME_PASSWORD }}
-          DATABASE_MIGRATION_PASSWORD: ${{ secrets.PROD_DATABASE_MIGRATION_PASSWORD }}
           POSTGRES_DB: ${{ vars.PROD_POSTGRES_DB || 'clinic_care' }}
           POSTGRES_USER: ${{ vars.PROD_POSTGRES_USER || 'clinic' }}
-          IDENTITY_DATABASE_URL: ${{ secrets.PROD_IDENTITY_DATABASE_URL }}
-          IDENTITY_MIGRATION_DATABASE_URL: ${{ secrets.PROD_IDENTITY_MIGRATION_DATABASE_URL }}
-          PATIENT_DATABASE_URL: ${{ secrets.PROD_PATIENT_DATABASE_URL }}
-          PATIENT_MIGRATION_DATABASE_URL: ${{ secrets.PROD_PATIENT_MIGRATION_DATABASE_URL }}
-          MATERNITY_DATABASE_URL: ${{ secrets.PROD_MATERNITY_DATABASE_URL }}
-          MATERNITY_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MATERNITY_MIGRATION_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          DATABASE_MIGRATION_URL: ${{ secrets.PROD_DATABASE_MIGRATION_URL }}
           PUBLIC_DOMAIN_VAR: ${{ vars.PROD_PUBLIC_DOMAIN }}
           JWT_PRIVATE_KEY: ${{ secrets.PROD_JWT_PRIVATE_KEY }}
           BOOTSTRAP_ADMIN_USERNAME: ${{ secrets.PROD_BOOTSTRAP_ADMIN_USERNAME }}
@@ -303,6 +297,13 @@ jobs:
           WHATSSMS_SIM: ${{ vars.PROD_WHATSSMS_SIM || '1' }}
           WHATSSMS_WHATSAPP_ACCOUNT_ID: ${{ vars.PROD_WHATSSMS_WHATSAPP_ACCOUNT_ID }}
           INVITATION_BASE_URL: ${{ vars.PROD_INVITATION_BASE_URL }}
+          INVITATION_DELIVERY_URL: ${{ vars.PROD_INVITATION_DELIVERY_URL }}
+          INVITATION_DELIVERY_TOKEN: ${{ secrets.PROD_INVITATION_DELIVERY_TOKEN }}
+          INVITATION_DELIVERY_TIMEOUT_MS: ${{ vars.PROD_INVITATION_DELIVERY_TIMEOUT_MS || '5000' }}
+          MFA_METHOD: ${{ vars.PROD_MFA_METHOD || 'NONE' }}
+          MFA_ENCRYPTION_KEY: ${{ secrets.PROD_MFA_ENCRYPTION_KEY }}
+          MFA_ISSUER_LABEL: ${{ vars.PROD_MFA_ISSUER_LABEL || 'ClinicCare' }}
+          MFA_CHALLENGE_TTL_SEC: ${{ vars.PROD_MFA_CHALLENGE_TTL_SEC || '300' }}
           CLOUDINARY_CLOUD_NAME: ${{ vars.PROD_CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_API_KEY: ${{ secrets.PROD_CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.PROD_CLOUDINARY_API_SECRET }}
@@ -314,7 +315,6 @@ jobs:
           INTERNAL_EVENT_TOKEN: ${{ secrets.PROD_INTERNAL_EVENT_TOKEN }}
           CLINICAL_PHI_ENCRYPTION_KEY: ${{ secrets.PROD_CLINICAL_PHI_ENCRYPTION_KEY }}
           LAB_PHI_ENCRYPTION_KEY: ${{ secrets.PROD_LAB_PHI_ENCRYPTION_KEY }}
-          SMS_RECIPIENT_ENCRYPTION_KEY: ${{ secrets.PROD_SMS_RECIPIENT_ENCRYPTION_KEY }}
         run: |
           if [[ -z "$VM_HOST" || -z "$VM_USER" ]]; then
             echo "::error::Set PROD_HOST and PROD_USER repository secrets."
@@ -324,51 +324,43 @@ jobs:
             echo "::error::Set the PROD_POSTGRES_PASSWORD repository secret."
             exit 1
           fi
-          if [[ -z "$IDENTITY_DATABASE_URL" || -z "$IDENTITY_MIGRATION_DATABASE_URL" || \
-                -z "$PATIENT_DATABASE_URL" || -z "$PATIENT_MIGRATION_DATABASE_URL" ]]; then
-            echo "::error::Set PROD_IDENTITY_DATABASE_URL, PROD_IDENTITY_MIGRATION_DATABASE_URL, PROD_PATIENT_DATABASE_URL, and PROD_PATIENT_MIGRATION_DATABASE_URL in the production environment."
-            exit 1
-          fi
-          if [[ -z "$MATERNITY_DATABASE_URL" || -z "$MATERNITY_MIGRATION_DATABASE_URL" ]]; then
-            echo "::error::Set PROD_MATERNITY_DATABASE_URL and PROD_MATERNITY_MIGRATION_DATABASE_URL in the production environment (see enterprise-platform/services/maternity-service/docs/05-operations/deployment.md)."
+            if [[ -z "$DATABASE_URL" || -z "$DATABASE_MIGRATION_URL" ]]; then
+            echo "::error::Set PROD_DATABASE_URL and PROD_DATABASE_MIGRATION_URL in the production environment."
             exit 1
           fi
           python3 - <<'PY'
           import os
+            import re
           from urllib.parse import unquote, urlsplit
 
-          roles = (
-              ("IDENTITY_DATABASE_URL", "identity_runtime"),
-              ("IDENTITY_MIGRATION_DATABASE_URL", "identity_migrator"),
-              ("PATIENT_DATABASE_URL", "patient_runtime"),
-              ("PATIENT_MIGRATION_DATABASE_URL", "patient_migrator"),
-              ("MATERNITY_DATABASE_URL", "maternity_runtime"),
-              ("MATERNITY_MIGRATION_DATABASE_URL", "maternity_migrator"),
+            connections = (
+              ("DATABASE_URL", "clinic_runtime"),
+              ("DATABASE_MIGRATION_URL", "clinic_migrator"),
           )
-          urls = []
-          usernames = []
-          for name, expected_role in roles:
+            passwords = []
+            for name, expected_role in connections:
               value = os.environ[name]
               parsed = urlsplit(value)
               if (parsed.scheme not in ("postgres", "postgresql")
                       or parsed.hostname != "postgres"
-                      or not parsed.username
+                  or parsed.port != 5432
+                  or unquote(parsed.username or "") != expected_role
                       or parsed.password is None
                       or parsed.path != f"/{os.environ['POSTGRES_DB']}"
                       or parsed.fragment
-                      or any(char in value for char in ("$", "\n", "\r"))
                       or any(char.isspace() for char in value)):
-                  raise SystemExit(f"{name} must be a URL-encoded Postgres URL for host postgres and database {os.environ['POSTGRES_DB']}")
-              username = unquote(parsed.username)
-              if username != expected_role:
-                  raise SystemExit(f"{name} must use the dedicated {expected_role} role")
-              urls.append(value)
-              usernames.append(username)
-          if len(set(urls)) != len(urls) or len(set(usernames)) != len(usernames):
-              raise SystemExit("Identity, PatientService and maternity-service runtime/migration credentials must use six distinct database roles")
-          if os.environ["POSTGRES_USER"] in usernames:
-              raise SystemExit("Application database URLs must not use the PostgreSQL bootstrap role")
+                raise SystemExit(f"{name} must use host postgres, database {os.environ['POSTGRES_DB']}, and role {expected_role}")
+              if parsed.query != "sslmode=require":
+                raise SystemExit(f"{name} must set sslmode=require")
+              password = unquote(parsed.password)
+              if not re.fullmatch(r"[0-9a-fA-F]{64}", password):
+                raise SystemExit(f"{name} password must be 32 random bytes encoded as 64 hexadecimal characters")
+              passwords.append(password)
+            if passwords[0] == passwords[1]:
+              raise SystemExit("DATABASE_URL and DATABASE_MIGRATION_URL must use different role passwords")
           PY
+            DATABASE_RUNTIME_PASSWORD="$(DATABASE_URL="$DATABASE_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_URL"]).password or ""))')"
+            DATABASE_MIGRATION_PASSWORD="$(DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_MIGRATION_URL"]).password or ""))')"
           if [[ -z "$JWT_PRIVATE_KEY" || -z "$BOOTSTRAP_ADMIN_USERNAME" || -z "$BOOTSTRAP_ADMIN_PASSWORD" ]]; then
             echo "::error::Set PROD_JWT_PRIVATE_KEY, PROD_BOOTSTRAP_ADMIN_USERNAME, and PROD_BOOTSTRAP_ADMIN_PASSWORD repository secrets."
             exit 1
@@ -445,6 +437,8 @@ jobs:
           cloudinary_api_key="$(printf '%s' "$CLOUDINARY_API_KEY" | sed 's/[$]/&&/g')"
           cloudinary_api_secret="$(printf '%s' "$CLOUDINARY_API_SECRET" | sed 's/[$]/&&/g')"
           cloudinary_upload_preset="$(printf '%s' "$CLOUDINARY_UPLOAD_PRESET" | sed 's/[$]/&&/g')"
+          invitation_delivery_token="$(printf '%s' "$INVITATION_DELIVERY_TOKEN" | sed 's/[$]/&&/g')"
+          mfa_encryption_key="$(printf '%s' "$MFA_ENCRYPTION_KEY" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -455,10 +449,8 @@ jobs:
             printf 'POSTGRES_DB=%s\n' "$POSTGRES_DB"
             printf 'POSTGRES_USER=%s\n' "$POSTGRES_USER"
             printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password_env"
-            printf 'DATABASE_RUNTIME_PASSWORD=%s\n' "$DATABASE_RUNTIME_PASSWORD"
-            printf 'DATABASE_MIGRATION_PASSWORD=%s\n' "$DATABASE_MIGRATION_PASSWORD"
-            printf 'IDENTITY_DATABASE_URL=%s\n' "$IDENTITY_DATABASE_URL"
-            printf 'IDENTITY_MIGRATION_DATABASE_URL=%s\n' "$IDENTITY_MIGRATION_DATABASE_URL"
+            printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
+            printf 'DATABASE_MIGRATION_URL=%s\n' "$DATABASE_MIGRATION_URL"
             printf 'JWT_PRIVATE_KEY=%s\n' "$jwt_private_key"
             printf 'JWT_PUBLIC_KEY=%s\n' "$jwt_public_key_env"
             printf 'BOOTSTRAP_ADMIN_USERNAME=%s\n' "$BOOTSTRAP_ADMIN_USERNAME"
@@ -474,10 +466,13 @@ jobs:
             printf 'WHATSSMS_SIM=%s\n' "$whatssms_sim"
             printf 'WHATSSMS_WHATSAPP_ACCOUNT_ID=%s\n' "$whatssms_whatsapp_account_id"
             printf 'INVITATION_BASE_URL=%s\n' "$invitation_base_url"
-            printf 'PATIENT_DATABASE_URL=%s\n' "$PATIENT_DATABASE_URL"
-            printf 'PATIENT_MIGRATION_DATABASE_URL=%s\n' "$PATIENT_MIGRATION_DATABASE_URL"
-            printf 'MATERNITY_DATABASE_URL=%s\n' "$MATERNITY_DATABASE_URL"
-            printf 'MATERNITY_MIGRATION_DATABASE_URL=%s\n' "$MATERNITY_MIGRATION_DATABASE_URL"
+            printf 'INVITATION_DELIVERY_URL=%s\n' "$INVITATION_DELIVERY_URL"
+            printf 'INVITATION_DELIVERY_TOKEN=%s\n' "$invitation_delivery_token"
+            printf 'INVITATION_DELIVERY_TIMEOUT_MS=%s\n' "$INVITATION_DELIVERY_TIMEOUT_MS"
+            printf 'MFA_METHOD=%s\n' "$MFA_METHOD"
+            printf 'MFA_ENCRYPTION_KEY=%s\n' "$mfa_encryption_key"
+            printf 'MFA_ISSUER_LABEL=%s\n' "$MFA_ISSUER_LABEL"
+            printf 'MFA_CHALLENGE_TTL_SEC=%s\n' "$MFA_CHALLENGE_TTL_SEC"
             printf 'STAFF_JWT_SECRET=%s\n' "$STAFF_JWT_SECRET"
             printf 'PATIENT_JWT_SECRET=%s\n' "$PATIENT_JWT_SECRET"
             printf 'OTP_HMAC_SECRET=%s\n' "$OTP_HMAC_SECRET"
@@ -485,7 +480,6 @@ jobs:
             printf 'INTERNAL_EVENT_TOKEN=%s\n' "$INTERNAL_EVENT_TOKEN"
             printf 'CLINICAL_PHI_ENCRYPTION_KEY=%s\n' "$CLINICAL_PHI_ENCRYPTION_KEY"
             printf 'LAB_PHI_ENCRYPTION_KEY=%s\n' "$LAB_PHI_ENCRYPTION_KEY"
-            printf 'SMS_RECIPIENT_ENCRYPTION_KEY=%s\n' "$SMS_RECIPIENT_ENCRYPTION_KEY"
             printf 'CLOUDINARY_CLOUD_NAME=%s\n' "$cloudinary_cloud_name"
             printf 'CLOUDINARY_API_KEY=%s\n' "$cloudinary_api_key"
             printf 'CLOUDINARY_API_SECRET=%s\n' "$cloudinary_api_secret"

@@ -24,7 +24,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3002
-      DATABASE_URL: ${IDENTITY_DATABASE_URL:?Set IDENTITY_DATABASE_URL to the Compose Postgres URL}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_SCHEMA: identity_svc
       RUN_MIGRATIONS: "false"
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN for service-to-service authentication}
@@ -37,6 +37,9 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD}
       BOOTSTRAP_ADMIN_FULL_NAME: ${BOOTSTRAP_ADMIN_FULL_NAME:-Wisdom}
       INVITATION_BASE_URL: ${INVITATION_BASE_URL:?Set INVITATION_BASE_URL to the HTTPS frontend URL}
+      INVITATION_DELIVERY_URL: ${INVITATION_DELIVERY_URL:-}
+      INVITATION_DELIVERY_TOKEN: ${INVITATION_DELIVERY_TOKEN:-}
+      INVITATION_DELIVERY_TIMEOUT_MS: ${INVITATION_DELIVERY_TIMEOUT_MS:-5000}
       # Brevo (email only - SMS/WhatsApp moved to WhatsSMS.io)
       BREVO_API_KEY: ${BREVO_API_KEY:?Set BREVO_API_KEY}
       BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:?Set BREVO_SENDER_EMAIL}
@@ -47,7 +50,14 @@ services:
       WHATSSMS_SMS_MODE: ${WHATSSMS_SMS_MODE:-devices}
       WHATSSMS_SIM: ${WHATSSMS_SIM:-1}
       WHATSSMS_WHATSAPP_ACCOUNT_ID: ${WHATSSMS_WHATSAPP_ACCOUNT_ID:-}
-      MFA_METHOD: NONE
+      MFA_METHOD: ${MFA_METHOD:-NONE}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      MFA_ISSUER_LABEL: ${MFA_ISSUER_LABEL:-ClinicCare}
+      MFA_CHALLENGE_TTL_SEC: ${MFA_CHALLENGE_TTL_SEC:-300}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_UPLOAD_PRESET: ${CLOUDINARY_UPLOAD_PRESET:-cliniccare_profile}
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,7 +76,7 @@ services:
     command: ["npm", "run", "migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${IDENTITY_MIGRATION_DATABASE_URL:?Set IDENTITY_MIGRATION_DATABASE_URL}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: identity_svc
       RUN_MIGRATIONS: "false"
     depends_on:
@@ -79,7 +89,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8002
-      DATABASE_URL: ${PATIENT_DATABASE_URL:?Set PATIENT_DATABASE_URL to the PatientService runtime URL}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_DRIVER: pg
       API_DOCS_ENABLED: "false"
       JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY}
@@ -126,7 +136,7 @@ services:
     command: ["node", "scripts/migrate.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${PATIENT_MIGRATION_DATABASE_URL:?Set PATIENT_MIGRATION_DATABASE_URL}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_DRIVER: pg
     depends_on:
       postgres:
@@ -138,7 +148,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8008
-      DATABASE_URL: ${MATERNITY_DATABASE_URL:?Set MATERNITY_DATABASE_URL to the maternity-service runtime URL}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       API_DOCS_ENABLED: "false"
       # Staff tokens are RS256, verified against identity-service's public keys (JWKS). Plain http stays inside the
       # isolated clinic-internal network, as the Gateway's own hops do.
@@ -174,7 +184,7 @@ services:
     command: ["node", "src/db/migrate-cli.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${MATERNITY_MIGRATION_DATABASE_URL:?Set MATERNITY_MIGRATION_DATABASE_URL}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
     depends_on:
       postgres:
         condition: service_healthy
@@ -185,7 +195,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      DATABASE_URL: postgresql://appointment_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "false"
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -216,7 +226,7 @@ services:
     command: ["npm", "run", "migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://appointment_migrator:${DATABASE_MIGRATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: appointment_svc
     depends_on:
       postgres:
@@ -228,7 +238,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3005
-      DATABASE_URL: postgresql://pharmacy_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_SCHEMA: pharmacy_svc
       RUN_MIGRATIONS: "false"
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -257,7 +267,7 @@ services:
     command: ["npm", "run", "migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://pharmacy_migrator:${DATABASE_MIGRATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: pharmacy_svc
     depends_on:
       postgres:
@@ -269,7 +279,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3003
-      DATABASE_URL: postgresql://clinical_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_SCHEMA: clinical_svc
       RUN_MIGRATIONS: "false"
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -298,7 +308,7 @@ services:
     command: ["npm", "run", "migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://clinical_migrator:${DATABASE_MIGRATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: clinical_svc
       CLINICAL_PHI_ENCRYPTION_KEY: ${CLINICAL_PHI_ENCRYPTION_KEY:?Set CLINICAL_PHI_ENCRYPTION_KEY}
     depends_on:
@@ -311,7 +321,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3004
-      DATABASE_URL: postgresql://laboratory_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_SCHEMA: laboratory_svc
       RUN_MIGRATIONS: "false"
       JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
@@ -340,7 +350,7 @@ services:
     command: ["npm", "run", "migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://laboratory_migrator:${DATABASE_MIGRATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: laboratory_svc
       LAB_PHI_ENCRYPTION_KEY: ${LAB_PHI_ENCRYPTION_KEY:?Set LAB_PHI_ENCRYPTION_KEY}
     depends_on:
@@ -353,7 +363,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3006
-      DATABASE_URL: postgresql://billing_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}?sslmode=require
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
@@ -378,7 +388,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3007
-      DATABASE_URL: postgresql://reporting_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}?sslmode=require
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
@@ -404,7 +414,7 @@ services:
     command: ["node", "src/db/migrate-cli.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://reporting_migrator:${DATABASE_MIGRATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}?sslmode=require
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL with sslmode=require}
       REPORTING_MIGRATIONS_APPROVED: "true"
     depends_on:
       postgres:
@@ -416,17 +426,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3008
-      DATABASE_URL: postgresql://notification_runtime:${DATABASE_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinic_care}?sslmode=require
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
       JWT_ROLE_CLAIM: roles
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
-      SMS_RECIPIENT_ENCRYPTION_KEY: ${SMS_RECIPIENT_ENCRYPTION_KEY:?Set SMS_RECIPIENT_ENCRYPTION_KEY}
-      SMS_GATEWAY_ENABLED: ${SMS_GATEWAY_ENABLED:-false}
-      SMS_GATEWAY_URL: ${SMS_GATEWAY_URL:-}
-      SMS_GATEWAY_API_KEY: ${SMS_GATEWAY_API_KEY:-}
-      SMS_SENDER_ID: ${SMS_SENDER_ID:-}
     depends_on:
       postgres:
         condition: service_healthy

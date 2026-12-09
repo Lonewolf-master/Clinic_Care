@@ -2671,6 +2671,72 @@ h3 {
   font-size: 11px;
 }
 
+.staff-role-tabs-wrap {
+  margin: 0 0 20px;
+}
+
+.staff-role-tabs {
+  display: flex;
+  gap: 5px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid #dfe9e3;
+  border-radius: 9px;
+  background: #f5f8f6;
+}
+
+.staff-role-tab {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #60736a;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.staff-role-tab:hover:not(:disabled) {
+  color: #245b47;
+  background: #eaf2ed;
+}
+
+.staff-role-tab.active,
+.staff-role-tab[aria-selected="true"] {
+  border-color: #d7e5dc;
+  color: #204d3d;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(34 61 47 / 8%);
+}
+
+.staff-role-tab:focus-visible {
+  outline: 2px solid #4a9a72;
+  outline-offset: 2px;
+}
+
+.staff-role-tab:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.staff-role-tab-status {
+  color: #51876e;
+}
+
+.staff-role-error {
+  margin: 7px 4px 0;
+  color: #a33b37;
+  font-size: 12px;
+}
+
 .clinic-welcome {
   position: relative;
   display: grid;

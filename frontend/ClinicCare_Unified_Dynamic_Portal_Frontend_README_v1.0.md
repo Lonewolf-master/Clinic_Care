@@ -67,7 +67,7 @@ Example:
 - Clinical Management remains available.
 - If the Pharmacy role is later revoked, Pharmacy access disappears while the user's Doctor access remains.
 
-Do not assume the user must select or switch between one active role. The initial requirement is that permissions from the user's assigned roles are combined. A role-switching mode is an open product decision and must not be added unless approved.
+Use one shared staff portal with a tab for each supported active role/work area assigned to the user. Tabs change the active workspace context only; they do not grant, remove, or narrow effective permissions. The backend switch-role operation may update the active-role claim, but every tab and action must continue to be authorized against the user's complete effective permission set. The Administration workspace remains a distinct Admin-only area within the same application shell. Users with both Admin and staff roles may enter either area without changing accounts.
 
 ### 3.2 Fine-grained permissions
 
@@ -471,7 +471,7 @@ The frontend can be started using the defaults below, but the Product Owner shou
 
 | Question | Recommended starting assumption | Why it matters |
 |---|---|---|
-| Should multiple roles be combined or should users switch between roles? | Combine all assigned roles into one effective permission set. No role switcher initially. | Matches the requirement that a Doctor can also perform another authorized responsibility without another account. |
+| How should users navigate multiple assigned responsibilities? | Use one staff portal with tabs for assigned work areas; the active tab changes workspace context but all permissions remain additive. Keep Administration as a separate Admin-only workspace. | Matches the requirement for one account and one staff portal while preserving a distinct access-management area. |
 | Can administrators grant individual permissions outside predefined roles? | Support only if the backend and access policy explicitly allow it; otherwise role assignments only. | Individual grants can create exceptions that are harder to review. |
 | Who can assign high-risk permissions? | Only specifically authorized administrators; some grants may require a higher authority or approval. | Prevents uncontrolled privilege escalation. |
 | How quickly must role changes take effect? | On the next authorization refresh, with backend revocation effective immediately for protected requests. | Defines session and token behaviour. |
