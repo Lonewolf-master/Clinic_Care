@@ -459,6 +459,8 @@ jobs:
             printf 'POSTGRES_PASSWORD=%s\n' "$postgres_password_env"
             printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
             printf 'DATABASE_MIGRATION_URL=%s\n' "$DATABASE_MIGRATION_URL"
+            printf 'DATABASE_RUNTIME_PASSWORD=%s\n' "$DATABASE_RUNTIME_PASSWORD"
+            printf 'DATABASE_MIGRATION_PASSWORD=%s\n' "$DATABASE_MIGRATION_PASSWORD"
             printf 'JWT_PRIVATE_KEY=%s\n' "$jwt_private_key"
             printf 'JWT_PUBLIC_KEY=%s\n' "$jwt_public_key_env"
             printf 'BOOTSTRAP_ADMIN_USERNAME=%s\n' "$BOOTSTRAP_ADMIN_USERNAME"
