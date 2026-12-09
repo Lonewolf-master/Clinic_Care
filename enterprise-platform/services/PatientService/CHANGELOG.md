@@ -4,6 +4,7 @@ All notable changes to **PatientService** will be documented in this file.
 
 ## [Unreleased]
 ### Changed
+- Test-only: `@jridgewell/trace-mapping@0.3.31` is pinned as a devDependency. It is a declared dependency of `@vitest/mocker@5.1.2` that npm's resolver silently drops from the install tree, which made `vitest` fail at startup (`ERR_MODULE_NOT_FOUND`) after the workspace lock was regenerated. The pin matches the version `@vitest/mocker` itself requests.
 - CI runs the PatientService unit, API, view, and security suites on pull requests and before production deployment; a failed test job prevents deployment.
 - Production deployment refuses a run whose commit is no longer the tip of `main`: the deploy job checks freshness before building images or running the migration, so a run superseded while queued cannot deploy older code over a newer release. Deployment behaviour only; no API, schema or runtime configuration change.
 - A failed release can be resumed only by re-running its own run, and only while the deployment host still records that release in `.clinic-care-release` (or `.clinic-care-release.previous`, for a release displaced by a successor that has not become healthy) and confirms PatientService is stopped. The marker is written before any other host mutation and cleared only after the production stack starts, so it survives exactly the failures a re-run may resume; a different release, a missing marker, a running PatientService, or an inconclusive `docker compose ps` all refuse the re-run. A new dispatch cannot bypass the freshness check.

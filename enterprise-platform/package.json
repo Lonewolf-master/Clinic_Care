@@ -18,6 +18,9 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-include=\"gateway/*/src/**/*.js\" --test-coverage-include=\"shared/*/index.js\" gateway/*/tests/**/*.test.js",
     "test:contract": "node --test tests/contract/**/*.test.js"
   },
+  "overrides": {
+    "unzipper": "^0.12.5"
+  },
   "devDependencies": {
     "@eslint/js": "^9.21.0",
     "eslint": "^9.21.0",

@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+### Changed
+- Test-only: `vitest` devDependency raised `^3.0.7` → `4.1.12`, aligning maternity-service with the platform's other vitest services. This clears the critical `@vitest/mocker` path-traversal advisory (vulnerable range `>=2.1.0 <4.1.11`) and drops `tinypool@1.1.1` (prototype-pollution RCE chain) from the dependency tree. The suite (47 tests) passes unchanged on the new runner.
 ### Documentation
 - Updated the Maternity service overview and API summary to distinguish implemented routes from proposed reminder scope. Reminder behavior remains disabled until OD-MAT-05 resolves the FRS/SRS timing conflict.
 
