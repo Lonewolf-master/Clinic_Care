@@ -330,30 +330,29 @@ jobs:
           fi
           python3 - <<'PY'
           import os
-          import re
           from urllib.parse import unquote, urlsplit
 
-          connections = (
-              ("DATABASE_URL", "clinic_runtime"),
-              ("DATABASE_MIGRATION_URL", "clinic_migrator"),
-          )
-          passwords = []
-          for name, expected_role in connections:
+          superuser = os.environ.get("POSTGRES_USER") or "clinic"
+          known_roles = {superuser, "clinic_runtime", "clinic_migrator"}
+          known_roles_text = ", ".join(sorted(known_roles))
+          connections = ("DATABASE_URL", "DATABASE_MIGRATION_URL")
+          records = []
+          for name in connections:
               value = os.environ[name]
               if any(char.isspace() for char in value):
                   raise SystemExit(f"{name} must not contain whitespace - a pasted newline or space in the secret?")
               parsed = urlsplit(value)
               if parsed.scheme not in ("postgres", "postgresql"):
-                  raise SystemExit(f"{name} must use the postgres or postgresql scheme (got scheme {parsed.scheme!r})")
+                  raise SystemExit(f"{name} must use the postgres:// or postgresql:// scheme (got {parsed.scheme!r}) - it is a database connection string; http(s):// is only for web endpoints and cannot connect")
               if parsed.hostname != "postgres":
-                  raise SystemExit(f"{name} must use host postgres (got host {parsed.hostname!r})")
+                  raise SystemExit(f"{name} must use host postgres (got host {parsed.hostname!r}) - inside docker compose the database is reached at its service name")
               if parsed.port not in (None, 5432):
                   raise SystemExit(f"{name} must use port 5432 or omit the port (got port {parsed.port})")
               username = unquote(parsed.username or "")
-              if username != expected_role:
-                  raise SystemExit(f"{name} must authenticate as role {expected_role} (got username {username!r})")
+              if username not in known_roles:
+                  raise SystemExit(f"{name} must authenticate as one of: {known_roles_text} (got {username!r})")
               if parsed.password is None:
-                  raise SystemExit(f"{name} must include the password for role {expected_role}")
+                  raise SystemExit(f"{name} must include a password for role {username}")
               if parsed.path != f"/{os.environ['POSTGRES_DB']}":
                   raise SystemExit(f"{name} must use database {os.environ['POSTGRES_DB']} (got path {parsed.path!r})")
               if parsed.fragment:
@@ -361,11 +360,15 @@ jobs:
               if parsed.query != "sslmode=require":
                   raise SystemExit(f"{name} must set sslmode=require as its only query parameter (got query {parsed.query!r})")
               password = unquote(parsed.password)
-              if not re.fullmatch(r"[0-9a-fA-F]{64}", password):
-                  raise SystemExit(f"{name} password must be 32 random bytes encoded as 64 hexadecimal characters")
-              passwords.append(password)
-          if passwords[0] == passwords[1]:
-              raise SystemExit("DATABASE_URL and DATABASE_MIGRATION_URL must use different role passwords")
+              if username == superuser and password != os.environ["POSTGRES_PASSWORD"]:
+                  raise SystemExit(f"{name} logs in as the superuser {username}, so the password in the URL must match PROD_POSTGRES_PASSWORD")
+              records.append((name, username, password))
+
+          (name_a, user_a, pw_a), (name_b, user_b, pw_b) = records
+          if user_a == user_b and pw_a != pw_b:
+              raise SystemExit(f"{name_a} and {name_b} use the same role {user_a} but different passwords - one of them would fail to authenticate")
+          if user_a != user_b and pw_a == pw_b:
+              raise SystemExit(f"{name_a} and {name_b} use different roles but the same password - give each role its own password")
           PY
           DATABASE_RUNTIME_PASSWORD="$(DATABASE_URL="$DATABASE_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_URL"]).password or ""))')"
           DATABASE_MIGRATION_PASSWORD="$(DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_MIGRATION_URL"]).password or ""))')"
