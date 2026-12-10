@@ -138,6 +138,8 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+
     expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Nurse' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Laboratory staff' })).toBeTruthy();
@@ -180,6 +182,8 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+
     expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
@@ -196,6 +200,8 @@ describe('ClinicCare staff portals', () => {
         <App />
       </MemoryRouter>,
     );
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
 
     expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
 
@@ -239,6 +245,8 @@ describe('ClinicCare staff portals', () => {
         <App />
       </MemoryRouter>,
     );
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
 
     expect(await screen.findByRole('heading', { name: 'Welcome to Cashier & billing' })).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: /Patient & invoice/i }));
