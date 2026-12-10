@@ -87,6 +87,16 @@ for service in appointment identity pharmacy billing reporting notification labo
 EOSQL
 done
 
+# Objects the production migration tooling expects a database administrator
+# to provision up front: PatientService's production migrator refuses to run
+# without public.schema_migrations. Provisioned here - at first boot and on
+# every re-run - and granted to the shared migration and runtime roles.
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<EOSQL
+  CREATE TABLE IF NOT EXISTS public.schema_migrations(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+  GRANT SELECT, INSERT, UPDATE, DELETE ON public.schema_migrations TO ${migration_role};
+  GRANT SELECT ON public.schema_migrations TO ${runtime_role};
+EOSQL
+
 # Seed migrations run as the shared migration role so it owns the seed
 # objects (later migrations may alter them) and the default privileges above
 # grant the shared runtime role access automatically. They are skipped when

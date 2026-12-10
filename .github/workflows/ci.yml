@@ -623,8 +623,13 @@ jobs:
              fi; \
              nv=$(docker buildx version | sed -n "s/.*v\([0-9][0-9.]*\).*/\1/p" | head -1); \
              [ -n "$nv" ] && [ "$(printf "0.17.0\n%s\n" "$nv" | sort -V | tail -1)" = "$nv" ] || { echo "::error::docker buildx on the deployment host is still below 0.17.0 even after installing the user plugin"; exit 1; }'
+          # Re-run the database bootstrap on every deploy: it is idempotent
+          # (create-or-alter roles adopt the URL passwords, grants re-apply,
+          # missing seed and schema_migrations provisioning is filled in), so
+          # volumes that predate any of it heal without a reset, and URL
+          # password rotations take effect immediately.
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres && sh enterprise-platform/platform/postgres/adopt-url-passwords.sh"
+            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres && docker compose -f docker-compose.prod.yml exec -T postgres bash /docker-entrypoint-initdb.d/01-init-databases.sh"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && patient=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && identity=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && : > .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then printf '%s\n' patient-service >> .clinic-care-stopped-services; fi && if [ -n \"\$identity\" ]; then printf '%s\n' identity-service >> .clinic-care-stopped-services; fi && chmod 600 .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi && if [ -n \"\$identity\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
 
