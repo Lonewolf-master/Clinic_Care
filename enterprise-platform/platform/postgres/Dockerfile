@@ -1,6 +1,6 @@
 FROM postgres:16-alpine
 
-RUN apk add --no-cache openssl \
+RUN apk add --no-cache openssl bash \
   && mkdir -p /etc/postgresql/certs \
   && openssl req -new -x509 -days 3650 -nodes \
     -subj "/CN=postgres" \
