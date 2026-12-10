@@ -26,7 +26,7 @@ function parseUrl(value, name, { protocols, allowLocalHttp = false } = {}) {
     throw new Error(`${name} must be a valid URL`);
   }
   const localHttp = allowLocalHttp && url.protocol === 'http:'
-    && ['localhost', '127.0.0.1'].includes(url.hostname);
+    && ['localhost', '127.0.0.1', '::1', 'identity-service'].includes(url.hostname);
   if (!protocols.includes(url.protocol) && !localHttp) {
     throw new Error(`${name} must use ${protocols.join(' or ')}`);
   }
@@ -49,7 +49,13 @@ export function loadConfig(env = process.env) {
     || !databaseUrl.hostname || databaseUrl.pathname.length < 2) {
     throw new Error('DATABASE_URL must use PostgreSQL');
   }
-  if (!['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
+  // Same rule as reporting-service (databaseTlsFor in its config/env.js): TLS is mandatory unless
+  // the URL targets exactly the named plaintext host (DATABASE_TLS_DISABLED_HOST = docker-compose's
+  // local `postgres`), which is the one database allowed without TLS.
+  const tlsRequested = ['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'));
+  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
+  const databaseTls = tlsRequested || !plaintextHost || databaseUrl.hostname !== plaintextHost;
+  if (databaseTls && !tlsRequested) {
     throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
   }
 
@@ -77,6 +83,7 @@ export function loadConfig(env = process.env) {
     nodeEnv: env.NODE_ENV || 'development',
     port,
     databaseUrl: databaseUrl.href,
+    databaseTls,
     jwksUrl: jwksUrl.href,
     jwtIssuer: env.JWT_ISSUER.trim(),
     jwtAudience: env.JWT_AUDIENCE.trim(),
