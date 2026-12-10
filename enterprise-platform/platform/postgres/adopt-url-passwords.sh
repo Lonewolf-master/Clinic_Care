@@ -27,7 +27,7 @@ adopt() {
   esc=$(printf '%s' "$pw" | sed "s/'/''/g")
   exists=$(printf "SELECT 1 FROM pg_roles WHERE rolname='%s';\n" "$role" \
     | docker compose -f docker-compose.prod.yml exec -T postgres \
-        psql -v ON_ERROR_STOP=1 -U "$pg_user" -d postgres -tAc)
+        psql -v ON_ERROR_STOP=1 -U "$pg_user" -d postgres -t -A)
   if [ "$exists" = "1" ]; then
     sql=$(printf "ALTER ROLE \"%s\" PASSWORD '%s';\n" "$role" "$esc")
   else
