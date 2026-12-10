@@ -812,7 +812,7 @@ export function AdminWorkspace({
 
 
   return (
-    <section className="admin-welcome">
+    <section className="admin-workspace">
       <header className="admin-welcome">
         <div>
           <p className="eyebrow">CLINICCARE ADMINISTRATION</p>
