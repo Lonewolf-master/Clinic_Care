@@ -33,13 +33,13 @@ EOSQL
 # Shared login roles used by the production stack: every runtime service
 # connects as $runtime_role and every migrator job as $migration_role
 # (docker-compose.prod.yml shares one DATABASE_URL / DATABASE_MIGRATION_URL).
-if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc -c "SELECT 1 FROM pg_roles WHERE rolname='${runtime_role}'" | grep -q 1; then
+if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT 1 FROM pg_roles WHERE rolname='${runtime_role}'" | grep -q 1; then
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "CREATE ROLE ${runtime_role} LOGIN PASSWORD '${runtime_password}'"
 else
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "ALTER ROLE ${runtime_role} PASSWORD '${runtime_password}'"
 fi
 
-if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc -c "SELECT 1 FROM pg_roles WHERE rolname='${migration_role}'" | grep -q 1; then
+if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT 1 FROM pg_roles WHERE rolname='${migration_role}'" | grep -q 1; then
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "CREATE ROLE ${migration_role} LOGIN PASSWORD '${migration_password}'"
 else
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "ALTER ROLE ${migration_role} PASSWORD '${migration_password}'"
@@ -59,13 +59,13 @@ EOSQL
 for service in appointment identity pharmacy billing reporting notification laboratory clinical maternity patient; do
   schema="${service}_svc"
 
-  if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc -c "SELECT 1 FROM pg_roles WHERE rolname='${service}_runtime'" | grep -q 1; then
+  if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT 1 FROM pg_roles WHERE rolname='${service}_runtime'" | grep -q 1; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "CREATE ROLE ${service}_runtime LOGIN PASSWORD '${runtime_password}'"
   else
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "ALTER ROLE ${service}_runtime PASSWORD '${runtime_password}'"
   fi
 
-  if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc -c "SELECT 1 FROM pg_roles WHERE rolname='${service}_migrator'" | grep -q 1; then
+  if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT 1 FROM pg_roles WHERE rolname='${service}_migrator'" | grep -q 1; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "CREATE ROLE ${service}_migrator LOGIN PASSWORD '${migration_password}'"
   else
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "ALTER ROLE ${service}_migrator PASSWORD '${migration_password}'"
@@ -91,9 +91,9 @@ done
 # objects (later migrations may alter them) and the default privileges above
 # grant the shared runtime role access automatically. They are skipped when
 # their marker tables already exist so the script can be re-run safely.
-if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc -c "SELECT to_regclass('public.billing_service_tariffs')" | grep -q billing_service_tariffs; then
+if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT to_regclass('public.billing_service_tariffs')" | grep -q billing_service_tariffs; then
   psql -v ON_ERROR_STOP=1 --username "${migration_role}" --dbname "$POSTGRES_DB" -f /opt/migrations/billing/001_billing_core.sql
 fi
-if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -tAc -c "SELECT to_regclass('public.reporting_event_inbox')" | grep -q reporting_event_inbox; then
+if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT to_regclass('public.reporting_event_inbox')" | grep -q reporting_event_inbox; then
   psql -v ON_ERROR_STOP=1 --username "${migration_role}" --dbname "$POSTGRES_DB" -f /opt/migrations/reporting/001_reporting_read_model.sql
 fi
