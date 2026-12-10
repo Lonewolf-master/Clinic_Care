@@ -9,6 +9,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
       DATABASE_RUNTIME_PASSWORD: ${DATABASE_RUNTIME_PASSWORD:?Set DATABASE_RUNTIME_PASSWORD in the deployment environment}
       DATABASE_MIGRATION_PASSWORD: ${DATABASE_MIGRATION_PASSWORD:?Set DATABASE_MIGRATION_PASSWORD in the deployment environment}
+      DATABASE_RUNTIME_ROLE: ${DATABASE_RUNTIME_ROLE:-clinic_runtime}
+      DATABASE_MIGRATION_ROLE: ${DATABASE_MIGRATION_ROLE:-clinic_migrator}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
