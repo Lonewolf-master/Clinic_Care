@@ -627,9 +627,12 @@ jobs:
           # (create-or-alter roles adopt the URL passwords, grants re-apply,
           # missing seed and schema_migrations provisioning is filled in), so
           # volumes that predate any of it heal without a reset, and URL
-          # password rotations take effect immediately.
+          # password rotations take effect immediately. Build postgres first:
+          # compose reuses an existing image otherwise, and the image must
+          # match the shipped context (init-db.sh, seed SQL) for the bootstrap
+          # to be the current one.
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres && docker compose -f docker-compose.prod.yml exec -T postgres bash /docker-entrypoint-initdb.d/01-init-databases.sh"
+            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml build postgres && docker compose -f docker-compose.prod.yml up -d --wait postgres && docker compose -f docker-compose.prod.yml exec -T postgres bash /docker-entrypoint-initdb.d/01-init-databases.sh"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && patient=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && identity=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && : > .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then printf '%s\n' patient-service >> .clinic-care-stopped-services; fi && if [ -n \"\$identity\" ]; then printf '%s\n' identity-service >> .clinic-care-stopped-services; fi && chmod 600 .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi && if [ -n \"\$identity\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
 
