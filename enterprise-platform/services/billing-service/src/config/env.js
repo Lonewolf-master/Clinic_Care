@@ -19,7 +19,11 @@ export function loadConfig(env = process.env) {
     throw new Error('DATABASE_URL must use PostgreSQL.');
   }
   const sslMode = databaseUrlParsed.searchParams.get('sslmode');
-  if (nodeEnv !== 'development' && sslMode !== 'require') {
+  // Same escape as reporting-service (DATABASE_TLS_DISABLED_HOST): TLS is required outside local
+  // development except for the one named plaintext host (docker-compose's local `postgres`).
+  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
+  const localPlaintext = !sslMode && Boolean(plaintextHost) && databaseUrlParsed.hostname === plaintextHost;
+  if (nodeEnv !== 'development' && sslMode !== 'require' && !localPlaintext) {
     throw new Error('DATABASE_URL must retain sslmode=require outside local development.');
   }
 
@@ -55,6 +59,7 @@ export function loadConfig(env = process.env) {
     nodeEnv,
     port,
     databaseUrl,
+    databaseTls: !localPlaintext,
     jwtJwksUrl: jwksUrl,
     jwtIssuer: required(env, 'JWT_ISSUER'),
     jwtAudience: required(env, 'JWT_AUDIENCE'),

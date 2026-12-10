@@ -379,6 +379,7 @@ services:
       NODE_ENV: production
       PORT: 3006
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
@@ -404,6 +405,7 @@ services:
       NODE_ENV: production
       PORT: 3007
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
@@ -430,6 +432,7 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
       REPORTING_MIGRATIONS_APPROVED: "true"
     depends_on:
       postgres:
@@ -442,6 +445,7 @@ services:
       NODE_ENV: production
       PORT: 3008
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
