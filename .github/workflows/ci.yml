@@ -330,11 +330,9 @@ jobs:
           fi
           python3 - <<'PY'
           import os
+          import re
           from urllib.parse import unquote, urlsplit
 
-          superuser = os.environ.get("POSTGRES_USER") or "clinic"
-          known_roles = {superuser, "clinic_runtime", "clinic_migrator"}
-          known_roles_text = ", ".join(sorted(known_roles))
           connections = ("DATABASE_URL", "DATABASE_MIGRATION_URL")
           records = []
           for name in connections:
@@ -349,8 +347,8 @@ jobs:
               if parsed.port not in (None, 5432):
                   raise SystemExit(f"{name} must use port 5432 or omit the port (got port {parsed.port})")
               username = unquote(parsed.username or "")
-              if username not in known_roles:
-                  raise SystemExit(f"{name} must authenticate as one of: {known_roles_text} (got {username!r})")
+              if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", username):
+                  raise SystemExit(f"{name} must use a plain lowercase postgres role name in the URL: letters, digits and underscores, starting with a letter or underscore (got {username!r})")
               if parsed.password is None:
                   raise SystemExit(f"{name} must include a password for role {username}")
               if parsed.path != f"/{os.environ['POSTGRES_DB']}":
@@ -360,8 +358,6 @@ jobs:
               if parsed.query not in ("", "sslmode=require"):
                   raise SystemExit(f"{name} must either omit the query string or set sslmode=require as its only query parameter (got query {parsed.query!r})")
               password = unquote(parsed.password)
-              if username == superuser and password != os.environ["POSTGRES_PASSWORD"]:
-                  raise SystemExit(f"{name} logs in as the superuser {username}, so the password in the URL must match PROD_POSTGRES_PASSWORD")
               records.append((name, username, password))
 
           (name_a, user_a, pw_a), (name_b, user_b, pw_b) = records
@@ -372,6 +368,8 @@ jobs:
           PY
           DATABASE_RUNTIME_PASSWORD="$(DATABASE_URL="$DATABASE_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_URL"]).password or ""))')"
           DATABASE_MIGRATION_PASSWORD="$(DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_MIGRATION_URL"]).password or ""))')"
+          DATABASE_RUNTIME_ROLE="$(DATABASE_URL="$DATABASE_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_URL"]).username or ""))')"
+          DATABASE_MIGRATION_ROLE="$(DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL" python3 -c 'import os; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(os.environ["DATABASE_MIGRATION_URL"]).username or ""))')"
           if [[ -z "$JWT_PRIVATE_KEY" || -z "$BOOTSTRAP_ADMIN_USERNAME" || -z "$BOOTSTRAP_ADMIN_PASSWORD" ]]; then
             echo "::error::Set PROD_JWT_PRIVATE_KEY, PROD_BOOTSTRAP_ADMIN_USERNAME, and PROD_BOOTSTRAP_ADMIN_PASSWORD repository secrets."
             exit 1
@@ -464,6 +462,8 @@ jobs:
             printf 'DATABASE_MIGRATION_URL=%s\n' "$DATABASE_MIGRATION_URL"
             printf 'DATABASE_RUNTIME_PASSWORD=%s\n' "$DATABASE_RUNTIME_PASSWORD"
             printf 'DATABASE_MIGRATION_PASSWORD=%s\n' "$DATABASE_MIGRATION_PASSWORD"
+            printf 'DATABASE_RUNTIME_ROLE=%s\n' "$DATABASE_RUNTIME_ROLE"
+            printf 'DATABASE_MIGRATION_ROLE=%s\n' "$DATABASE_MIGRATION_ROLE"
             printf 'JWT_PRIVATE_KEY=%s\n' "$jwt_private_key"
             printf 'JWT_PUBLIC_KEY=%s\n' "$jwt_public_key_env"
             printf 'BOOTSTRAP_ADMIN_USERNAME=%s\n' "$BOOTSTRAP_ADMIN_USERNAME"
