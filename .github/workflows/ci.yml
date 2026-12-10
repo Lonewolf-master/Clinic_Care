@@ -592,6 +592,19 @@ jobs:
             "${VM_USER}@${VM_HOST}:${VM_DIR}/docker-compose.prod.yml"
           scp -o StrictHostKeyChecking=accept-new "$RUNNER_TEMP/clinic-care.env" \
             "${VM_USER}@${VM_HOST}:${VM_DIR}/.env"
+          # The postgres image is the one image built on the host, and its
+          # build context (./enterprise-platform per docker-compose.prod.yml:
+          # the platform/postgres Dockerfile with init-db.sh and the seed SQL
+          # it copies) lives only in this checkout. Ship exactly that tree so
+          # `docker compose build` can find it.
+          context_tar="$RUNNER_TEMP/enterprise-platform-context.tar"
+          tar -C enterprise-platform -cf "$context_tar" \
+            platform/postgres \
+            services/billing-service/migrations \
+            services/reporting-service/migrations
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "mkdir -p '${VM_DIR}/enterprise-platform' && tar -C '${VM_DIR}/enterprise-platform' -xf -" < "$context_tar"
+          rm -f "$context_tar"
 
           printf '%s' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=accept-new \
             "${VM_USER}@${VM_HOST}" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
