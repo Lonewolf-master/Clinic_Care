@@ -19,8 +19,9 @@ export function createApp({
   app.use(helmet());
   app.use(correlationIdMiddleware);
   app.use(express.json({ limit: '64kb', strict: true }));
-  app.use(authenticate);
 
+  // Health stays public so the compose healthcheck probe can reach it (same as every sibling
+  // service); everything below app.use(authenticate) keeps the token requirement.
   app.get('/health/live', (_req, res) => {
     res.status(200).json({ data: { status: 'ok' }, meta: { correlationId: _req.correlationId } });
   });
@@ -28,6 +29,8 @@ export function createApp({
     await repository.healthCheck();
     res.status(200).json({ data: { status: 'ready' }, meta: { correlationId: req.correlationId } });
   }));
+
+  app.use(authenticate);
 
   if (config.apiDocsEnabled) {
     app.use('/docs', (_req, res, next) => {
