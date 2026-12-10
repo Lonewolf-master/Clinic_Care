@@ -186,7 +186,9 @@ test('authentication failures use the safe error envelope', async (t) => {
   const server = await withServer(t, {
     authenticate: (_req, _res, next) => next(unauthorized()),
   });
-  const response = await fetch(`${server.baseUrl}/health/live`);
+  // A protected data route: health probes stay open without a token (same contract as
+  // appointment-service's "keeps the health probe open without a token").
+  const response = await fetch(`${server.baseUrl}/api/v1/billing/tariffs`);
   const body = await response.json();
 
   assert.equal(response.status, 401);
