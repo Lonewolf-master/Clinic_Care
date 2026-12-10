@@ -48,12 +48,22 @@ fi
 # Objects the shared migration role creates (service migrations and the seed
 # migrations at the bottom) are granted to the shared runtime role here; the
 # same default privileges are set per service schema in the loop below.
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<EOSQL
-  GRANT CREATE ON SCHEMA public TO ${migration_role};
-  ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role} IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${runtime_role};
-  ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role} IN SCHEMA public
-    GRANT USAGE, SELECT ON SEQUENCES TO ${runtime_role};
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<EOSQL
+    GRANT CREATE ON SCHEMA public TO ${migration_role};
+    -- Migrators create schemas too (PatientService's chain starts in the
+    -- legacy patient_db schema before its rename migration).
+    GRANT CREATE ON DATABASE ${POSTGRES_DB} TO ${migration_role};
+    ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role} IN SCHEMA public
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${runtime_role};
+    ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role} IN SCHEMA public
+      GRANT USAGE, SELECT ON SEQUENCES TO ${runtime_role};
+    -- Without a schema clause these also cover objects the shared migration
+    -- role creates under legacy schema names (PatientService builds in
+    -- patient_db before its rename migration lands it in patient_svc).
+    ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role}
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${runtime_role};
+    ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role}
+      GRANT USAGE, SELECT ON SEQUENCES TO ${runtime_role};
 EOSQL
 
 for service in appointment identity pharmacy billing reporting notification laboratory clinical maternity patient; do
@@ -84,6 +94,11 @@ for service in appointment identity pharmacy billing reporting notification labo
       GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${runtime_role};
     ALTER DEFAULT PRIVILEGES FOR ROLE ${migration_role} IN SCHEMA ${schema}
       GRANT USAGE, SELECT ON SEQUENCES TO ${runtime_role};
+    -- Heal tables that already exist (e.g. after PatientService's rename
+    -- migration lands legacy patient_db objects in this schema): default
+    -- privileges only cover objects created later.
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${service}_runtime, ${runtime_role};
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${service}_runtime, ${runtime_role};
 EOSQL
 done
 
