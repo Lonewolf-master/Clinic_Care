@@ -41,6 +41,7 @@ import { BillingWorkspacePage } from './BillingWorkspace';
 import { BILLING_ENTRY_PERMISSIONS } from './billingApi';
 import {
   AdminWorkspace,
+
   IdentityEntry,
   REFRESH_TOKEN_STORAGE_KEY,
   clearIdentitySession,
@@ -48,6 +49,8 @@ import {
   saveIdentityTokens,
   type IdentityUser,
 } from './IdentityPortal';
+import { DashboardHome } from './DashboardHome';
+import { NotificationsPage, ProfilePage, ComingSoonPage } from './UniversalPages';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -1140,12 +1143,11 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
         <Routes>
           <Route
             path="/"
-            element={
-              identityUser.profiles.includes('ADMIN')
-                ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
-                : <Navigate to={staffHome} replace />
-            }
+            element={<DashboardHome user={identityUser} language={language} />}
           />
+          <Route path="/notifications" element={<NotificationsPage language={language} />} />
+          <Route path="/profile" element={<ProfilePage user={identityUser} language={language} />} />
+          <Route path="/coming-soon/:moduleKey" element={<ComingSoonPage language={language} />} />
           <Route path="/workspaces" element={<Navigate to={staffHome} replace />} />
           <Route path="/admin" element={identityUser.profiles.includes('ADMIN')
             ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />

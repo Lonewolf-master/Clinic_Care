@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- Unified dynamic portal home dashboard (the approved PNG reference design): personalized greeting, module search, and the 15 service cards with the exact approved names, descriptions and visual layout. The dashboard is **permission-driven** — cards render from the signed-in user's effective permissions (granted minus denied) using the real Identity permission catalogue codes, with profile-bundle fallback only where a service publishes no codes (PatientService); Notifications and My Profile are universal (DYN-PORTAL-03/04/05). `DashboardHome.tsx`, `UniversalPages.tsx`, dashboard styles, and `DashboardHome.test.tsx` (grant-driven visibility, denied-permission exclusion, search filtering).
+- Universal Notifications page wired to the built `GET /api/v1/notifications` gateway API, and a My Profile page showing the signed-in account's identity, profiles and effective permissions.
+- Documented "coming soon" landing for portal destinations whose backend capability is not built yet (Clinical, Security, Backup & Recovery, System Settings), with the consolidated backend-gap list recorded in `API_REFERENCE.md`.
+
+### Changed
+- `/` now renders the unified dashboard for every authenticated user instead of redirecting to a role portal or the Admin workspace; Administration remains a distinct Admin-only workspace at `/admin` (unchanged) reached from its dashboard card. Staff portal flows are reached through the permitted dashboard cards; App.test flows updated for the new landing.
+
 ### Changed
 - Replaced the non-admin role portal chooser with shared staff role tabs. Tab changes use Identity's existing `/api/v1/auth/switch-role` endpoint and preserve the account's additive effective-permission set; the Admin workspace remains separate. No JWT signing key, JWK, or new secret was added.
 

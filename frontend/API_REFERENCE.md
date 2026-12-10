@@ -246,3 +246,41 @@ Do not build frontend flows against an operation that is missing from the
 unified OpenAPI document or marked proposed without confirming the backend
 route is implemented and deployed. Keep this reference synchronized with
 `/docs/all.json` when the Gateway contracts change.
+
+## Backend capabilities not built yet (unified portal delivery notes)
+
+The unified dynamic portal dashboard is wired to the built gateway APIs. The
+following portal destinations from the approved PNG design are not built at
+the backend yet and therefore open a documented "coming soon" page, or cover
+only part of their card scope:
+
+- **Clinical / EMR** — the Clinical service is not registered in the Gateway's
+  `services.json`; consultations, SOAP notes, vitals, diagnoses, prescription
+  creation and referrals have no exposed API (Clinical Management card).
+- **Sync / offline monitoring** — the Synchronization service is not exposed;
+  offline queue and conflict state have no API.
+- **Maternity in the unified contract** — the Maternity service's
+  `/api/v1/maternity/...` routes are not part of the unified OpenAPI document
+  even though the service runs; gateway registration/contract publication is
+  missing.
+- **Appointment operations marked Proposed** — cancel, reschedule, history,
+  no-show, queue SSE stream, walk-in, call/start/cancel queue entries and the
+  schedule-config read/write are contracted but not confirmed implemented.
+- **Identity self-service** — `change-password`, `mfa/setup`, `mfa/verify`,
+  `refresh`, `logout` are marked Proposed in the contract (login, users,
+  audit and permission listings are live).
+- **Identity administration beyond the current workspace** — role/permission
+  catalogue authoring and high-risk grant policy need an approved
+  administration API (Roles & permissions shows "coming soon").
+- **Security module** — password policy, 2FA enforcement, session management
+  and security-log APIs do not exist (Security card).
+- **Backup & Recovery** — backup status, restore and disaster-recovery APIs do
+  not exist (Backup & Recovery card).
+- **System Settings** — general settings and integration configuration APIs do
+  not exist (System Settings card).
+- **Inventory & Supplies beyond pharmacy stock** — supplier and purchase
+  request APIs do not exist; the card currently covers pharmacy stock and
+  categories only.
+- **Patient-side permission codes** — PatientService routes are authenticated
+  but not permission-code gated, so Patient Management visibility falls back
+  to Identity profile bundles until patient permission codes are published.
