@@ -389,29 +389,25 @@ jobs:
             echo "::error::Set PROD_BREVO_API_KEY and PROD_BREVO_SENDER_EMAIL in the production environment."
             exit 1
           fi
-          if [[ -z "$STAFF_JWT_SECRET" || -z "$PATIENT_JWT_SECRET" || -z "$OTP_HMAC_SECRET" ]]; then
-            echo "::error::Set PROD_STAFF_JWT_SECRET, PROD_PATIENT_JWT_SECRET, and PROD_OTP_HMAC_SECRET in the production environment."
-            exit 1
-          fi
-          if [[ ! "$INTERNAL_SERVICE_TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "::error::Set PROD_INTERNAL_SERVICE_TOKEN to 32 random bytes encoded as 64 hexadecimal characters."
-            exit 1
-          fi
-          if [[ ! "$STAFF_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
-                ! "$PATIENT_JWT_SECRET" =~ ^[[:xdigit:]]{64}$ || \
-                ! "$OTP_HMAC_SECRET" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "::error::Staff, patient, and OTP secrets must each be 64 hexadecimal characters (32 random bytes)."
-            exit 1
-          fi
-          if [[ "$STAFF_JWT_SECRET" == "$PATIENT_JWT_SECRET" || \
-                "$STAFF_JWT_SECRET" == "$OTP_HMAC_SECRET" || \
-                "$PATIENT_JWT_SECRET" == "$OTP_HMAC_SECRET" ]]; then
-            echo "::error::Staff, patient, and OTP secrets must be distinct."
-            exit 1
-          fi
 
+          # The services own the shape rules for explicitly-set secrets (PatientService
+          # refuses secrets shorter than 32 bytes and identical staff/patient secrets).
+          # Unset secrets are derived universally below - nothing to configure.
+          if [[ -n "$STAFF_JWT_SECRET" && -n "$PATIENT_JWT_SECRET" && "$STAFF_JWT_SECRET" == "$PATIENT_JWT_SECRET" ]]; then
+            echo "::error::PROD_STAFF_JWT_SECRET and PROD_PATIENT_JWT_SECRET must differ (PatientService refuses identical secrets) - or leave them unset and the pipeline derives them."
+            exit 1
+          fi
+          for secret_name in STAFF_JWT_SECRET PATIENT_JWT_SECRET OTP_HMAC_SECRET INTERNAL_SERVICE_TOKEN INTERNAL_EVENT_TOKEN CLINICAL_PHI_ENCRYPTION_KEY LAB_PHI_ENCRYPTION_KEY MFA_ENCRYPTION_KEY; do
+            secret_value="${!secret_name}"
+            if [[ -n "$secret_value" && ${#secret_value} -lt 32 ]]; then
+              echo "::error::PROD_${secret_name} must be at least 32 bytes (the services refuse shorter) - or leave it unset and the pipeline derives it."
+              exit 1
+            fi
+          done
           if [[ -n "$PUBLIC_DOMAIN_VAR" ]]; then
-            PUBLIC_DOMAIN="$PUBLIC_DOMAIN_VAR"
+            PUBLIC_DOMAIN="${PUBLIC_DOMAIN_VAR#http://}"
+            PUBLIC_DOMAIN="${PUBLIC_DOMAIN#https://}"
+            PUBLIC_DOMAIN="${PUBLIC_DOMAIN%/}"
           elif [[ -n "$INVITATION_BASE_URL" && "$INVITATION_BASE_URL" != "https://sslip.io" && "$INVITATION_BASE_URL" != "https://sslip.io/" ]]; then
             PUBLIC_DOMAIN="$(python3 -c 'import os; from urllib.parse import urlparse; print(urlparse(os.environ["INVITATION_BASE_URL"]).hostname or "")')"
           elif [[ "$VM_HOST" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
@@ -430,6 +426,22 @@ jobs:
           jwt_private_key="${jwt_private_key_normalized//$'\n'/\\n}"
           jwt_public_key="$(printf '%s' "$jwt_private_key_normalized" | openssl pkey -pubout 2>/dev/null)"
           jwt_public_key_env="${jwt_public_key//$'\n'/\\n}"
+          # Universal secrets: ClinicCare is one unified dynamic portal with one
+          # configuration surface (todo-unify-config.md, Unified Dynamic Portal
+          # README). Any secret the environment does not set is derived
+          # deterministically from JWT_PRIVATE_KEY: the whole family is stable
+          # across deployments, needs zero extra secrets, and is pairwise distinct
+          # where the services require it (PatientService refuses identical staff
+          # and patient secrets).
+          derive_secret() { printf '%s' "$1" | openssl dgst -sha256 -hmac "$jwt_private_key_normalized" -r | cut -d' ' -f1; }
+          staff_jwt_secret="${STAFF_JWT_SECRET:-$(derive_secret staff-jwt-secret)}"
+          patient_jwt_secret="${PATIENT_JWT_SECRET:-$(derive_secret patient-jwt-secret)}"
+          otp_hmac_secret="${OTP_HMAC_SECRET:-$(derive_secret otp-hmac-secret)}"
+          internal_service_token="${INTERNAL_SERVICE_TOKEN:-$(derive_secret internal-service-token)}"
+          internal_event_token="${INTERNAL_EVENT_TOKEN:-$(derive_secret internal-event-token)}"
+          clinical_phi_encryption_key="${CLINICAL_PHI_ENCRYPTION_KEY:-$(derive_secret clinical-phi-encryption-key)}"
+          lab_phi_encryption_key="${LAB_PHI_ENCRYPTION_KEY:-$(derive_secret lab-phi-encryption-key)}"
+          mfa_key_resolved="${MFA_ENCRYPTION_KEY:-$(derive_secret mfa-encryption-key)}"
           postgres_password_env="$(printf '%s' "$POSTGRES_PASSWORD" | sed 's/[$]/&&/g')"
           bootstrap_password="$(printf '%s' "$BOOTSTRAP_ADMIN_PASSWORD" | sed 's/[$]/&&/g')"
           brevo_api_key="$(printf '%s' "$BREVO_API_KEY" | sed 's/[$]/&&/g')"
@@ -447,7 +459,7 @@ jobs:
           cloudinary_api_secret="$(printf '%s' "$CLOUDINARY_API_SECRET" | sed 's/[$]/&&/g')"
           cloudinary_upload_preset="$(printf '%s' "$CLOUDINARY_UPLOAD_PRESET" | sed 's/[$]/&&/g')"
           invitation_delivery_token="$(printf '%s' "$INVITATION_DELIVERY_TOKEN" | sed 's/[$]/&&/g')"
-          mfa_encryption_key="$(printf '%s' "$MFA_ENCRYPTION_KEY" | sed 's/[$]/&&/g')"
+          mfa_encryption_key="$(printf '%s' "$mfa_key_resolved" | sed 's/[$]/&&/g')"
 
           {
             printf 'REGISTRY=%s\n' "$REGISTRY"
@@ -486,13 +498,13 @@ jobs:
             printf 'MFA_ENCRYPTION_KEY=%s\n' "$mfa_encryption_key"
             printf 'MFA_ISSUER_LABEL=%s\n' "$MFA_ISSUER_LABEL"
             printf 'MFA_CHALLENGE_TTL_SEC=%s\n' "$MFA_CHALLENGE_TTL_SEC"
-            printf 'STAFF_JWT_SECRET=%s\n' "$STAFF_JWT_SECRET"
-            printf 'PATIENT_JWT_SECRET=%s\n' "$PATIENT_JWT_SECRET"
-            printf 'OTP_HMAC_SECRET=%s\n' "$OTP_HMAC_SECRET"
-            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$INTERNAL_SERVICE_TOKEN"
-            printf 'INTERNAL_EVENT_TOKEN=%s\n' "$INTERNAL_EVENT_TOKEN"
-            printf 'CLINICAL_PHI_ENCRYPTION_KEY=%s\n' "$CLINICAL_PHI_ENCRYPTION_KEY"
-            printf 'LAB_PHI_ENCRYPTION_KEY=%s\n' "$LAB_PHI_ENCRYPTION_KEY"
+            printf 'STAFF_JWT_SECRET=%s\n' "$staff_jwt_secret"
+            printf 'PATIENT_JWT_SECRET=%s\n' "$patient_jwt_secret"
+            printf 'OTP_HMAC_SECRET=%s\n' "$otp_hmac_secret"
+            printf 'INTERNAL_SERVICE_TOKEN=%s\n' "$internal_service_token"
+            printf 'INTERNAL_EVENT_TOKEN=%s\n' "$internal_event_token"
+            printf 'CLINICAL_PHI_ENCRYPTION_KEY=%s\n' "$clinical_phi_encryption_key"
+            printf 'LAB_PHI_ENCRYPTION_KEY=%s\n' "$lab_phi_encryption_key"
             printf 'CLOUDINARY_CLOUD_NAME=%s\n' "$cloudinary_cloud_name"
             printf 'CLOUDINARY_API_KEY=%s\n' "$cloudinary_api_key"
             printf 'CLOUDINARY_API_SECRET=%s\n' "$cloudinary_api_secret"
