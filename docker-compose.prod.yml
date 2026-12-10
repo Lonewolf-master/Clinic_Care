@@ -233,6 +233,9 @@ services:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: appointment_svc
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
     depends_on:
       postgres:
         condition: service_healthy
@@ -274,6 +277,9 @@ services:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: pharmacy_svc
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
     depends_on:
       postgres:
         condition: service_healthy
@@ -316,6 +322,8 @@ services:
       DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: clinical_svc
       CLINICAL_PHI_ENCRYPTION_KEY: ${CLINICAL_PHI_ENCRYPTION_KEY:?Set CLINICAL_PHI_ENCRYPTION_KEY}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
     depends_on:
       postgres:
         condition: service_healthy
@@ -358,6 +366,8 @@ services:
       DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: laboratory_svc
       LAB_PHI_ENCRYPTION_KEY: ${LAB_PHI_ENCRYPTION_KEY:?Set LAB_PHI_ENCRYPTION_KEY}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
     depends_on:
       postgres:
         condition: service_healthy
