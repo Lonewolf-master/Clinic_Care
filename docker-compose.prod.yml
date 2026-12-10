@@ -392,7 +392,7 @@ services:
       identity-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3006/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3006/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -407,6 +407,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
       DATABASE_TLS_DISABLED_HOST: postgres
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWKS_ALLOW_HTTP: "true"
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis
       JWT_ROLE_CLAIM: roles
@@ -446,6 +447,7 @@ services:
       PORT: 3008
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
       DATABASE_TLS_DISABLED_HOST: postgres
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       JWT_AUDIENCE: cliniccare-staff-apis

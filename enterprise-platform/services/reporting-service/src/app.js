@@ -22,7 +22,9 @@ export function createApp({ pool, config }) {
   app.get('/health/live', (req, res) => {
     res.json({ status: 'alive', service: 'reporting-service', meta: { correlationId: req.correlationId } });
   });
-  app.get('/health/ready', authenticate, controller.ready);
+  // Health stays public so the compose healthcheck probe can reach it (same as every sibling
+  // service); /api/v1/reports below keeps the token requirement.
+  app.get('/health/ready', controller.ready);
   app.use('/api/v1/reports', authenticate, router);
 
   if (config.apiDocsEnabled) {
