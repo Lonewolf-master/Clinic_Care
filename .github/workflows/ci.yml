@@ -595,6 +595,21 @@ jobs:
 
           printf '%s' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=accept-new \
             "${VM_USER}@${VM_HOST}" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+          # docker compose delegates image builds to the buildx plugin and
+          # refuses to build without buildx >= 0.17.0 (the postgres image is
+          # the one service built on the host). Supply a current buildx for
+          # the SSH user when the host's copy is older: ~/.docker/cli-plugins
+          # takes precedence over the system plugin directories, no sudo.
+          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            'set -e; v=$(docker buildx version 2>/dev/null | sed -n "s/.*v\([0-9][0-9.]*\).*/\1/p" | head -1); \
+             if [ -z "$v" ] || [ "$(printf "0.17.0\n%s\n" "$v" | sort -V | tail -1)" != "$v" ]; then \
+               arch=$(uname -m); case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac; \
+               mkdir -p "$HOME/.docker/cli-plugins"; \
+               curl -fsSL "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-$arch" -o "$HOME/.docker/cli-plugins/docker-buildx"; \
+               chmod +x "$HOME/.docker/cli-plugins/docker-buildx"; \
+             fi; \
+             nv=$(docker buildx version | sed -n "s/.*v\([0-9][0-9.]*\).*/\1/p" | head -1); \
+             [ -n "$nv" ] && [ "$(printf "0.17.0\n%s\n" "$nv" | sort -V | tail -1)" = "$nv" ] || { echo "::error::docker buildx on the deployment host is still below 0.17.0 even after installing the user plugin"; exit 1; }'
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
