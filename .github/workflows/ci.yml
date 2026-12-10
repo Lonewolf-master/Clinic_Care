@@ -624,7 +624,7 @@ jobs:
              nv=$(docker buildx version | sed -n "s/.*v\([0-9][0-9.]*\).*/\1/p" | head -1); \
              [ -n "$nv" ] && [ "$(printf "0.17.0\n%s\n" "$nv" | sort -V | tail -1)" = "$nv" ] || { echo "::error::docker buildx on the deployment host is still below 0.17.0 even after installing the user plugin"; exit 1; }'
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
-            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres"
+            "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d --wait postgres && sh enterprise-platform/platform/postgres/adopt-url-passwords.sh"
           ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && patient=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && identity=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && : > .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then printf '%s\n' patient-service >> .clinic-care-stopped-services; fi && if [ -n \"\$identity\" ]; then printf '%s\n' identity-service >> .clinic-care-stopped-services; fi && chmod 600 .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi && if [ -n \"\$identity\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
 
