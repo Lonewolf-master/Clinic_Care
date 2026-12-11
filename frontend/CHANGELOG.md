@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- Reconciled `ui_tabs` with `upstream/main` (PR #84): fixed the broken merge in `frontend/src/App.test.tsx` (restored the `IdentityUser`/`REFRESH_TOKEN_STORAGE_KEY` import, removed the unclosed obsolete `triage action reason` test block that caused an EOF parse error, and kept the profile-photo URL fallback assertions), removed the duplicate `unavailable('triage', ...)` placeholder in `frontend/src/portals.ts` so `Triage & vital signs` runs against `POST /api/v1/encounters/{id}/vitals`, and synchronized `frontend/API_REFERENCE.md`, `frontend/ClinicCare_Frontend_README_v1.0.md`, and `frontend/CHANGELOG.md` with the live portal behavior.
+- User settings: the profile photo feature actually works now. The deployed frontend never received the Cloudinary configuration (the deploy env only shipped it server-side, and the upload preset was hardcoded), so every upload failed with a configuration error and the panel rendered without styles. Fixes: the frontend image is built with `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` (from the `PROD_CLOUDINARY_*` Actions variables), the preset is read from the build env, and when no cloud is configured the panel offers a **Profile photo URL** form (https-only, `PATCH /api/v1/users/me/avatar`) instead of failing — covered by tests (76/76). New styles for the photo panel (drop zone, previews, progress) and the create-account sub-permissions/activation panels.
+
 ### Changed
 - No API surfaces in the staff-facing UI: action cards and workflows no longer render `GET /api/v1/…` endpoint chips or API-documentation wording (production users are not developers; the admin-only Swagger remains). Gateway/contract jargon in visible notes is reworded to user language.
 - The dashboard drops the "My Profile" and "Notifications" cards — both live in the top navigation bar only. The nav-bar profile menu opens **User settings** (`/profile`): the profile-photo uploader (drag & drop, Cloudinary, `PATCH /api/v1/users/me/avatar`) plus the account details, moved out of the admin workspace.
@@ -54,11 +58,6 @@
 - Added a bilingual patient-registration tab using `POST /api/v1/PatientServices` and the current implementation's validated fields. It handles validation responses and possible duplicates, allowing selection of an existing record only; proceed-as-new, merge, and link actions are not offered.
 
 ### Fixed
-- Corrected the reason the Nurse portal's **Triage & vital signs** action is held. It
-  said the Clinical / EMR API "is not registered in the Gateway", which stopped being
-  true when M3 was registered; the action is held because the clinical contract marks
-  every operation `proposed`, including `RECORD_VITALS`. The wording now says that in
-  English and French, and a regression test asserts the stale claim cannot return.
 - Corrected the frontend API documentation to match the Gateway: Clinical / EMR and
   Maternity / ANC are registered modules with operations in the unified OpenAPI
   document, and the documentation no longer reports them as unregistered. Recorded

@@ -128,10 +128,13 @@ this runtime contract.
 ### M3 — Clinical / EMR
 
 The Clinical Service is registered in the current Gateway configuration and
-included in the unified OpenAPI document. Its operations are marked
-`x-decision-status: proposed`; the portal keeps them disabled until the
-contract is approved. Internal service-to-service routes (`/api/v1/internal/*`)
-are not exposed through the Gateway.
+included in the unified OpenAPI document. Its operations are currently marked
+`x-decision-status: proposed` in the OpenAPI metadata, while the backend
+routes are built and wired in the portal (triage vitals and the ten
+consultation workflows gated by Identity permission codes). Operations marked
+`Proposed` display "Needs confirmation" and remain runnable for system testing
+while final contract approval is confirmed. Internal service-to-service routes
+(`/api/v1/internal/*`) are not exposed through the Gateway.
 
 | Method | Path | Operation |
 |---|---|---|
@@ -183,10 +186,11 @@ requires identity-issued `VIEW_PREGNANCY`, `ENROL_PREGNANCY`,
 The Laboratory Service is registered in the current Gateway configuration
 and included in the unified OpenAPI document. Its implementation-status
 document marks the core catalogue, worklist, result-entry, validation, and
-printable-report workflows as done. However, the Laboratory OpenAPI operations
-are marked `x-decision-status: proposed`; the portal therefore keeps these
-actions disabled until the contract is approved. Confirm deployment health
-and each operation's role requirements before use.
+printable-report workflows as done. Where Laboratory OpenAPI operations are
+marked `x-decision-status: proposed`, the portal displays them as "Needs
+confirmation" and lets authorized staff run them for system testing until the
+contract is approved. Confirm deployment health and each operation's role
+requirements before production use.
 
 | Method | Path | Operation |
 |---|---|---|

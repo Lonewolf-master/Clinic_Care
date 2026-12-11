@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 import { ACCESS_TOKEN_KEY } from './api';
-import { STAFF_PORTALS } from './portals';
+import { REFRESH_TOKEN_STORAGE_KEY, type IdentityUser } from './IdentityPortal';
 
 const signedInUser = {
   userId: '00000000-0000-4000-8000-000000000001',
@@ -379,18 +379,6 @@ describe('workspace action workflows', () => {
   });
 });
 
-describe('triage action reason', () => {
-  // Clinical / EMR is registered in the Gateway (M3), so the old "not registered in the Gateway" reason
-  // was false. The screen is held because the contract marks its operations proposed.
-  it('explains that Clinical / EMR is registered but proposed, not unregistered', () => {
-    const triage = STAFF_PORTALS.flatMap((portal) => portal.areas).flatMap((area) => area.actions)
-      .find((action) => action.id === 'triage');
-    expect(triage).toBeDefined();
-    expect(triage?.comingSoon?.en).toContain('registered in the Gateway');
-    expect(triage?.comingSoon?.en).toContain('proposed');
-    expect(triage?.comingSoon?.en).not.toContain('is not registered in the Gateway');
-    expect(triage?.comingSoon?.fr).toContain('enregistrée dans la passerelle');
-    expect(triage?.comingSoon?.fr).not.toContain('n’est pas enregistrée');
 describe('production-facing UI and restored admin tools', () => {
   const adminApiMocks = async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -493,5 +481,14 @@ describe('production-facing UI and restored admin tools', () => {
 
     await screen.findByRole('heading', { name: 'User settings' });
     expect(screen.getByText('Profile photo')).toBeTruthy();
+
+    // Cloudinary is not configured in tests, so the profile photo URL fallback must be offered and work.
+    fireEvent.change(screen.getByLabelText(/Profile photo URL/i), { target: { value: 'https://images.example.org/avatars/amina.png' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save photo URL' }));
+    await screen.findByText(/Profile photo updated successfully/i);
+    const call = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).includes('/api/v1/users/me/avatar') && (init?.method ?? '').toUpperCase() === 'PATCH');
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ avatarUrl: 'https://images.example.org/avatars/amina.png' });
   });
 });

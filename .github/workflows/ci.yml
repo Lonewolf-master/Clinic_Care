@@ -262,7 +262,10 @@ jobs:
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
-          build-args: VITE_API_GATEWAY_URL=
+          build-args: |
+            VITE_API_GATEWAY_URL=
+            VITE_CLOUDINARY_CLOUD_NAME=${{ vars.PROD_CLOUDINARY_CLOUD_NAME }}
+            VITE_CLOUDINARY_UPLOAD_PRESET=${{ vars.PROD_CLOUDINARY_UPLOAD_PRESET || 'cliniccare_profile' }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ steps.meta.outputs.owner }}/clinic-care-frontend:${{ github.sha }}
           cache-from: type=gha,scope=frontend

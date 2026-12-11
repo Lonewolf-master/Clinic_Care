@@ -195,7 +195,6 @@ export const STAFF_PORTALS: StaffPortal[] = [
         title: { en: 'Triage & maternity', fr: 'Triage et maternité' },
         description: { en: 'Clinical triage and antenatal workflows.', fr: 'Triage clinique et suivi prénatal.' },
         actions: [
-          unavailable('triage', { en: 'Triage & vital signs', fr: 'Triage et constantes' }, { en: 'Capture triage and vital signs within the clinical workflow.', fr: 'Saisissez le triage et les constantes dans le flux clinique.' }, { en: 'Clinical / EMR is registered in the Gateway, but its contract marks every operation proposed, including RECORD_VITALS. This screen is built once those operations are approved.', fr: 'L’API clinique / DME est enregistrée dans la passerelle, mais son contrat marque toutes ses opérations comme proposées, y compris RECORD_VITALS. Cet écran sera réalisé après approbation de ces opérations.' }),
           action('triage', { en: 'Triage & vital signs', fr: 'Triage et constantes' }, { en: 'Capture triage and vital signs within the clinical record.', fr: 'Saisissez le triage et les constantes dans le dossier clinique.' }, 'clinical', 'post', '/api/v1/encounters/{id}/vitals'),
           ...maternityActions(),
         ],
