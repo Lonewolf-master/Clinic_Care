@@ -1175,7 +1175,7 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
           />
           <Route
             path="/portals/:portalId/work/:areaId"
-            element={<AuthorizedPortalRoute allowedPortalIds={staffRoles.map((role) => PORTAL_BY_ROLE[role])}><PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
+            element={<AuthorizedPortalRoute allowedPortalIds={staffRoles.map((role) => PORTAL_BY_ROLE[role])}><PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} document={document} /></AuthorizedPortalRoute>}
           />
           <Route
             path="/developer/api"

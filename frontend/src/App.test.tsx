@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
@@ -60,6 +60,21 @@ const contract = {
       post: {
         tags: ['M2 — Appointment & Queue'],
         summary: 'Book an appointment',
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['patientId'],
+                properties: {
+                  patientId: { type: 'string' },
+                  slotId: { type: 'string' },
+                  reason: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
       },
     },
     '/api/v1/appointments/{id}/cancel': {
@@ -327,5 +342,67 @@ describe('portal landing by role (admin portal and staff portal are separate)', 
     expect(await screen.findByPlaceholderText('Find a setting or module...')).toBeTruthy();
     expect(document.querySelector('.portal-card-grid')).toBeTruthy();
     expect(document.querySelector('.admin-workspace')).toBeNull();
+  });
+});
+
+describe('workspace action workflows', () => {
+  it('runs a workspace action as an input workflow and submits recorded values', async () => {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const json = (payload: unknown, status = 200) =>
+        new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/docs/all.json')) return json(contract);
+      if (url.endsWith('/health')) return json({});
+      if (url.endsWith('/api/v1/auth/me')) return json({ status: 'success', data: { user: currentUser } });
+      if (url.includes('/api/v1/users') && url.includes('permissions')) return json({ permissions: currentUser.permissions });
+      if (url.includes('/api/v1/appointments') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+        return json({ appointmentId: 'apt-9', status: 'BOOKED' }, 201);
+      }
+      return json({ page: { limit: 25, offset: 0, total: '0' }, results: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+    fireEvent.click(await screen.findByRole('link', { name: /appointments & queue/i }));
+    const bookCard = (await screen.findByRole('heading', { name: 'Book an appointment' })).closest('article');
+    expect(bookCard).toBeTruthy();
+    fireEvent.click(within(bookCard as HTMLElement).getByRole('link', { name: /open workflow/i }));
+
+    // Input fields render from the contract schema.
+    await screen.findByLabelText(/^patientId/i);
+    fireEvent.change(screen.getByLabelText(/^patientId/i), { target: { value: 'P-100' } });
+    fireEvent.change(screen.getByLabelText(/^slotId/i), { target: { value: 'SLOT-3' } });
+
+    // Submitting a write action asks for confirmation, then records the values.
+    fireEvent.click(screen.getByRole('button', { name: /^submit$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /confirm and submit/i }));
+    await screen.findByRole('heading', { name: /server response · 201/i });
+
+    const call = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).includes('/api/v1/appointments') && (init?.method ?? '').toUpperCase() === 'POST');
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ patientId: 'P-100', slotId: 'SLOT-3' });
+  });
+
+  it('lets a proposed action open its workflow with the confirmation notice', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+    fireEvent.click(await screen.findByRole('link', { name: /appointments & queue/i }));
+    const cancelCard = (await screen.findByRole('heading', { name: 'Cancel an appointment' })).closest('article');
+    expect(cancelCard).toBeTruthy();
+    fireEvent.click(within(cancelCard as HTMLElement).getByRole('link', { name: /open workflow/i }));
+
+    await screen.findByText(/contract marks this operation as proposed/i);
+    expect(screen.getByRole('heading', { name: 'Cancel an appointment' })).toBeTruthy();
   });
 });
