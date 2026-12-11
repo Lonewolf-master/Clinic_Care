@@ -496,18 +496,20 @@ export function IdentityEntry({
 export function AdminWorkspace({
   user,
   onLogout,
-  onUserUpdate,
-  language = 'en',
+  onUserUpdate: _onUserUpdate,
+  language: _language = 'en',
 }: {
   user: IdentityUser;
   onLogout: () => void;
   onUserUpdate?: (user: IdentityUser) => void;
   language?: 'en' | 'fr';
 }) {
-  const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'audit'>('users');
+  const [formOpen, setFormOpen] = useState(false);
+  const [deliveryChannel, setDeliveryChannel] = useState<'EMAIL' | 'SMS'>('EMAIL');
   const [users, setUsers] = useState<Array<IdentityUser>>([]);
   const [profiles, setProfiles] = useState<Array<Profile>>([]);
-  const [permissions, setPermissions] = useState<string[]>([]);
+  const [permissions, setPermissions] = useState<Array<Permission>>([]);
   const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string }>({ username: '', fullName: '' });
   const [editingUser, setEditingUser] = useState<IdentityUser | null>(null);
   const [invite, setInvite] = useState<{ invitation?: { activationUrl?: string } }>({});
@@ -519,10 +521,6 @@ export function AdminWorkspace({
   const [auditPagination, setAuditPagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number }>({ page: 1, pageSize: 1, total: 0, totalPages: 0 });
   const [selectedProfiles, setSelectedProfiles] = useState<string[]>([]);
   const [deniedPermissions, setDeniedPermissions] = useState<string[]>([]);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
-  const [avatarUploading, setAvatarUploading] = useState(false);
-  const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>('');
@@ -550,7 +548,7 @@ export function AdminWorkspace({
     const controller = new AbortController();
     identityRequest<{ permissions: Array<Permission> }>(`/api/v1/users/permissions?profiles=${encodeURIComponent(selectedProfiles.join(','))}`, token, undefined, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setPermissions(result.permissions.map((permission) => permission.code));
+        if (!controller.signal.aborted) setPermissions(result.permissions);
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -561,6 +559,16 @@ export function AdminWorkspace({
     if (!needle) return users;
     return users.filter((item) => `${item.fullName} ${item.username} ${item.email ?? ''} ${item.phone ?? ''}`.toLowerCase().includes(needle));
   }, [filter, users]);
+
+  const groupedPermissions = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const permission of permissions) {
+      const list = groups.get(permission.portal) ?? [];
+      list.push(permission.code);
+      groups.set(permission.portal, list);
+    }
+    return Array.from(groups.entries());
+  }, [permissions]);
 
   const loadUsers = async (page: number, signal?: AbortSignal) => {
     setLoading(true);
@@ -595,7 +603,8 @@ export function AdminWorkspace({
     setForm({ username: selectedUser.username, fullName: selectedUser.fullName, email: selectedUser.email ?? undefined, phone: selectedUser.phone ?? undefined });
     setSelectedProfiles(selectedUser.profiles);
     setDeniedPermissions(selectedUser.deniedPermissions);
-    setActiveTab('settings');
+    setInvite({});
+    setFormOpen(true);
   };
 
   const resend = async (selectedUser: IdentityUser) => {
@@ -634,7 +643,8 @@ export function AdminWorkspace({
     setForm({ username: '', fullName: '', email: '', phone: '' });
     setSelectedProfiles([]);
     setDeniedPermissions([]);
-    setActiveTab('settings');
+    setInvite({});
+    setFormOpen(true);
   };
 
   const submitUser = async (event: FormEvent<HTMLFormElement>) => {
@@ -656,19 +666,24 @@ export function AdminWorkspace({
         setNotice('Staff access updated successfully.');
         setEditingUser(null);
         setForm({ username: '', fullName: '', email: '', phone: '' });
+        setFormOpen(false);
         loadUsers(userPagination.page);
       } else {
-        await identityRequest<IdentityUser>('/api/v1/users', token, {
+        const result = await identityRequest<InviteResult>('/api/v1/users', token, {
           username: form.username,
           fullName: form.fullName,
           email: form.email,
           phone: form.phone,
-          deliveryChannel: form.email ? 'EMAIL' : 'SMS',
+          deliveryChannel,
           profiles: selectedProfiles,
           deniedPermissions,
         }, undefined, 'POST');
-        setNotice('Staff account created successfully.');
+        setInvite(result ?? {});
+        setNotice(`Staff account created. The verification code was sent by ${deliveryChannel === 'EMAIL' ? 'email' : 'SMS'}${result?.invitation?.activationUrl ? ', or share the activation link shown below.' : '.'}`);
         setForm({ username: '', fullName: '', email: '', phone: '' });
+        setSelectedProfiles([]);
+        setDeniedPermissions([]);
+        setFormOpen(false);
         loadUsers(userPagination.page);
       }
     } catch (requestError) {
@@ -708,107 +723,6 @@ export function AdminWorkspace({
     setNotice('Audit history exported successfully.');
   };
 
-  // Cloudinary unsigned upload function
-  const uploadToCloudinary = async (file: File): Promise<string> => {
-    const uploadPreset = 'cliniccare_profile';
-    const cloudName = (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_CLOUDINARY_CLOUD_NAME || '';
-
-    if (!cloudName) {
-      throw new Error('Cloudinary cloud name not configured. Please set VITE_CLOUDINARY_CLOUD_NAME environment variable.');
-    }
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', uploadPreset);
-
-    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(data.error?.message || 'Failed to upload image to Cloudinary');
-    }
-
-    // Validate HTTPS URL
-    if (!data.secure_url || !data.secure_url.startsWith('https://')) {
-      throw new Error('Invalid image URL returned from Cloudinary');
-    }
-
-    return data.secure_url;
-  };
-
-  // Handle avatar file selection and upload
-  const handleAvatarFileSelect = async (file: File) => {
-    // Validate file type
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!validTypes.includes(file.type)) {
-      setError('Please select a valid image file (JPEG, PNG, WebP, or GIF)');
-      return;
-    }
-
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setError('Image file size must be less than 5MB');
-      return;
-    }
-
-    setAvatarUploading(true);
-    setAvatarUploadProgress(0);
-
-    try {
-      // Create preview
-      const previewUrl = URL.createObjectURL(file);
-      setAvatarPreview(previewUrl);
-
-      // Simulate progress
-      const progressInterval = setInterval(() => {
-        setAvatarUploadProgress(prev => Math.min(prev + 10, 90));
-      }, 100);
-
-      const avatarUrl = await uploadToCloudinary(file);
-
-      clearInterval(progressInterval);
-      setAvatarUploadProgress(100);
-
-      // Send to backend
-      const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
-      await identityRequest('/api/v1/users/me/avatar', accessToken, { avatarUrl }, undefined, 'PATCH');
-
-      const updatedUser = { ...user, avatarUrl };
-      onUserUpdate?.(updatedUser);
-
-      setMessage(language === 'fr' ? 'Photo de profil mise à jour avec succès' : 'Profile photo updated successfully');
-      setAvatarPreview(null);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to upload profile image';
-      setError(errorMessage);
-      setAvatarPreview(null);
-    } finally {
-      setAvatarUploading(false);
-      setAvatarUploadProgress(0);
-    }
-  };
-
-  // Handle drag and drop
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const file = e.dataTransfer.files[0];
-    if (file) handleAvatarFileSelect(file);
-  };
-
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) handleAvatarFileSelect(file);
-  };
 
 
   return (
@@ -820,6 +734,8 @@ export function AdminWorkspace({
           <p>Manage staff access, review account activation and inspect the immutable audit trail.</p>
         </div>
         <div className="admin-welcome-actions">
+          <Link to="/security" className="button button-secondary">Security</Link>
+          <Link to="/backups" className="button button-secondary">Backup &amp; Recovery</Link>
           {(user.permissions.includes('BILLING_VIEW_TARIFFS') || user.permissions.includes('BILLING_CREATE_TARIFF')) && (
             <Link to="/billing" className="button button-secondary">Billing tariffs</Link>
           )}
@@ -849,7 +765,6 @@ export function AdminWorkspace({
           setActiveTab('audit');
           loadAudit().catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : 'Unable to load audit history.'));
         }}>Audit history</button>
-        <button type="button" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>User Settings</button>
         {activeTab === 'users' && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
       </nav>
 
@@ -893,89 +808,50 @@ export function AdminWorkspace({
             <button type="button" className="button button-secondary" disabled={userPagination.page <= 1} onClick={() => loadUsers(userPagination.page - 1)}>Previous</button>
             <button type="button" className="button button-secondary" disabled={userPagination.page >= userPagination.totalPages} onClick={() => loadUsers(userPagination.page + 1)}>Next</button>
           </div>
-        </section>
-      ) : activeTab === 'settings' ? (
-        <section className="admin-panel" aria-label="User Settings">
-          <div className="admin-panel-heading">
-            <div><h2>{language === 'fr' ? 'Paramètres du profil' : 'Profile Settings'}</h2><p>{language === 'fr' ? 'Gérez votre photo de profil et vos préférences.' : 'Manage your profile photo and preferences.'}</p></div>
-          </div>
-          <div className="settings-panel">
-            <div className="settings-section">
-              <h3>{language === 'fr' ? 'Photo de profil' : 'Profile Photo'}</h3>
-              <div className="avatar-upload-zone">
-                {avatarPreview ? (
-                  <div className="avatar-preview-wrapper">
-                    <img src={avatarPreview} alt={language === 'fr' ? 'Aperçu' : 'Preview'} className="avatar-preview" />
-                    {avatarUploading && (
-                      <div className="upload-overlay">
-                        <div className="upload-spinner" aria-label={language === 'fr' ? 'Téléchargement en cours' : 'Uploading...'} />
-                        <p>{language === 'fr' ? 'Téléchargement en cours...' : 'Uploading...'}</p>
-                      </div>
-                    )}
+          {formOpen && (
+            <form className="identity-form identity-create-form" onSubmit={submitUser}>
+              <div className="settings-section"><h3>{editingUser ? 'Edit account access' : 'Create account'}</h3></div>
+              <label><span>Username</span><input required value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} /></label>
+              <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
+              <label><span>Email</span><input type="email" value={form.email ?? ''} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
+              <label><span>Phone</span><input required value={form.phone ?? ''} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+              <fieldset><legend>Profiles</legend>{profiles.map((profile) => (
+                <label key={profile.id}><input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} /> {profile.name}</label>
+              ))}</fieldset>
+              <fieldset>
+                <legend>Permissions &amp; sub-permissions</legend>
+                <p className="field-hint">Click to allow or deny each action. Unchecking an action denies it for this account even when a selected profile grants it.</p>
+                {groupedPermissions.map(([portal, codes]) => (
+                  <div className="permission-group" key={portal}>
+                    <strong>{portal}</strong>
+                    {codes.map((code) => (
+                      <label key={code}><input type="checkbox" checked={!deniedPermissions.includes(code)} onChange={() => toggleDenied(code)} /> {code}</label>
+                    ))}
                   </div>
-                ) : user.avatarUrl ? (
-                  <div className="avatar-preview-wrapper">
-                    <img src={user.avatarUrl} alt={language === 'fr' ? 'Photo de profil actuelle' : 'Current profile photo'} className="avatar-preview" />
-                  </div>
-                ) : (
-                  <div className="avatar-placeholder-large" aria-label={language === 'fr' ? 'Aucune photo' : 'No photo'}>👤</div>
-                )}
-                <div className="avatar-upload-controls">
-                  <div className="drag-drop-area"
-                    onDragOver={handleDragOver}
-                    onDrop={handleDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click(); }}
-                    aria-label={language === 'fr' ? 'Zone de dépôt pour photo de profil' : 'Profile photo drop zone'}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={handleFileInputChange}
-                      className="file-input"
-                      aria-hidden="true"
-                    />
-                    <div className="drag-drop-content">
-                      <svg aria-hidden="true" width={48} height={48} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="17 8 12 3 7 8" />
-                        <line x1="12" y1="3" x2="12" y2="15" />
-                      </svg>
-                      <p>{language === 'fr' ? 'Déposez une image ici ou cliquez pour choisir' : 'Drop an image here or click to choose'}</p>
-                      <small>{language === 'fr' ? 'JPEG, PNG, WebP ou GIF · Max 5 MB' : 'JPEG, PNG, WebP, or GIF · Max 5 MB'}</small>
-                    </div>
-                  </div>
-                  {avatarUploading && (
-                    <div className="upload-progress">
-                      <div className="progress-bar" role="progressbar" aria-valuenow={avatarUploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={language === 'fr' ? 'Progression du téléchargement' : 'Upload progress'}>
-                        <div className="progress-fill" style={{ width: `${avatarUploadProgress}%` }}></div>
-                      </div>
-                      <span>{avatarUploadProgress}%</span>
-                    </div>
-                  )}
-                  {error && activeTab === 'settings' && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
-                  {message && activeTab === 'settings' && <p className="identity-alert identity-alert-success" role="status">{message}</p>}
+                ))}
+                {!groupedPermissions.length && <p className="field-hint">Select a profile to see its permissions.</p>}
+              </fieldset>
+              {!editingUser && (
+                <fieldset>
+                  <legend>Account activation</legend>
+                  <p className="field-hint">Send the verification code that activates this account.</p>
+                  <label><input type="radio" name="deliveryChannel" checked={deliveryChannel === 'EMAIL'} onChange={() => setDeliveryChannel('EMAIL')} /> Send the verification code by email</label>
+                  <label><input type="radio" name="deliveryChannel" checked={deliveryChannel === 'SMS'} onChange={() => setDeliveryChannel('SMS')} /> Send the verification code by SMS</label>
+                </fieldset>
+              )}
+              {!editingUser && invite?.invitation?.activationUrl && (
+                <div className="invite-panel">
+                  <p>Activation link — share it with the staff member if the verification code does not arrive:</p>
+                  <code>{invite.invitation.activationUrl}</code>
+                  <button type="button" className="button button-secondary" onClick={() => copyInvitationLink(invite.invitation?.activationUrl ?? '')}>Copy activation link</button>
                 </div>
+              )}
+              <div className="admin-row-actions">
+                <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : editingUser ? 'Save access' : 'Create account'}</button>
+                <button className="button button-secondary" type="button" onClick={() => { setFormOpen(false); setInvite({}); setEditingUser(null); }}>Close</button>
               </div>
-            </div>
-          </div>
-          <form className="identity-form" onSubmit={submitUser}>
-            <div className="settings-section"><h3>{editingUser ? 'Edit account access' : 'Create account'}</h3></div>
-            <label><span>Username</span><input required value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} /></label>
-            <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
-            <label><span>Email</span><input type="email" value={form.email ?? ''} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
-            <label><span>Phone</span><input value={form.phone ?? ''} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} /></label>
-            <fieldset><legend>Profiles</legend>{profiles.map((profile) => (
-              <label key={profile.id}><input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} /> {profile.name}</label>
-            ))}</fieldset>
-            <fieldset><legend>Denied permissions</legend>{permissions.map((permission) => (
-              <label key={permission}><input type="checkbox" checked={deniedPermissions.includes(permission)} onChange={() => toggleDenied(permission)} /> {permission}</label>
-            ))}</fieldset>
-            <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : editingUser ? 'Save access' : 'Create account'}</button>
-          </form>
+            </form>
+          )}
         </section>
       ) : (
         <section className="admin-panel" aria-label="Audit history">

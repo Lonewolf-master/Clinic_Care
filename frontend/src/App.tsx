@@ -48,7 +48,7 @@ import {
   type IdentityUser,
 } from './IdentityPortal';
 import { DashboardHome } from './DashboardHome';
-import { NotificationsPage, ProfilePage, ComingSoonPage } from './UniversalPages';
+import { NotificationsPage, ProfilePage, ComingSoonPage, SecurityPage, BackupPage } from './UniversalPages';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -119,7 +119,7 @@ const translations = {
     language: 'Language',
     notifications: 'Notifications',
     help: 'Help',
-    myProfile: 'My profile',
+    myProfile: 'User settings',
     signOut: 'Sign out',
     footer: 'ClinicCare · Care coordination',
     docs: 'Swagger documentation',
@@ -195,7 +195,7 @@ const translations = {
     language: 'Langue',
     notifications: 'Notifications',
     help: 'Aide',
-    myProfile: 'Mon profil',
+    myProfile: 'Paramètres utilisateur',
     signOut: 'Déconnexion',
     footer: 'ClinicCare · Coordination des soins',
     docs: 'Documentation Swagger',
@@ -1133,7 +1133,13 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
               : <DashboardHome user={identityUser} language={language} />}
           />
           <Route path="/notifications" element={<NotificationsPage language={language} />} />
-          <Route path="/profile" element={<ProfilePage user={identityUser} language={language} />} />
+          <Route path="/profile" element={<ProfilePage user={identityUser} language={language} onUserUpdate={onUserUpdate} />} />
+          <Route path="/security" element={identityUser.profiles.includes('ADMIN')
+            ? <SecurityPage language={language} />
+            : <Navigate to="/" replace />} />
+          <Route path="/backups" element={identityUser.profiles.includes('ADMIN')
+            ? <BackupPage language={language} />
+            : <Navigate to="/" replace />} />
           <Route path="/coming-soon/:moduleKey" element={<ComingSoonPage language={language} />} />
           <Route path="/admin" element={identityUser.profiles.includes('ADMIN')
             ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
