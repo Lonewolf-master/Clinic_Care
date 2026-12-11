@@ -30,6 +30,7 @@ const MESSAGES = {
     MFA_NOT_SET_UP: 'Two-step verification is not set up yet: call /auth/mfa/setup first',
     MFA_ALREADY_ENROLLED: 'Two-step verification is already set up. Ask an administrator to reset it.',
     SELF_CHANGE_FORBIDDEN: 'Administrators cannot deactivate, demote or reset their own account',
+    HIGH_RISK_GRANT_FORBIDDEN: 'You are not authorized to grant high-risk permissions (administrator privileges)',
     LAST_ADMIN: 'At least one active administrator must remain',
     EVENT_ALREADY_PROCESSED: 'This event was already recorded',
     // field messages
@@ -77,6 +78,7 @@ const MESSAGES = {
     MFA_NOT_SET_UP: "La vérification en deux étapes n'est pas encore configurée : appelez d'abord /auth/mfa/setup",
     MFA_ALREADY_ENROLLED: 'La vérification en deux étapes est déjà configurée. Demandez à un administrateur de la réinitialiser.',
     SELF_CHANGE_FORBIDDEN: 'Un administrateur ne peut pas désactiver, rétrograder ou réinitialiser son propre compte',
+    HIGH_RISK_GRANT_FORBIDDEN: "Vous n'êtes pas autorisé à attribuer des autorisations à haut risque (privilèges administrateur)",
     LAST_ADMIN: 'Au moins un administrateur actif doit rester',
     EVENT_ALREADY_PROCESSED: 'Cet événement a déjà été enregistré',
     INVALID_VALUE: 'a une valeur invalide',

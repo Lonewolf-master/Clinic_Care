@@ -224,10 +224,13 @@ describe('PUT /api/v1/users/{id}', () => {
     expect(row.permissions).not.toContain('REPORT_PHARMACY');
     expect(row.permissions).toEqual(expect.arrayContaining(['MANAGE_FORMULARY', 'CONFIGURE_SCHEDULE', 'VIEW_PRESCRIPTIONS']));
     expect(row.permissions.filter((c) => c === 'VIEW_FORMULARY')).toHaveLength(1);
-    // Later migrations run too in a real deploy (011 adds the clinical codes): afterwards the stored set equals what
-    // the app computes, possibly in another order, which is not an access change.
+    // Later migrations run too in a real deploy (011 adds the clinical codes, 013 the high-risk grant
+    // authority): afterwards the stored set equals what the app computes, possibly in another order, which
+    // is not an access change.
     const sql011 = readFileSync(new URL('../migrations/011_clinical_permissions.sql', import.meta.url), 'utf8');
     await pool.query(sql011.slice(sql011.indexOf('UPDATE users u')));
+    const sql013 = readFileSync(new URL('../migrations/013_grant_high_risk_permission.sql', import.meta.url), 'utf8');
+    await pool.query(sql013.slice(sql013.indexOf('UPDATE users u')));
     const after = (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [multi.user_id])).rows[0].permissions;
     expect([...after].sort()).toEqual([...effectivePermissions(['ADMIN', 'PHARMACY'], ['REPORT_PHARMACY'])].sort());
 
@@ -373,5 +376,62 @@ describe('unlock and reset password (FR-IDN-05, SRS-SEC-09)', () => {
 
   it('an Admin cannot reset their own password here', async () => {
     expect((await as(adminToken).post(`/api/v1/users/${admin.user_id}/reset-password`, {})).status).toBe(403);
+  });
+});
+
+describe('high-risk grant policy (Scenario F)', () => {
+  /** An ADMIN-account whose IDENTITY_GRANT_HIGH_RISK authority is withheld via deniedPermissions. */
+  async function limitedAdminToken() {
+    const created = await as(adminToken).post('/api/v1/users', {
+      username: 'admin_limited', fullName: 'Limited Admin', profiles: ['ADMIN'],
+      deniedPermissions: ['IDENTITY_GRANT_HIGH_RISK'], phone: '+237650000005', deliveryChannel: 'SMS',
+    });
+    expect(created.status).toBe(201);
+    const activationToken = new URL(created.body.data.invitation.activationUrl).searchParams.get('token');
+    expect((await request(ctx.app).post('/api/v1/auth/activate')
+      .send({ token: activationToken, password: 'Limit-Strong-Pass-7!' })).status).toBe(200);
+    return tokenFor('admin_limited', 'Limit-Strong-Pass-7!');
+  }
+
+  it('an Admin without the authority cannot assign the ADMIN profile; routine grants still work', async () => {
+    const limited = await limitedAdminToken();
+    const target = await createUser(pool, { username: 'nurse_amina' });
+
+    const escalate = await as(limited).put(`/api/v1/users/${target.user_id}`, { profiles: ['ADMIN'] });
+    expect(escalate.status).toBe(403);
+    expect(escalate.body.error.code).toBe('ERR_FORBIDDEN');
+    expect(escalate.body.error.message).toMatch(/high-risk permissions/);
+
+    const routine = await as(limited).put(`/api/v1/users/${target.user_id}`, { profiles: ['NURSE', 'RECEPTION'] });
+    expect(routine.status).toBe(200);
+    expect(routine.body.data.profiles).toEqual(['NURSE', 'RECEPTION']);
+
+    const authorized = await as(adminToken).put(`/api/v1/users/${target.user_id}`, { profiles: ['ADMIN'] });
+    expect(authorized.status).toBe(200);
+    expect(authorized.body.data.role).toBe('ADMIN');
+  });
+
+  it('an Admin without the authority cannot create an administrator account', async () => {
+    const limited = await limitedAdminToken();
+    const create = await as(limited).post('/api/v1/users', {
+      username: 'admin_two', fullName: 'Second Admin', profiles: ['ADMIN'], phone: '+237650000006', deliveryChannel: 'SMS',
+    });
+    expect(create.status).toBe(403);
+    expect(create.body.error.code).toBe('ERR_FORBIDDEN');
+    expect(create.body.error.message).toMatch(/high-risk permissions/);
+
+    const routine = await as(limited).post('/api/v1/users', {
+      username: 'nurse_bih', fullName: 'Bih Example', profiles: ['NURSE'], phone: '+237650000007', deliveryChannel: 'SMS',
+    });
+    expect(routine.status).toBe(201);
+  });
+
+  it('demotions and denials never require the high-risk authority', async () => {
+    const limited = await limitedAdminToken();
+    const adminTwo = await createUser(pool, { username: 'admin_two', role: 'ADMIN' });
+
+    const demote = await as(limited).put(`/api/v1/users/${adminTwo.user_id}`, { profiles: ['DOCTOR'] });
+    expect(demote.status).toBe(200);
+    expect(demote.body.data.role).toBe('DOCTOR');
   });
 });
