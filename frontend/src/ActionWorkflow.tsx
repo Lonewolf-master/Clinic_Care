@@ -25,7 +25,7 @@ const copy = {
     required: 'This field is required.',
     invalidJson: 'Enter valid JSON for this field.',
     invalidNumber: 'Enter a valid number.',
-    proposed: 'The contract marks this operation as proposed. You can still run it to test the workflow — confirm backend availability before relying on it.',
+    proposed: 'This workflow runs for system testing while its final approval is confirmed.',
     missingToken: 'Sign in again: this workflow needs an access token.',
     success: 'Request completed',
   },
@@ -47,7 +47,7 @@ const copy = {
     required: 'Ce champ est obligatoire.',
     invalidJson: 'Saisissez du JSON valide pour ce champ.',
     invalidNumber: 'Saisissez un nombre valide.',
-    proposed: "Le contrat marque cette opération comme proposée. Vous pouvez quand même l'exécuter pour tester le flux — confirmez la disponibilité du backend avant de vous y fier.",
+    proposed: 'Ce flux fonctionne pour les tests système pendant la confirmation de son approbation finale.',
     missingToken: 'Reconnectez-vous : ce flux de travail nécessite un jeton d’accès.',
     success: 'Requête terminée',
   },
@@ -266,7 +266,6 @@ export function ActionWorkflowPage({
           <p className="eyebrow">{text.eyebrow}</p>
           <h1>{action.title[language]}</h1>
           <p>{action.description[language]}</p>
-          <code className="portal-endpoint">{operation.method.toUpperCase()} {operation.path}</code>
         </div>
       </header>
 

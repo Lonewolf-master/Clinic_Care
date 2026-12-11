@@ -27,7 +27,6 @@ const text = {
     connected: 'Gateway connected',
     disconnected: 'Gateway unavailable',
     checking: 'Checking connection…',
-    connectionNote: 'The service checks below reflect the live API contract. Your signed-in account still controls access.',
     chooseAnother: 'All staff portals',
     back: 'Back to dashboard',
     areas: 'Work areas',
@@ -37,16 +36,13 @@ const text = {
     proposed: 'Needs confirmation',
     unavailable: 'Coming soon',
     openAction: 'Open workflow',
-    endpoint: 'API operation',
-    notInContract: 'This workflow is not part of the current Gateway contract.',
-    proposedNote: 'The contract marks this operation as proposed. Verify implementation and permissions before use.',
-    gatewayNote: 'The Gateway contract could not be loaded. Portal guides are visible; live API actions are unavailable.',
+    notInContract: 'This workflow is not available yet.',
+    proposedNote: 'This workflow runs for system testing while its final approval is confirmed.',
+    gatewayNote: 'The clinic services could not be reached. Task guides are visible; live actions are unavailable.',
     permissionNote: 'Choosing a portal does not grant access. The signed-in account and backend permissions remain authoritative.',
-    apiDocs: 'API documentation',
     noAreas: 'No workflows are enabled for this portal yet.',
     notFound: 'Portal not found',
     day: 'Staff workspace',
-    onlineSummary: 'Live API available',
     operationSummary: 'Operations in the contract',
     areaSummary: 'Work areas',
   },
@@ -64,7 +60,6 @@ const text = {
     connected: 'Passerelle connectée',
     disconnected: 'Passerelle indisponible',
     checking: 'Vérification de la connexion…',
-    connectionNote: 'Les états reflètent le contrat API actif. Votre compte connecté détermine toujours vos accès.',
     chooseAnother: 'Tous les portails',
     back: 'Retour au tableau de bord',
     areas: 'Espaces de travail',
@@ -74,16 +69,13 @@ const text = {
     proposed: 'À confirmer',
     unavailable: 'À venir',
     openAction: 'Ouvrir le flux',
-    endpoint: 'Opération API',
-    notInContract: 'Ce flux ne figure pas dans le contrat actuel de la passerelle.',
-    proposedNote: 'Le contrat marque cette opération comme proposée. Vérifiez son implémentation et ses autorisations.',
-    gatewayNote: 'Le contrat de la passerelle n’a pas pu être chargé. Les guides sont visibles, les actions API sont indisponibles.',
+    notInContract: 'Ce flux n’est pas encore disponible.',
+    proposedNote: 'Ce flux fonctionne pour les tests système pendant la confirmation de son approbation finale.',
+    gatewayNote: 'Les services de la clinique sont injoignables. Les guides sont visibles; les actions en direct sont indisponibles.',
     permissionNote: 'Le choix d’un portail ne donne aucun accès. Le compte connecté et les autorisations du serveur font foi.',
-    apiDocs: 'Documentation API',
     noAreas: 'Aucun flux n’est encore activé pour ce portail.',
     notFound: 'Portail introuvable',
     day: 'Espace professionnel',
-    onlineSummary: 'API en direct',
     operationSummary: 'Opérations au contrat',
     areaSummary: 'Espaces de travail',
   },
@@ -324,11 +316,6 @@ export function PortalWorkspacePage({
               </div>
               <h2>{item.title[language]}</h2>
               <p>{item.description[language]}</p>
-              {item.endpoint && (
-                <code className="portal-endpoint">
-                  {item.endpoint.method.toUpperCase()} {item.endpoint.path}
-                </code>
-              )}
               {status === 'proposed' && <p className="action-note">{copy.proposedNote}</p>}
               {status === 'unavailable' && (
                 <p className="action-note">{item.comingSoon?.[language] ?? copy.notInContract}</p>

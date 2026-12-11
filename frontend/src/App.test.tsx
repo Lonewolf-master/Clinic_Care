@@ -374,7 +374,112 @@ describe('workspace action workflows', () => {
     expect(cancelCard).toBeTruthy();
     fireEvent.click(await within(cancelCard as HTMLElement).findByRole('link', { name: /open workflow/i }));
 
-    await screen.findByText(/contract marks this operation as proposed/i);
+    await screen.findByText(/runs for system testing while its final approval is confirmed/i);
     expect(screen.getByRole('heading', { name: 'Cancel an appointment' })).toBeTruthy();
+  });
+});
+
+describe('production-facing UI and restored admin tools', () => {
+  const adminApiMocks = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/api/v1/auth/me')) {
+      return new Response(JSON.stringify({ status: 'success', data: { user: adminUser } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/v1/users') && url.includes('permissions')) {
+      return new Response(JSON.stringify({
+        status: 'success',
+        data: {
+          availableProfiles: [{ id: 'RECEPTION', name: 'Reception', roles: ['NURSE'], permissions: ['get'] }],
+          permissions: [{ code: 'get', portal: 'patients', roles: ['NURSE'] }],
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/api/v1/users')) {
+      return new Response(JSON.stringify({ status: 'success', data: { items: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 1 } } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ status: 'OK' }), { status: 200 });
+  };
+
+  it('action cards and workflows never expose API endpoints or documentation links', async () => {
+    render(
+      <MemoryRouter initialEntries={['/portals/nurse/work/appointments-queue']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('heading', { name: 'Appointments & queue' });
+    expect(document.querySelector('.portal-endpoint')).toBeNull();
+    expect(document.body.textContent ?? '').not.toMatch(/\/api\/v1\//);
+  });
+
+  it('create account runs in People & access with sub-permissions and verification-code delivery options', async () => {
+    currentUser = adminUser;
+    fetchMock.mockImplementation(adminApiMocks);
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Create account' }));
+
+    await screen.findByRole('heading', { name: 'Create account' });
+    expect(screen.getByText('Permissions & sub-permissions')).toBeTruthy();
+    expect(screen.getByText('Account activation')).toBeTruthy();
+    expect(screen.getByLabelText(/Send the verification code by email/i)).toBeTruthy();
+    expect(screen.getByLabelText(/Send the verification code by SMS/i)).toBeTruthy();
+    // The old merged User Settings tab is gone; create account stays inside People & access.
+    expect(screen.queryByRole('button', { name: 'User Settings' })).toBeNull();
+    expect(screen.queryByText('Profile Settings')).toBeNull();
+  });
+
+  it('admin reaches the Security monitor from the admin workspace', async () => {
+    currentUser = adminUser;
+    fetchMock.mockImplementation(adminApiMocks);
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Security' }));
+    await screen.findByText('Security policy');
+    expect(screen.getByText('Sessions')).toBeTruthy();
+  });
+
+  it('admin reaches the Backup & Recovery monitor from the admin workspace', async () => {
+    currentUser = adminUser;
+    fetchMock.mockImplementation(adminApiMocks);
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Backup & Recovery' }));
+    await screen.findByText('Backup status');
+    expect(screen.getByText('Backup runs')).toBeTruthy();
+    expect(screen.getByText('Restore drills')).toBeTruthy();
+  });
+
+  it('the nav-bar profile opens User settings with the profile photo panel', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /Amina Example/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'User settings' }));
+
+    await screen.findByRole('heading', { name: 'User settings' });
+    expect(screen.getByText('Profile photo')).toBeTruthy();
   });
 });

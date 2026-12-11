@@ -25,8 +25,9 @@ describe('unified dynamic portal dashboard', () => {
     render(<MemoryRouter><DashboardHome user={user} language="en" /></MemoryRouter>);
 
     expect(screen.getByText('Billing & Payments')).toBeTruthy();
-    expect(screen.getByText('Notifications')).toBeTruthy();
-    expect(screen.getByText('My Profile')).toBeTruthy();
+    // Notifications and User settings live in the top navigation bar only — never as dashboard cards.
+    expect(screen.queryByText('Notifications')).toBeNull();
+    expect(screen.queryByText('My Profile')).toBeNull();
     expect(screen.queryByText('Pharmacy')).toBeNull();
     expect(screen.queryByText('Laboratory')).toBeNull();
     expect(screen.queryByText('Administration')).toBeNull();
