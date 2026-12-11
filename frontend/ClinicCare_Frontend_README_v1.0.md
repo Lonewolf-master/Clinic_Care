@@ -30,8 +30,12 @@ Portal actions are matched against the current unified Gateway OpenAPI
 contract. Actions absent from that contract are shown as coming soon, and
 operations explicitly marked Proposed cannot be launched from a portal.
 Laboratory is registered in the current Gateway contract, but its service
-OpenAPI operations remain marked Proposed; Clinical / EMR, Maternity, and
-Synchronization are not registered. Gateway-backed API exploration and
+OpenAPI operations remain marked Proposed. Clinical / EMR and Maternity / ANC
+are now registered too; Clinical operations are all marked Proposed, and
+Maternity operations are available only when `MATERNITY_SVC_URL` is set and
+several of them depend on open maternity decisions or feature flags.
+Synchronization has no service implementation and is not registered.
+Gateway-backed API exploration and
 request execution remain available under Developer API tools and are not a
 replacement for the domain-specific workflows described below. A real
 Identity sign-in and permission-driven navigation flow remains pending.
@@ -391,6 +395,10 @@ ANC notifications where the workflow and provider are configured.
   Sync Service            Offline indicator,      Offline transaction
                           pending sync, errors    queue and
                           and conflict resolution synchronization state
+                          (not implemented; no
+                          service exists in this
+                          repository, so no Gateway
+                          registration or contract)
   -----------------------------------------------------------------------
 
 ### 4.1 Cross-service workflow examples

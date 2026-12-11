@@ -125,6 +125,59 @@ this runtime contract.
 | GET | `/api/v1/schedule-config` | Proposed: read the clinic schedule |
 | PUT | `/api/v1/schedule-config` | Proposed: replace the clinic schedule |
 
+### M3 — Clinical / EMR
+
+The Clinical Service is registered in the current Gateway configuration and
+included in the unified OpenAPI document. Its operations are marked
+`x-decision-status: proposed`; the portal keeps them disabled until the
+contract is approved. Internal service-to-service routes (`/api/v1/internal/*`)
+are not exposed through the Gateway.
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/encounters` | List encounters |
+| POST | `/api/v1/encounters` | Create an encounter |
+| GET | `/api/v1/encounters/{id}` | Encounter view |
+| PUT | `/api/v1/encounters/{id}/soap` | Save SOAP note sections |
+| POST | `/api/v1/encounters/{id}/vitals` | Record vital signs |
+| POST | `/api/v1/encounters/{id}/diagnoses` | Add an ICD-10 diagnosis |
+| DELETE | `/api/v1/encounters/{id}/diagnoses/{diagnosisId}` | Remove a diagnosis |
+| POST | `/api/v1/encounters/{id}/finalise` | Finalise an encounter |
+| POST | `/api/v1/encounters/{id}/unlock` | Unlock a finalised encounter (admin) |
+| POST | `/api/v1/encounters/{id}/prescriptions` | Create a prescription |
+| POST | `/api/v1/encounters/{id}/lab-requests` | Request a lab test |
+| POST | `/api/v1/encounters/{id}/referrals` | Refer the patient |
+| GET | `/api/v1/icd10/search` | Search the ICD-10 catalogue |
+
+### M10 — Maternity & ANC
+
+The Maternity Service is registered in the current Gateway configuration and
+included in the unified OpenAPI document. It is only routed when
+`MATERNITY_SVC_URL` is set, so a deployment that does not run
+maternity-service neither proxies these paths nor lists them. Staff bearer
+tokens cross this hop only over https or to loopback.
+
+Several operations depend on maternity decisions that are still open, so
+their availability is conditional rather than uniform. The portal shows the
+labour, partograph and delivery workflow as "Needs confirmation" until the
+contract marks it approved. Access is decided by maternity-service, which
+requires identity-issued `VIEW_PREGNANCY`, `ENROL_PREGNANCY`,
+`RECORD_ANC_VISIT`, or `RECORD_LABOUR`.
+
+| Method | Path | Operation |
+|---|---|---|
+| GET | `/api/v1/maternity/pregnancies` | List pregnancy episodes for a patient |
+| POST | `/api/v1/maternity/pregnancies` | Enrol an existing patient in ANC |
+| GET | `/api/v1/maternity/pregnancies/{pregnancyId}` | Read pregnancy summary |
+| GET | `/api/v1/maternity/pregnancies/{pregnancyId}/visits` | Read ANC visit history |
+| POST | `/api/v1/maternity/pregnancies/{pregnancyId}/visits` | Record an ANC visit |
+| POST | `/api/v1/maternity/pregnancies/{pregnancyId}/schedule/recalculate` | Recalculate the ANC schedule (blocked until OD-MAT-03 is configured) |
+| POST | `/api/v1/maternity/labour-episodes` | Open a labour episode (requires `PARTOGRAPH_ENABLED` and an approved template) |
+| POST | `/api/v1/maternity/labour-episodes/{labourEpisodeId}/observations` | Record a partograph observation (same requirement) |
+| GET | `/api/v1/maternity/labour-episodes/{labourEpisodeId}/partograph/print` | Render a printable partograph (same requirement) |
+| POST | `/api/v1/maternity/pregnancies/{pregnancyId}/delivery` | Record a delivery outcome (requires `DELIVERY_CAPTURE_ENABLED`) |
+
+
 ### M4 — Laboratory
 
 The Laboratory Service is registered in the current Gateway configuration
@@ -231,16 +284,23 @@ This reference intentionally follows `/docs/all.json`. That unified document
 does not currently include every backend service or every route described by
 the individual service contracts:
 
-- The Maternity service is not registered in the Gateway's `services.json`, so
-  its API is not exposed in the unified Swagger document.
-- Clinical / EMR and Synchronization services are not exposed in the unified
-  contract.
+- The Synchronization service has no service implementation in this repository,
+  so it has no Gateway registration and no operations in the unified document.
 - The Patient service contract contains patient-authentication and
   patient-portal operations, but those operations are absent from the unified
-  document despite corresponding prefixes being registered in the Gateway.
-- Several Identity and Appointment operations are explicitly marked
-  `Proposed`; verify implementation and authorization before the frontend uses
-  them in production.
+  document even though `/api/v1/patient-auth` and `/api/v1/patient-portal` are
+  registered prefixes in the Gateway. Confirmed against `/docs/all.json`:
+  zero `patient-auth` and zero `patient-portal` paths are published.
+- Maternity / ANC is registered, but only when `MATERNITY_SVC_URL` is set. A
+  deployment that does not run maternity-service (for example
+  `docker-compose.prod.yml`) neither lists its operations nor proxies to a
+  default address.
+- The Clinical / EMR internal routes (`/api/v1/internal/*`) are
+  service-to-service only and are not exposed through the Gateway.
+- Several Identity, Appointment, Laboratory, Clinical, and Maternity operations
+  are marked `Proposed`, or are conditional on a maternity feature flag or an
+  approved decision. Verify implementation and authorization before the
+  frontend uses them in production.
 
 Do not build frontend flows against an operation that is missing from the
 unified OpenAPI document or marked proposed without confirming the backend
