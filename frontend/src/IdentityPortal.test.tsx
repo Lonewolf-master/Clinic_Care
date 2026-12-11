@@ -94,7 +94,7 @@ describe('Admin workspace', () => {
   });
 
   it('paginates through all users and audit records', async () => {
-    render(<MemoryRouter><AdminWorkspace user={admin} onLogout={vi.fn()} /></MemoryRouter>);
+    render(<AdminWorkspace user={admin} onLogout={vi.fn()} />);
 
     expect(await screen.findByText('Admin One')).toBeTruthy();
     expect(screen.getByText('2 accounts · page 1 of 2')).toBeTruthy();
