@@ -10,7 +10,8 @@ import type { IdentityUser } from './IdentityPortal';
  * derived from the signed-in user's effective permissions (granted
  * permissions minus denied permissions) and profile bundles assigned by an
  * administrator — never hardcoded role screens (DYN-PORTAL-03/04).
- * Notifications and My Profile are universal (DYN-PORTAL-05).
+ * Notifications and User Settings live in the top navigation bar only, so
+ * they are not repeated as dashboard cards.
  *
  * Permission codes are the real identifiers from the Identity Service
  * catalogue (services/identity-service/src/permissions/catalog.js). Patient
@@ -137,28 +138,12 @@ export const HOME_MODULES: ModuleCardDef[] = [
     to: '/admin',
   },
   {
-    id: 'notifications',
-    icon: <Glyph><path d="M6 10a6 6 0 0 1 12 0c0 4 1.4 5.4 1.4 5.4H4.6S6 14 6 10z" /><path d="M10 18.6a2.2 2.2 0 0 0 4 0" /></Glyph>,
-    name: { en: 'Notifications', fr: 'Notifications' },
-    description: { en: 'View system alerts, reminders and announcements', fr: 'Consultez alertes, rappels et annonces du système' },
-    access: { universal: true },
-    to: '/notifications',
-  },
-  {
-    id: 'my-profile',
-    icon: <Glyph><rect x="3" y="5" width="18" height="14" rx="2.4" /><circle cx="8.8" cy="10.8" r="2.2" /><path d="M5.6 16c.5-1.8 1.7-2.7 3.2-2.7s2.7.9 3.2 2.7" /><path d="M14.6 9.8h4M14.6 13h3" /></Glyph>,
-    name: { en: 'My Profile', fr: 'Mon profil' },
-    description: { en: 'Manage your profile, password and preferences', fr: 'Gérez votre profil, mot de passe et préférences' },
-    access: { universal: true },
-    to: '/profile',
-  },
-  {
     id: 'security',
     icon: <Glyph><path d="M12 3.2l7 2.8v5.4c0 4.2-2.8 7.4-7 9.4-4.2-2-7-5.2-7-9.4V6z" /><path d="M9.2 11.8l2 2 3.6-3.8" /></Glyph>,
     name: { en: 'Security', fr: 'Sécurité' },
     description: { en: 'Password policy, 2FA, sessions and security logs', fr: 'Politique de mot de passe, 2FA, sessions et journaux de sécurité' },
     access: { profiles: ['ADMIN'] },
-    to: '/coming-soon/security',
+    to: '/security',
   },
   {
     id: 'backup-recovery',
@@ -166,7 +151,7 @@ export const HOME_MODULES: ModuleCardDef[] = [
     name: { en: 'Backup & Recovery', fr: 'Sauvegarde et reprise' },
     description: { en: 'Backup status, restore data and disaster recovery', fr: 'État des sauvegardes, restauration et reprise après sinistre' },
     access: { profiles: ['ADMIN'] },
-    to: '/coming-soon/backup',
+    to: '/backups',
   },
   {
     id: 'system-settings',

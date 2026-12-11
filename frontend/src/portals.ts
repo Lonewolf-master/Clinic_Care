@@ -90,9 +90,9 @@ export const STAFF_PORTALS: StaffPortal[] = [
       {
         id: 'system-settings',
         title: { en: 'System settings', fr: 'Paramètres système' },
-        description: { en: 'User and role configuration is not yet available through the live contract.', fr: 'La configuration des utilisateurs et des rôles n’est pas encore disponible dans le contrat actif.' },
+        description: { en: 'Role bundles, their permission options and clinic-wide configuration.', fr: 'Lots de rôles, leurs permissions et la configuration de la clinique.' },
         actions: [
-          unavailable('settings', { en: 'Roles & permissions', fr: 'Rôles et autorisations' }, { en: 'The service contract marks these administration routes as proposed.', fr: 'Le contrat du service indique que ces routes sont proposées.' }, { en: 'Identity administration API needs confirmation.', fr: 'L’API d’administration des identités doit être confirmée.' }),
+          action('settings', { en: 'Roles & permissions', fr: 'Rôles et autorisations' }, { en: 'Review the portal profiles and the action permissions they grant.', fr: 'Consultez les profils du portail et les permissions qu’ils accordent.' }, 'identity', 'get', '/api/v1/users/permissions'),
           unavailable('sync-monitoring', { en: 'Synchronization monitoring', fr: 'Suivi de synchronisation' }, { en: 'Monitor pending or conflicted offline changes.', fr: 'Suivez les changements hors ligne en attente ou en conflit.' }, { en: 'No Sync Service is registered in the Gateway.', fr: 'Aucun service de synchronisation n’est enregistré dans la passerelle.' }),
         ],
       },
@@ -185,7 +185,9 @@ export const STAFF_PORTALS: StaffPortal[] = [
           action('reschedule-appointment', { en: 'Reschedule an appointment', fr: 'Replanifier un rendez-vous' }, { en: 'Move an appointment to another date or slot.', fr: 'Déplacez un rendez-vous à une autre date ou plage horaire.' }, 'appointments', 'put', '/api/v1/appointments/{id}/reschedule'),
           action('cancel-appointment', { en: 'Cancel an appointment', fr: 'Annuler un rendez-vous' }, { en: 'Cancel an appointment with the required reason.', fr: 'Annulez un rendez-vous avec le motif requis.' }, 'appointments', 'put', '/api/v1/appointments/{id}/cancel'),
           action('walk-in', { en: 'Register a walk-in', fr: 'Enregistrer une arrivée sans rendez-vous' }, { en: 'Add an existing patient to today’s queue without an appointment.', fr: 'Ajoutez un patient existant à la file du jour sans rendez-vous.' }, 'appointments', 'post', '/api/v1/queue/walk-in'),
-          unavailable('queue-progression', { en: 'Advance the queue', fr: 'Faire avancer la file' }, { en: 'Call the next patient or change a queue entry status.', fr: 'Appelez le patient suivant ou modifiez le statut d’une entrée.' }, { en: 'Nurse/Doctor permissions conflict across the Appointment specifications; approval is required.', fr: 'Les autorisations Infirmier/Médecin diffèrent selon les spécifications Rendez-vous; une approbation est requise.' }),
+          action('queue-call', { en: 'Call the next patient', fr: 'Appeler le patient suivant' }, { en: 'Move the next waiting queue entry to the called state.', fr: 'Passez la prochaine entrée de file en état appelé.' }, 'appointments', 'put', '/api/v1/queue/{queueEntryId}/call'),
+          action('queue-start', { en: 'Start the consultation', fr: 'Démarrer la consultation' }, { en: 'Move a called queue entry into consultation.', fr: 'Passez une entrée appelée en consultation.' }, 'appointments', 'put', '/api/v1/queue/{queueEntryId}/start'),
+          action('queue-entry-cancel', { en: 'Remove a queue entry', fr: 'Retirer une entrée de file' }, { en: 'Cancel a queue entry and let the queue move up.', fr: 'Annulez une entrée de file et laissez la file avancer.' }, 'appointments', 'put', '/api/v1/queue/{queueEntryId}/cancel'),
         ],
       },
       {
@@ -194,6 +196,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Clinical triage and antenatal workflows.', fr: 'Triage clinique et suivi prénatal.' },
         actions: [
           unavailable('triage', { en: 'Triage & vital signs', fr: 'Triage et constantes' }, { en: 'Capture triage and vital signs within the clinical workflow.', fr: 'Saisissez le triage et les constantes dans le flux clinique.' }, { en: 'Clinical / EMR is registered in the Gateway, but its contract marks every operation proposed, including RECORD_VITALS. This screen is built once those operations are approved.', fr: 'L’API clinique / DME est enregistrée dans la passerelle, mais son contrat marque toutes ses opérations comme proposées, y compris RECORD_VITALS. Cet écran sera réalisé après approbation de ces opérations.' }),
+          action('triage', { en: 'Triage & vital signs', fr: 'Triage et constantes' }, { en: 'Capture triage and vital signs within the clinical record.', fr: 'Saisissez le triage et les constantes dans le dossier clinique.' }, 'clinical', 'post', '/api/v1/encounters/{id}/vitals'),
           ...maternityActions(),
         ],
       },
