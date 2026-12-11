@@ -2,6 +2,7 @@ import express from 'express';
 import { appendAudit } from '../audit/service.js';
 import { requireInternal } from '../auth/internal.js';
 import { verifyAccessToken } from '../auth/tokens.js';
+import { recordBackupRun } from '../backup/records.js';
 import { sendSuccess } from '../http/envelope.js';
 import { FieldErrors, asyncHandler } from '../http/errors.js';
 
@@ -13,6 +14,14 @@ export function internalRoutes(deps) {
   router.post('/audit-logs', asyncHandler(async (req, res) => {
     const result = await appendAudit(deps, req.body, { sourceService: req.service, correlationId: req.id });
     sendSuccess(req, res, result, result.duplicate ? 200 : 201);
+  }));
+
+  /**
+   * Backup run records (FR-ADM-08/11, NFR-REL-04): the backup agent or cron reports each run
+   * (success or failure) here; the Admin monitor reads them through /api/v1/backup/*.
+   */
+  router.post('/backups', asyncHandler(async (req, res) => {
+    sendSuccess(req, res, await recordBackupRun(deps.pool, req.body), 201);
   }));
 
   /**

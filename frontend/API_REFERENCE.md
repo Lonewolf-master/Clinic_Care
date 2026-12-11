@@ -275,8 +275,12 @@ supersedes earlier drafts):
   forces the TOTP challenge/enrolment flow, and idle sessions are closed
   server-side at refresh. Security logs = the audit-log APIs, which already
   existed.
-- **Backup & Recovery** — backup status, restore and disaster-recovery APIs do
-  not exist (Backup & Recovery card).
+- **Backup & Recovery** — built: `GET /api/v1/backup/status` (last runs, RPO
+  posture vs the 60-min target, verification, last restore drill vs the
+  120-min RTO), `GET /api/v1/backup/runs` and `GET/POST /api/v1/backup/drills`
+  (Admin, audited; RTO outcome derived server-side), plus the backup agent's
+  `POST /api/v1/internal/backups` recorder. Backup *execution* itself is
+  infrastructure (cron/NAS) and reports its runs here.
 - **System Settings** — general settings and integration configuration APIs do
   not exist (System Settings card).
 - **Inventory & Supplies beyond pharmacy stock** — pharmacy routes cover
