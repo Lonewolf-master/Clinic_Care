@@ -3,6 +3,7 @@ import { hashPassword, passwordProblem } from '../auth/passwords.js';
 import { hashInvitationToken, newInvitationToken } from '../auth/tokens.js';
 import { withTransaction } from '../db/pool.js';
 import { AppError, FieldErrors } from '../http/errors.js';
+import { getPolicy } from '../security/policy.js';
 
 export const INVITATION_TTL_HOURS = 24;
 export const WHATSSMS_SMS_ENDPOINT = '/send/sms';
@@ -208,7 +209,7 @@ export async function deliverInvitation(config, { channel, recipient, activation
 export async function activateInvitation({ pool, config }, body, audit) {
   const errors = new FieldErrors();
   if (typeof body?.token !== 'string' || !body.token) errors.add('token', 'REQUIRED');
-  const passwordIssue = passwordProblem(body?.password);
+  const passwordIssue = passwordProblem(body?.password, await getPolicy(pool));
   if (passwordIssue) errors.add('password', passwordIssue);
   errors.throwIfAny();
 

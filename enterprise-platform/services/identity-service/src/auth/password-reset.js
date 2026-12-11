@@ -5,6 +5,7 @@ import { AppError, FieldErrors } from '../http/errors.js';
 import { hashPassword, passwordProblem } from './passwords.js';
 import { hashRefreshToken } from './tokens.js';
 import { revokeAllSessions } from './session.js';
+import { getPolicy } from '../security/policy.js';
 import { WHATSSMS_SMS_ENDPOINT, WHATSSMS_WHATSAPP_ENDPOINT } from '../users/invitations.js';
 
 const OTP_DIGITS = 6;
@@ -343,7 +344,7 @@ export async function resetPassword(deps, { resetSessionToken, newPassword }, au
   if (typeof resetSessionToken !== 'string' || !resetSessionToken.trim()) errors.add('resetSessionToken', 'REQUIRED');
   if (typeof newPassword !== 'string' || !newPassword) errors.add('newPassword', 'REQUIRED');
   errors.throwIfAny();
-  const passwordIssue = passwordProblem(newPassword);
+  const passwordIssue = passwordProblem(newPassword, await getPolicy(deps.pool));
   if (passwordIssue) {
     errors.add('newPassword', passwordIssue);
     errors.throwIfAny();

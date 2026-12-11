@@ -5,6 +5,7 @@ import { burnTime, hashPassword, passwordProblem, verifyPassword } from './passw
 import { open, seal } from './secret-box.js';
 import { MFA_CHALLENGE_SCOPE, ROLES, hashRefreshToken, newRefreshToken, signAccessToken, verifyAccessToken } from './tokens.js';
 import { generateTotpSecret, matchTotp, otpauthUri } from './totp.js';
+import { getPolicy } from '../security/policy.js';
 
 const nonEmptyString = (v) => typeof v === 'string' && v.length > 0;
 
@@ -25,8 +26,12 @@ async function issueSession(client, { keys, config }, user, { expiresAt = null, 
   return { tokenId: row.token_id, accessToken, refreshToken, activeRole, expiresIn: config.accessTokenTtlSec, tokenType: 'Bearer' };
 }
 
-/** Admin MFA applies when TOTP is switched on and the account is flagged (FR-IDN-04, OD-02). */
-export const mfaRequired = (config, user) => config.mfaMethod === 'TOTP' && user.mfa_enabled;
+/**
+ * MFA applies when TOTP is switched on (FR-IDN-04, OD-02) and either the account is flagged or the
+ * security policy enforces 2FA for everyone (FR-ADM-04, policy `mfaRequired`; migration 016).
+ */
+export const mfaRequired = (config, user, policy) =>
+  config.mfaMethod === 'TOTP' && (user.mfa_enabled || Boolean(policy?.mfaRequired));
 
 /** Completes a login: resets the counter, records LOGIN_SUCCESS and issues the session (or a password-change token). */
 async function completeLogin(deps, client, userId, audit, extraDetails = {}) {
@@ -112,7 +117,8 @@ export async function login(deps, body, audit) {
 
   // FR-IDN-04: an Admin with MFA gets a short challenge token instead of a session.
   // A pending password change comes first; MFA is asked at the next login.
-  if (mfaRequired(config, user) && !user.must_change_password) {
+  const policy = await getPolicy(pool);
+  if (mfaRequired(config, user, policy) && !user.must_change_password) {
     await recordAudit(pool, {
       ...audit, actorId: user.user_id, actorRole: user.role, action: 'LOGIN_MFA_CHALLENGE', resourceType: 'SESSION',
       resourceId: user.user_id, details: { enrolled: user.mfa_enrolled_at !== null },
@@ -136,7 +142,7 @@ async function challengeUser({ pool, keys, config }, challengeToken) {
   }
   if (claims.scope !== MFA_CHALLENGE_SCOPE) throw tokenInvalid();
   const { rows: [user] } = await pool.query('SELECT * FROM users WHERE user_id = $1', [claims.sub]);
-  if (!user || !user.is_active || !mfaRequired(config, user)) throw tokenInvalid();
+  if (!user || !user.is_active || !mfaRequired(config, user, await getPolicy(pool))) throw tokenInvalid();
   return user;
 }
 
@@ -221,7 +227,8 @@ export async function refresh(deps, body, audit) {
   }
   const outcome = await withTransaction(pool, async (client) => {
     const { rows: [row] } = await client.query(
-      `SELECT t.*, u.username, u.role, u.roles, u.profiles, u.permissions, u.denied_permissions, u.full_name, u.is_active, u.must_change_password
+      `SELECT t.*, t.created_at AS token_created_at, t.last_used_at AS token_last_used_at,
+              u.username, u.role, u.roles, u.profiles, u.permissions, u.denied_permissions, u.full_name, u.is_active, u.must_change_password
          FROM refresh_tokens t JOIN users u USING (user_id)
         WHERE t.token_hash = $1 FOR UPDATE OF t`,
       [hashRefreshToken(body.refreshToken)],
@@ -241,6 +248,18 @@ export async function refresh(deps, body, audit) {
     }
     if (row.expires_at <= new Date() || !row.is_active || row.must_change_password) {
       await client.query(`UPDATE refresh_tokens SET revoked_at = NOW(), revoke_reason = 'INVALIDATED' WHERE token_id = $1`, [row.token_id]);
+      return { error: true };
+    }
+    // FR-ADM-06: an idle session (no refresh within the policy window, default 15 min) is closed
+    // server-side; the client screen-locks at the same threshold.
+    const policy = await getPolicy(client);
+    const idleMs = Date.now() - new Date(row.token_last_used_at ?? row.token_created_at).getTime();
+    if (idleMs > policy.sessionIdleTimeoutMinutes * 60_000) {
+      await client.query(`UPDATE refresh_tokens SET revoked_at = NOW(), revoke_reason = 'IDLE_TIMEOUT' WHERE token_id = $1`, [row.token_id]);
+      await recordAudit(client, {
+        ...actor, action: 'SESSION_IDLE_TIMEOUT', resourceType: 'SESSION', resourceId: row.user_id, outcome: 'DENIED',
+        details: { idleMinutes: Math.round(idleMs / 60_000), timeoutMinutes: policy.sessionIdleTimeoutMinutes },
+      });
       return { error: true };
     }
 
@@ -335,7 +354,7 @@ export async function changePassword(deps, body, user, audit) {
   const { pool, config } = deps;
   const e = new FieldErrors();
   if (!nonEmptyString(body?.currentPassword)) e.add('currentPassword', 'REQUIRED');
-  const problem = passwordProblem(body?.newPassword);
+  const problem = passwordProblem(body?.newPassword, await getPolicy(pool));
   if (problem) e.add('newPassword', problem);
   e.throwIfAny();
 

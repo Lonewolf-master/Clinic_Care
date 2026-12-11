@@ -35,6 +35,8 @@ const MESSAGES = {
     EVENT_ALREADY_PROCESSED: 'This event was already recorded',
     // field messages
     INVALID_VALUE: 'has an invalid value',
+    OUT_OF_RANGE: 'is outside the allowed range',
+    PASSWORD_POLICY_TOO_WEAK: 'must keep at least one character-class rule (uppercase, lowercase, digit or special) enabled',
     INVALID_UUID: 'must be a UUID',
     INVALID_DATE: 'must be an ISO 8601 date-time',
     INVALID_ROLE: 'must be one of DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER, ADMIN',
@@ -82,6 +84,8 @@ const MESSAGES = {
     LAST_ADMIN: 'Au moins un administrateur actif doit rester',
     EVENT_ALREADY_PROCESSED: 'Cet événement a déjà été enregistré',
     INVALID_VALUE: 'a une valeur invalide',
+    OUT_OF_RANGE: 'est hors de la plage autorisée',
+    PASSWORD_POLICY_TOO_WEAK: 'doit garder au moins une règle de classe de caractères (majuscule, minuscule, chiffre ou spécial) activée',
     INVALID_UUID: 'doit être un UUID',
     INVALID_DATE: 'doit être une date-heure ISO 8601',
     INVALID_ROLE: 'doit être DOCTOR, NURSE, LABORATORY, PHARMACY, CASHIER ou ADMIN',

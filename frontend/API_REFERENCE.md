@@ -267,8 +267,14 @@ supersedes earlier drafts):
   else 403 (Scenario F). Custom role/permission-bundle authoring stays out of the
   first implementation per the README's own decision (role assignments only;
   individual grants only where explicitly allowed).
-- **Security module** — password policy, 2FA enforcement, session management
-  and security-log APIs do not exist (Security card).
+- **Security module** — built: `GET/PUT /api/v1/security/policy`
+  (password rules, 2FA enforcement flag, 5–30 min session idle timeout,
+  Admin-audited) and `GET/DELETE /api/v1/security/sessions` (+ `/{id}`) for
+  session inventory and revocation (own account; any account as Admin).
+  Enforcement is live: password checks follow the configured policy, `mfaRequired`
+  forces the TOTP challenge/enrolment flow, and idle sessions are closed
+  server-side at refresh. Security logs = the audit-log APIs, which already
+  existed.
 - **Backup & Recovery** — backup status, restore and disaster-recovery APIs do
   not exist (Backup & Recovery card).
 - **System Settings** — general settings and integration configuration APIs do
