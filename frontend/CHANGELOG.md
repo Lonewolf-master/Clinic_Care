@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- User settings: the profile photo feature actually works now. The deployed frontend never received the Cloudinary configuration (the deploy env only shipped it server-side, and the upload preset was hardcoded), so every upload failed with a configuration error and the panel rendered without styles. Fixes: the frontend image is built with `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` (from the `PROD_CLOUDINARY_*` Actions variables), the preset is read from the build env, and when no cloud is configured the panel offers a **Profile photo URL** form (https-only, `PATCH /api/v1/users/me/avatar`) instead of failing — covered by tests (76/76). New styles for the photo panel (drop zone, previews, progress) and the create-account sub-permissions/activation panels.
+
 ### Changed
 - No API surfaces in the staff-facing UI: action cards and workflows no longer render `GET /api/v1/…` endpoint chips or API-documentation wording (production users are not developers; the admin-only Swagger remains). Gateway/contract jargon in visible notes is reworded to user language.
 - The dashboard drops the "My Profile" and "Notifications" cards — both live in the top navigation bar only. The nav-bar profile menu opens **User settings** (`/profile`): the profile-photo uploader (drag & drop, Cloudinary, `PATCH /api/v1/users/me/avatar`) plus the account details, moved out of the admin workspace.

@@ -481,5 +481,14 @@ describe('production-facing UI and restored admin tools', () => {
 
     await screen.findByRole('heading', { name: 'User settings' });
     expect(screen.getByText('Profile photo')).toBeTruthy();
+
+    // Cloudinary is not configured in tests, so the profile photo URL fallback must be offered and work.
+    fireEvent.change(screen.getByLabelText(/Profile photo URL/i), { target: { value: 'https://images.example.org/avatars/amina.png' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save photo URL' }));
+    await screen.findByText(/Profile photo updated successfully/i);
+    const call = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).includes('/api/v1/users/me/avatar') && (init?.method ?? '').toUpperCase() === 'PATCH');
+    expect(call).toBeTruthy();
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ avatarUrl: 'https://images.example.org/avatars/amina.png' });
   });
 });

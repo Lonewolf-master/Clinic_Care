@@ -4409,3 +4409,181 @@ a.portal-card:hover {
     display: none;
   }
 }
+
+/* ── User settings: profile photo panel ─────────────────────────────── */
+.avatar-upload-zone {
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  padding: 22px;
+}
+.avatar-preview-wrapper {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  flex: none;
+}
+.avatar-preview {
+  width: 132px;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 16px;
+  border: 1px solid #dce5e4;
+  background: #f4f6f5;
+}
+.avatar-placeholder-large {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  flex: none;
+  border-radius: 16px;
+  border: 1px dashed #c7d5d3;
+  background: #f4f6f5;
+  font-size: 42px;
+}
+.avatar-upload-controls {
+  display: grid;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+.drag-drop-area {
+  display: grid;
+  place-items: center;
+  padding: 26px 18px;
+  border: 1.5px dashed var(--teal);
+  border-radius: 14px;
+  background: #f2f8f7;
+  color: var(--deep);
+  text-align: center;
+  cursor: pointer;
+}
+.drag-drop-area:hover,
+.drag-drop-area:focus-visible {
+  background: #e9f3f1;
+}
+.drag-drop-content {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.drag-drop-content p {
+  margin: 0;
+  color: var(--deep);
+  font-size: 14px;
+  font-weight: 700;
+}
+.drag-drop-content small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-input {
+  display: none;
+}
+.avatar-url-form {
+  padding: 18px;
+  border: 1px solid #e3eae9;
+  border-radius: 14px;
+  background: #f8fbfa;
+}
+.upload-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  border-radius: 16px;
+  background: rgb(18 54 59 / 62%);
+  color: #fff;
+  font-size: 12px;
+}
+.upload-spinner {
+  width: 26px;
+  height: 26px;
+  border: 3px solid rgb(255 255 255 / 45%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: cliniccare-spin 0.9s linear infinite;
+}
+@keyframes cliniccare-spin {
+  to { transform: rotate(360deg); }
+}
+.upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.progress-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 99px;
+  background: #e3eae9;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--teal);
+  transition: width 0.2s ease;
+}
+
+/* ── Create account: sub-permissions and activation panel ───────────── */
+.field-hint {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.identity-create-form {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #e3eae9;
+  border-radius: 14px;
+  background: #f8fbfa;
+}
+.permission-group {
+  display: grid;
+  gap: 7px 15px;
+  margin: 0 0 14px;
+}
+.permission-group strong {
+  color: var(--deep);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+.permission-group label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #44565c;
+  font-size: 11.5px;
+}
+.invite-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--teal);
+  border-radius: 12px;
+  background: #eef7f5;
+}
+.invite-panel p {
+  margin: 0;
+  color: var(--deep);
+  font-size: 12.5px;
+}
+.invite-panel code {
+  display: block;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1px solid #dce5e4;
+  color: var(--ink);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
