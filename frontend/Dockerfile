@@ -4,6 +4,13 @@ WORKDIR /app
 ARG VITE_API_GATEWAY_URL=
 ENV VITE_API_GATEWAY_URL=$VITE_API_GATEWAY_URL
 
+# Profile photo uploads (unsigned Cloudinary preset). The cloud name is public
+# client configuration, not a credential — the signing secrets stay server-side.
+ARG VITE_CLOUDINARY_CLOUD_NAME=
+ENV VITE_CLOUDINARY_CLOUD_NAME=$VITE_CLOUDINARY_CLOUD_NAME
+ARG VITE_CLOUDINARY_UPLOAD_PRESET=cliniccare_profile
+ENV VITE_CLOUDINARY_UPLOAD_PRESET=$VITE_CLOUDINARY_UPLOAD_PRESET
+
 COPY package*.json ./
 RUN npm ci
 

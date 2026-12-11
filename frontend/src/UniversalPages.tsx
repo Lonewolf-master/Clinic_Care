@@ -42,6 +42,10 @@ const text = {
     photoInvalidType: 'Please select a valid image file (JPEG, PNG, WebP, or GIF)',
     photoTooLarge: 'Image file size must be less than 5MB',
     photoFailed: 'Failed to upload profile image',
+    photoUrlHint: 'Paste an HTTPS link to a hosted image and save it as your profile photo.',
+    photoUrlLabel: 'Profile photo URL',
+    photoUrlSave: 'Save photo URL',
+    photoInvalidUrl: 'Enter a valid https:// image URL.',
     securityHint: 'Password policy, two-factor authentication and account sessions.',
     security: 'Security',
     backup: 'Backup & Recovery',
@@ -123,6 +127,10 @@ const text = {
     photoInvalidType: 'Veuillez choisir une image valide (JPEG, PNG, WebP ou GIF)',
     photoTooLarge: 'La taille de l’image doit être inférieure à 5 Mo',
     photoFailed: 'Échec du téléchargement de la photo de profil',
+    photoUrlHint: 'Collez un lien HTTPS vers une image hébergée et enregistrez-le comme photo de profil.',
+    photoUrlLabel: 'URL de la photo de profil',
+    photoUrlSave: 'Enregistrer la photo',
+    photoInvalidUrl: 'Saisissez une URL d’image https:// valide.',
     securityHint: 'Politique de mot de passe, authentification à deux facteurs et sessions du compte.',
     security: 'Sécurité',
     backup: 'Sauvegarde et reprise',
@@ -246,12 +254,27 @@ export function ProfilePage({ user, language = 'en', onUserUpdate }: { user: Ide
   const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [avatarUrlInput, setAvatarUrlInput] = useState('');
+  const [urlSaving, setUrlSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const cloudEnv = (import.meta as ImportMeta & { env?: Record<string, string> }).env ?? {};
+  const cloudName = cloudEnv.VITE_CLOUDINARY_CLOUD_NAME || '';
+  const uploadPreset = cloudEnv.VITE_CLOUDINARY_UPLOAD_PRESET || 'cliniccare_profile';
+  const uploadConfigured = Boolean(cloudName);
+
+  const patchAvatar = async (avatarUrl: string) => {
+    const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    const response = await fetch(`${API_BASE_URL}/api/v1/users/me/avatar`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+      body: JSON.stringify({ avatarUrl }),
+    });
+    if (!response.ok) throw new Error(`${t.photoFailed} (${response.status})`);
+    onUserUpdate?.({ ...user, avatarUrl });
+  };
+
   const uploadToCloudinary = async (file: File): Promise<string> => {
-    const uploadPreset = 'cliniccare_profile';
-    const cloudName = (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_CLOUDINARY_CLOUD_NAME || '';
-    if (!cloudName) throw new Error('Cloudinary cloud name not configured. Please set VITE_CLOUDINARY_CLOUD_NAME environment variable.');
     const formData = new FormData();
     formData.append('file', file);
     formData.append('upload_preset', uploadPreset);
@@ -283,14 +306,7 @@ export function ProfilePage({ user, language = 'en', onUserUpdate }: { user: Ide
       const avatarUrl = await uploadToCloudinary(file);
       window.clearInterval(progressInterval);
       setAvatarUploadProgress(100);
-      const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
-      const response = await fetch(`${API_BASE_URL}/api/v1/users/me/avatar`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
-        body: JSON.stringify({ avatarUrl }),
-      });
-      if (!response.ok) throw new Error(`${t.photoFailed} (${response.status})`);
-      onUserUpdate?.({ ...user, avatarUrl });
+      await patchAvatar(avatarUrl);
       setMessage(t.photoUpdated);
       setAvatarPreview(null);
     } catch (err) {
@@ -299,6 +315,33 @@ export function ProfilePage({ user, language = 'en', onUserUpdate }: { user: Ide
     } finally {
       setAvatarUploading(false);
       setAvatarUploadProgress(0);
+    }
+  };
+
+  const saveAvatarUrl = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+    const trimmed = avatarUrlInput.trim();
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || parsed.protocol !== 'https:') {
+      setError(t.photoInvalidUrl);
+      return;
+    }
+    setUrlSaving(true);
+    try {
+      await patchAvatar(trimmed);
+      setMessage(t.photoUpdated);
+      setAvatarUrlInput('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.photoFailed);
+    } finally {
+      setUrlSaving(false);
     }
   };
 
@@ -331,6 +374,14 @@ export function ProfilePage({ user, language = 'en', onUserUpdate }: { user: Ide
             <div className="avatar-placeholder-large" aria-hidden="true">👤</div>
           )}
           <div className="avatar-upload-controls">
+            {!uploadConfigured && (
+              <form className="identity-form avatar-url-form" onSubmit={(event) => void saveAvatarUrl(event)}>
+                <p className="field-hint">{t.photoUrlHint}</p>
+                <label><span>{t.photoUrlLabel}</span><input type="url" required placeholder="https://" value={avatarUrlInput} onChange={(event) => setAvatarUrlInput(event.target.value)} /></label>
+                <button className="button button-primary" type="submit" disabled={urlSaving}>{urlSaving ? t.loading : t.photoUrlSave}</button>
+              </form>
+            )}
+            {uploadConfigured && (
             <div
               className="drag-drop-area"
               role="button"
@@ -367,6 +418,7 @@ export function ProfilePage({ user, language = 'en', onUserUpdate }: { user: Ide
                 <small>{t.photoHint}</small>
               </div>
             </div>
+            )}
             {avatarUploading && (
               <div className="upload-progress">
                 <div className="progress-bar" role="progressbar" aria-valuenow={avatarUploadProgress} aria-valuemin={0} aria-valuemax={100}>
