@@ -527,7 +527,7 @@ jobs:
           # status of `docker compose ps` must not be flattened into "nothing
           # running", because an inconclusive inspection would otherwise be
           # read as proof that PatientService is stopped.
-          probe="$(ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          probe="$(bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' 2>/dev/null || { echo MISSING_DIR; exit 0; }; \
              printf 'current=%s\\n' \"\$(cat '${RELEASE_MARKER}' 2>/dev/null)\"; \
              printf 'previous=%s\\n' \"\$(cat '${PREVIOUS_MARKER}' 2>/dev/null)\"; \
@@ -583,14 +583,14 @@ jobs:
           # Record the release before any other host mutation: a re-run may
           # resume only the release recorded here, so this must survive every
           # later failure and is cleared only after the stack starts.
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "set -e && mkdir -p '${VM_DIR}' && chmod 700 '${VM_DIR}' && \
              tmp=\$(mktemp '${VM_DIR}/${RELEASE_MARKER}.XXXXXX') && printf '%s' '${RELEASE_COMMIT}' > \"\$tmp\" && chmod 600 \"\$tmp\" && \
              if [ -s '${VM_DIR}/${RELEASE_MARKER}' ] && [ \"\$(cat '${VM_DIR}/${RELEASE_MARKER}')\" != '${RELEASE_COMMIT}' ]; then mv -f '${VM_DIR}/${RELEASE_MARKER}' '${VM_DIR}/${PREVIOUS_MARKER}'; fi && \
              mv -f \"\$tmp\" '${VM_DIR}/${RELEASE_MARKER}'"
-          scp -o StrictHostKeyChecking=accept-new docker-compose.prod.yml \
+          bash scripts/deploy/remote-retry.sh scp -o StrictHostKeyChecking=accept-new docker-compose.prod.yml \
             "${VM_USER}@${VM_HOST}:${VM_DIR}/docker-compose.prod.yml"
-          scp -o StrictHostKeyChecking=accept-new "$RUNNER_TEMP/clinic-care.env" \
+          bash scripts/deploy/remote-retry.sh scp -o StrictHostKeyChecking=accept-new "$RUNNER_TEMP/clinic-care.env" \
             "${VM_USER}@${VM_HOST}:${VM_DIR}/.env"
           # The postgres image is the one image built on the host, and its
           # build context (./enterprise-platform per docker-compose.prod.yml:
@@ -602,18 +602,18 @@ jobs:
             platform/postgres \
             services/billing-service/migrations \
             services/reporting-service/migrations
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "mkdir -p '${VM_DIR}/enterprise-platform' && tar -C '${VM_DIR}/enterprise-platform' -xf -" < "$context_tar"
           rm -f "$context_tar"
 
-          printf '%s' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=accept-new \
+          printf '%s' "$GHCR_TOKEN" | bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new \
             "${VM_USER}@${VM_HOST}" "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
           # docker compose delegates image builds to the buildx plugin and
           # refuses to build without buildx >= 0.17.0 (the postgres image is
           # the one service built on the host). Supply a current buildx for
           # the SSH user when the host's copy is older: ~/.docker/cli-plugins
           # takes precedence over the system plugin directories, no sudo.
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             'set -e; v=$(docker buildx version 2>/dev/null | sed -n "s/.*v\([0-9][0-9.]*\).*/\1/p" | head -1); \
              if [ -z "$v" ] || [ "$(printf "0.17.0\n%s\n" "$v" | sort -V | tail -1)" != "$v" ]; then \
                arch=$(uname -m); case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac; \
@@ -631,9 +631,9 @@ jobs:
           # compose reuses an existing image otherwise, and the image must
           # match the shipped context (init-db.sh, seed SQL) for the bootstrap
           # to be the current one.
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && chmod 600 .env && docker compose --profile migrations -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml build postgres && docker compose -f docker-compose.prod.yml up -d --wait postgres && docker compose -f docker-compose.prod.yml exec -T postgres bash /docker-entrypoint-initdb.d/01-init-databases.sh"
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && set -e && patient=\$(docker compose -f docker-compose.prod.yml ps -q patient-service) && identity=\$(docker compose -f docker-compose.prod.yml ps -q identity-service) && : > .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then printf '%s\n' patient-service >> .clinic-care-stopped-services; fi && if [ -n \"\$identity\" ]; then printf '%s\n' identity-service >> .clinic-care-stopped-services; fi && chmod 600 .clinic-care-stopped-services && if [ -n \"\$patient\" ]; then docker compose -f docker-compose.prod.yml stop patient-service; fi && if [ -n \"\$identity\" ]; then docker compose -f docker-compose.prod.yml stop identity-service; fi"
 
       - name: Run IdentityService migrations
@@ -643,7 +643,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && rm -f .clinic-care-stopped-services && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator"
 
       - name: Recover IdentityService after migration failure
@@ -653,7 +653,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && rm -f .clinic-care-stopped-services && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps identity-migrator && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
 
       - name: Run PatientService migrations
@@ -663,7 +663,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps patient-migrator"
 
       - name: Restore shared services after PatientService migration failure
@@ -673,7 +673,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service api-gateway frontend caddy"
 
       # maternity-service migrations are additive (new tables in maternity_db only), so a running maternity-service is
@@ -686,7 +686,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps maternity-migrator"
 
       - name: Run AppointmentService migrations
@@ -696,7 +696,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps appointment-migrator"
 
       - name: Run PharmacyService migrations
@@ -706,7 +706,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps pharmacy-migrator"
 
       - name: Run ClinicalService migrations
@@ -716,7 +716,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps clinical-migrator"
 
       - name: Run LaboratoryService migrations
@@ -726,7 +726,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps laboratory-migrator"
 
       - name: Run ReportingService migrations
@@ -736,7 +736,7 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps reporting-migrator"
 
       - name: Restore shared services after maternity-service migration failure
@@ -748,7 +748,7 @@ jobs:
         run: |
           # Identity and PatientService migrated successfully, so their new images start; maternity-service keeps
           # its previous container, if any, until its migration succeeds.
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service patient-service api-gateway frontend caddy"
 
       - name: Start production stack
@@ -762,9 +762,9 @@ jobs:
           # healthy, including patient-service, which the Gateway does not wait
           # for. Recovery eligibility is discarded only after that, so a release
           # cannot lose its retry while PatientService is still unhealthy.
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait --remove-orphans"
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "rm -f '${VM_DIR}/${RELEASE_MARKER}' '${VM_DIR}/${PREVIOUS_MARKER}'"
 
       - name: Restore previously running services after preparation failure
@@ -774,5 +774,5 @@ jobs:
           VM_USER: ${{ secrets.PROD_USER }}
           VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
         run: |
-          ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && if [ -f .clinic-care-stopped-services ]; then set -e; while IFS= read -r service; do case \"\$service\" in patient-service|identity-service) docker compose -f docker-compose.prod.yml start --wait --wait-timeout 60 \"\$service\" ;; *) echo \"Invalid recovery service: \$service\" >&2; exit 1 ;; esac; done < .clinic-care-stopped-services && rm -f .clinic-care-stopped-services; fi"
