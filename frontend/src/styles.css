@@ -4202,3 +4202,83 @@ a.portal-card:hover {
 .universal-page .profile-facts strong{color:#1c2b46}
 .universal-back{margin:18px 0 40px}
 @media(max-width:600px){.portal-home-main{padding:26px 14px 12px}.portal-card-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.portal-module-card{min-height:148px;padding:18px 12px}}
+
+/* Staff action workflows (input forms per workspace action) */
+.workflow-panel {
+  padding: 28px 32px 32px;
+}
+.workflow-form {
+  display: grid;
+  gap: 18px;
+}
+.workflow-fieldset {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 14px;
+}
+.workflow-fieldset legend {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.workflow-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.workflow-field span {
+  font-weight: 600;
+}
+.workflow-required {
+  color: var(--danger, #b3261e);
+  font-style: normal;
+}
+.workflow-field input,
+.workflow-field select,
+.workflow-field textarea {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font: inherit;
+  background: var(--bg);
+}
+.workflow-confirm {
+  border: 1px solid var(--accent, var(--line));
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+.workflow-confirm h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.workflow-response {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.workflow-response h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.workflow-response pre {
+  background: #f4f6f5;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.workflow-correlation {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+}

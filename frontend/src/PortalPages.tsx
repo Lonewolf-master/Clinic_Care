@@ -1,11 +1,12 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import type { ApiOperationEntry } from './types';
-import { API_DOCS_URL, isProposedOperation, MODULES } from './api';
+import type { ApiOperationEntry, OpenApiDocument } from './types';
+import { API_DOCS_URL, isProposedOperation } from './api';
 import { getPortal, STAFF_PORTALS, type PortalAction, type StaffPortal } from './portals';
 import { PatientSearchPage } from './PatientSearch';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
+import { ActionWorkflowPage } from './ActionWorkflow';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -509,11 +510,13 @@ export function PortalWorkspacePage({
   operations,
   contractAvailable,
   permissions,
+  document: apiDocument,
 }: {
   language: Language;
   operations: ApiOperationEntry[];
   contractAvailable: boolean;
   permissions: string[];
+  document?: OpenApiDocument | null;
 }) {
   const { portalId, areaId } = useParams();
   const [searchParams] = useSearchParams();
@@ -528,7 +531,7 @@ export function PortalWorkspacePage({
   const patientSearchAction = area.actions.find((item) => item.id === 'patient-search');
   const patientSearchAllowed = patientSearchAction !== undefined
     && isActionAllowed(patientSearchAction, permissions)
-    && actionState(patientSearchAction, operations, contractAvailable) === 'ready';
+    && actionState(patientSearchAction, operations, contractAvailable) !== 'unavailable';
   if (searchParams.get('tab') === 'patient-search') {
     if (!patientSearchAllowed) return <PortalNotFound language={language} />;
     return (
@@ -542,7 +545,7 @@ export function PortalWorkspacePage({
   const patientCreateAction = area.actions.find((item) => item.id === 'patient-create');
   const patientRegistrationAllowed = patientCreateAction !== undefined
     && isActionAllowed(patientCreateAction, permissions)
-    && actionState(patientCreateAction, operations, contractAvailable) === 'ready';
+    && actionState(patientCreateAction, operations, contractAvailable) !== 'unavailable';
   if (searchParams.get('tab') === 'patient-register') {
     if (!patientRegistrationAllowed) return <PortalNotFound language={language} />;
     return (
@@ -558,7 +561,7 @@ export function PortalWorkspacePage({
     const maternityAction = area.actions.find((item) => item.id === maternityTab);
     const allowed = maternityAction !== undefined
       && isActionAllowed(maternityAction, permissions)
-      && actionState(maternityAction, operations, contractAvailable) === 'ready';
+      && actionState(maternityAction, operations, contractAvailable) !== 'unavailable';
     if (!allowed) return <PortalNotFound language={language} />;
     return (
       <MaternityPage
@@ -566,6 +569,26 @@ export function PortalWorkspacePage({
         language={language}
         mode={MATERNITY_TABS[maternityTab]}
         permissions={permissions}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
+  const workflowActionId = searchParams.get('tab') === 'workflow' ? searchParams.get('action') : null;
+  if (workflowActionId) {
+    const workflowAction = area.actions.find((item) => item.id === workflowActionId);
+    const workflowOperation = workflowAction?.endpoint && operations.find((entry) =>
+      entry.method === workflowAction.endpoint?.method && entry.path === workflowAction.endpoint.path);
+    const workflowState = workflowAction ? actionState(workflowAction, operations, contractAvailable) : 'unavailable';
+    if (!workflowAction || !workflowOperation || !isActionAllowed(workflowAction, permissions) || workflowState === 'unavailable') {
+      return <PortalNotFound language={language} />;
+    }
+    return (
+      <ActionWorkflowPage
+        language={language}
+        action={workflowAction}
+        operation={workflowOperation}
+        document={apiDocument ?? null}
         backTo={`/portals/${portal.id}/work/${area.id}`}
       />
     );
@@ -595,7 +618,6 @@ export function PortalWorkspacePage({
           const status = actionState(item, operations, contractAvailable);
           const operation = item.endpoint && operations.find((entry) =>
             entry.method === item.endpoint?.method && entry.path === item.endpoint.path);
-          const module = item.endpoint && MODULES.find((entry) => entry.id === item.endpoint?.moduleId);
           const destination = item.id === 'patient-search'
             ? `/portals/${portal.id}/work/${area.id}?tab=patient-search`
             : item.id === 'patient-create'
@@ -604,8 +626,8 @@ export function PortalWorkspacePage({
                 ? '/billing'
               : MATERNITY_TABS[item.id]
               ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
-              : operation && module
-              ? `/developer/api/modules/${module.id}?op=${encodeURIComponent(`${operation.method.toUpperCase()} ${operation.path}`)}`
+              : operation
+              ? `/portals/${portal.id}/work/${area.id}?tab=workflow&action=${encodeURIComponent(item.id)}`
               : undefined;
           const statusText = status === 'ready' ? copy.ready : status === 'proposed' ? copy.proposed : copy.unavailable;
 
@@ -626,7 +648,7 @@ export function PortalWorkspacePage({
               {status === 'unavailable' && (
                 <p className="action-note">{item.comingSoon?.[language] ?? copy.notInContract}</p>
               )}
-              {destination && status === 'ready' ? (
+              {destination && status !== 'unavailable' ? (
                 <Link className="button button-primary action-open" to={destination}>
                   {copy.openAction}<span aria-hidden="true">→</span>
                 </Link>
