@@ -17,6 +17,11 @@
 - Added a bilingual patient-registration tab using `POST /api/v1/PatientServices` and the current implementation's validated fields. It handles validation responses and possible duplicates, allowing selection of an existing record only; proceed-as-new, merge, and link actions are not offered.
 
 ### Fixed
+- Corrected the reason the Nurse portal's **Triage & vital signs** action is held. It
+  said the Clinical / EMR API "is not registered in the Gateway", which stopped being
+  true when M3 was registered; the action is held because the clinical contract marks
+  every operation `proposed`, including `RECORD_VITALS`. The wording now says that in
+  English and French, and a regression test asserts the stale claim cannot return.
 - Corrected the frontend API documentation to match the Gateway: Clinical / EMR and
   Maternity / ANC are registered modules with operations in the unified OpenAPI
   document, and the documentation no longer reports them as unregistered. Recorded

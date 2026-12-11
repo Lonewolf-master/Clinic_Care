@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 import { ACCESS_TOKEN_KEY } from './api';
+import { STAFF_PORTALS } from './portals';
 
 const signedInUser = {
   userId: '00000000-0000-4000-8000-000000000001',
@@ -174,5 +175,20 @@ describe('ClinicCare staff portals', () => {
     expect(await screen.findByRole('heading', { name: 'Care works better, together.' })).toBeTruthy();
     expect(screen.getByText(/Gateway contract could not be loaded/i)).toBeTruthy();
     expect(screen.getByRole('link', { name: /laboratory/i })).toBeTruthy();
+  });
+});
+
+describe('triage action reason', () => {
+  // Clinical / EMR is registered in the Gateway (M3), so the old "not registered in the Gateway" reason
+  // was false. The screen is held because the contract marks its operations proposed.
+  it('explains that Clinical / EMR is registered but proposed, not unregistered', () => {
+    const triage = STAFF_PORTALS.flatMap((portal) => portal.areas).flatMap((area) => area.actions)
+      .find((action) => action.id === 'triage');
+    expect(triage).toBeDefined();
+    expect(triage?.comingSoon?.en).toContain('registered in the Gateway');
+    expect(triage?.comingSoon?.en).toContain('proposed');
+    expect(triage?.comingSoon?.en).not.toContain('is not registered in the Gateway');
+    expect(triage?.comingSoon?.fr).toContain('enregistrée dans la passerelle');
+    expect(triage?.comingSoon?.fr).not.toContain('n’est pas enregistrée');
   });
 });
