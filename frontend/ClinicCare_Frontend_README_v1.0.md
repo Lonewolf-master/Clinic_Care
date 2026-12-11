@@ -19,22 +19,26 @@ service connections, shared components, source-code organization,
 authorization rules, offline behavior, and decisions required before
 implementation.
 
-The frontend uses one shared staff portal with tabs for the signed-in user's
-assigned work areas. The Admin/Administration workspace remains distinct and
-Admin-only. A user with multiple staff roles keeps one account and one
-effective permission set; switching tabs changes workspace context only and
-does not grant or remove permissions. Management and Reception remain subject
-to the approved Identity profile/permission catalogue.
+The frontend uses one unified permission-driven staff dashboard (see
+[ClinicCare_Unified_Dynamic_Portal_Frontend_README_v1.0.md](./ClinicCare_Unified_Dynamic_Portal_Frontend_README_v1.0.md))
+where module cards route to task workflows for the signed-in user's effective
+permissions. The Admin/Administration workspace remains distinct and
+Admin-only. Management and Reception remain subject to the approved Identity
+profile/permission catalogue.
 
 Portal actions are matched against the current unified Gateway OpenAPI
-contract. Actions absent from that contract are shown as coming soon, and
-operations explicitly marked Proposed cannot be launched from a portal.
-Laboratory is registered in the current Gateway contract, but its service
-OpenAPI operations remain marked Proposed; Clinical / EMR, Maternity, and
-Synchronization are not registered. Gateway-backed API exploration and
-request execution remain available under Developer API tools and are not a
-replacement for the domain-specific workflows described below. A real
-Identity sign-in and permission-driven navigation flow remains pending.
+contract. Actions absent from that contract (or lacking a backend service,
+such as Synchronization) are shown as coming soon. Operations marked Proposed
+in the contract carry the "Needs confirmation" label and open for system
+testing while final approval is confirmed. Clinical / EMR, Laboratory, and
+Maternity / ANC are registered in the Gateway contract; Clinical and
+Laboratory operations currently carry Proposed contract metadata while wired
+to their built endpoints, and Maternity operations are available when
+`MATERNITY_SVC_URL` is set (with several workflows conditional on open
+maternity decisions or feature flags). Synchronization has no service
+implementation and is not registered. Gateway-backed Swagger documentation
+and Developer API tools (`/developer/api`) are restricted to Administrators
+only. Real Identity sign-in and permission-driven navigation are active.
 
 This is an implementation snapshot, not an approval of unresolved FRS/SRS
 workflows, permissions, or service contracts.
@@ -391,6 +395,10 @@ ANC notifications where the workflow and provider are configured.
   Sync Service            Offline indicator,      Offline transaction
                           pending sync, errors    queue and
                           and conflict resolution synchronization state
+                          (not implemented; no
+                          service exists in this
+                          repository, so no Gateway
+                          registration or contract)
   -----------------------------------------------------------------------
 
 ### 4.1 Cross-service workflow examples
