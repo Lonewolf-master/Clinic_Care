@@ -259,10 +259,14 @@ supersedes earlier drafts):
   `appointment-service` (cancel, reschedule, history, no-show, walk-in,
   call/start/cancel queue entries, schedule-config all have working routes and
   services); only the contract's `Proposed` labels await product confirmation.
-- **Roles & permissions** — assigning roles/profiles to users is implemented
-  (`PUT /api/v1/users/{id}`); what remains missing is catalogue authoring
-  (creating/editing roles and their permission bundles) and the high-risk
-  grant policy.
+- **Roles & permissions** — assigning roles/profiles to users (`PUT /api/v1/users/{id}`)
+  and the high-risk grant policy are implemented: any grant of
+  privilege-management (`IDENTITY_*`) powers — including creating or promoting an
+  administrator — requires the acting administrator to hold
+  `IDENTITY_GRANT_HIGH_RISK` (revocable per administrator via `deniedPermissions`),
+  else 403 (Scenario F). Custom role/permission-bundle authoring stays out of the
+  first implementation per the README's own decision (role assignments only;
+  individual grants only where explicitly allowed).
 - **Security module** — password policy, 2FA enforcement, session management
   and security-log APIs do not exist (Security card).
 - **Backup & Recovery** — backup status, restore and disaster-recovery APIs do

@@ -26,7 +26,7 @@ export function userRoutes(deps) {
 
   router.get('/permissions', admin, run((req) => listPermissions(deps, req.query.profiles)));
   router.get('/', [...admin, authorizePermission('IDENTITY_LIST_USERS')], run((req) => listUsers(deps, req.query)));
-  router.post('/', [...admin, authorizePermission('IDENTITY_CREATE_USER')], run((req) => createUser(deps, req.body, auditContext(req)), 201));
+  router.post('/', [...admin, authorizePermission('IDENTITY_CREATE_USER')], run((req) => createUser(deps, req.body, auditContext(req), req.user), 201));
 
   // A service holding X-Internal-Token may read a user (role / status check, SRS §6.2); everyone else must be an Admin.
   router.get('/:id', (req, res, next) => (hasInternalToken(req, deps.config) ? next() : admin[0](req, res, (err) =>
