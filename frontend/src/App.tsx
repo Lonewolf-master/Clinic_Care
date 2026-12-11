@@ -6,12 +6,12 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
-  useParams,
   useSearchParams,
+  useParams,
 } from 'react-router-dom';
 import {
   ACCESS_TOKEN_KEY,
+  API_BASE_URL,
   API_DOCS_URL,
   MODULES,
   buildRequestUrl,
@@ -33,9 +33,7 @@ import type {
   OpenApiParameter,
 } from './types';
 import {
-  PortalDashboardPage,
   PortalWorkspacePage,
-  StaffRoleTabs,
 } from './PortalPages';
 import { BillingWorkspacePage } from './BillingWorkspace';
 import { BILLING_ENTRY_PERMISSIONS } from './billingApi';
@@ -119,6 +117,10 @@ const translations = {
     clearToken: 'Clear token',
     close: 'Close',
     language: 'Language',
+    notifications: 'Notifications',
+    help: 'Help',
+    myProfile: 'My profile',
+    signOut: 'Sign out',
     footer: 'ClinicCare · Care coordination',
     docs: 'Swagger documentation',
     allServices: 'All services',
@@ -191,6 +193,10 @@ const translations = {
     clearToken: 'Effacer le jeton',
     close: 'Fermer',
     language: 'Langue',
+    notifications: 'Notifications',
+    help: 'Aide',
+    myProfile: 'Mon profil',
+    signOut: 'Déconnexion',
     footer: 'ClinicCare · Coordination des soins',
     docs: 'Documentation Swagger',
     allServices: 'Tous les services',
@@ -279,14 +285,8 @@ function AppShell({
   gatewayState,
   language,
   setLanguage,
-  token,
   retrySpec,
   identityUser,
-  staffRoles,
-  activeRole,
-  onSelectRole,
-  switchingRole,
-  roleSwitchError,
   onLogout,
   children,
 }: {
@@ -294,23 +294,50 @@ function AppShell({
   gatewayState: GatewayState;
   language: Language;
   setLanguage: (language: Language) => void;
-  token: string;
   retrySpec: () => void;
   identityUser: IdentityUser;
-  staffRoles: string[];
-  activeRole: string;
-  onSelectRole: (role: string) => void;
-  switchingRole: string;
-  roleSwitchError: string;
   onLogout: () => void;
   children: ReactNode;
 }) {
   const copy = useCopy(language);
   const location = useLocation();
   const isDeveloperPage = location.pathname.startsWith('/developer/api');
-  const isAdminPage = identityUser.profiles.includes('ADMIN')
-    && (location.pathname === '/' || location.pathname.startsWith('/admin'));
-  const staffHome = activeRole ? `/portals/${PORTAL_BY_ROLE[activeRole]}` : '/admin';
+  const isAdmin = identityUser.profiles.includes('ADMIN');
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notifCount, setNotifCount] = useState(0);
+
+  useEffect(() => {
+    const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY);
+    fetch(`${API_BASE_URL}/api/v1/notifications?page=1&pageSize=5`, {
+      headers: { Authorization: `Bearer ${accessToken ?? ''}` },
+    })
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+      .then((payload: { data?: unknown[] }) => {
+        setNotifCount(Array.isArray(payload.data) ? payload.data.length : 0);
+      })
+      .catch(() => setNotifCount(0));
+  }, []);
+
+  const roleLabels: Record<string, Record<Language, string>> = {
+    ADMIN: { en: 'Administrator', fr: 'Administrateur' },
+    DOCTOR: { en: 'Doctor', fr: 'Médecin' },
+    NURSE: { en: 'Nurse', fr: 'Infirmier·ère' },
+    RECEPTION: { en: 'Reception', fr: 'Accueil' },
+    CASHIER: { en: 'Cashier', fr: 'Caissier·ère' },
+    LABORATORY: { en: 'Laboratory staff', fr: 'Laborantin·e' },
+    PHARMACY: { en: 'Pharmacy', fr: 'Pharmacie' },
+    MANAGEMENT: { en: 'Management', fr: 'Direction' },
+  };
+  const roleLabel = identityUser.profiles
+    .map((profile) => roleLabels[profile]?.[language])
+    .find(Boolean) ?? identityUser.role;
+  const initials = identityUser.fullName
+    .split(' ')
+    .map((part) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
   return (
     <div className="app-shell app-shell-portals">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -318,31 +345,40 @@ function AppShell({
         <Link className="brand" to="/" aria-label="ClinicCare home">
           <span className="brand-mark"><span /></span>
           <span className="brand-copy">
-            <strong>cliniccare</strong>
-            <small>CARE, CONNECTED</small>
+            <strong>ClinicCare</strong>
+            <small>HOSPITAL MANAGEMENT SYSTEM</small>
           </span>
         </Link>
         <nav className="portal-header-nav" aria-label={copy.mainNavigation}>
-          {staffRoles.length > 0 && (
-            <NavLink to={staffHome} className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
-              {copy.staffPortals}
-            </NavLink>
+          {isAdmin && (
+            <>
+              <NavLink to="/admin" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>Administration</NavLink>
+              <NavLink to="/developer/api" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
+                {copy.apiTools}
+              </NavLink>
+              <a className="portal-nav-link portal-doc-link" href={API_DOCS_URL} target="_blank" rel="noreferrer">
+                {copy.docs}<Icon name="external" size={14} />
+              </a>
+            </>
           )}
-          {identityUser.profiles.includes('ADMIN') && (
-            <NavLink to="/admin" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>Administration</NavLink>
-          )}
-          <NavLink to="/developer/api" className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
-            {copy.apiTools}
-          </NavLink>
-          <a className="portal-nav-link portal-doc-link" href={API_DOCS_URL} target="_blank" rel="noreferrer">
-            {copy.docs}<Icon name="external" size={14} />
-          </a>
         </nav>
         <div className="portal-header-actions">
-          <span className={`gateway-indicator gateway-${gatewayState}`}>
-            <span className="attention-dot" />
-            {gatewayState === 'online' ? copy.connected : gatewayState === 'offline' ? copy.disconnected : copy.checking}
-          </span>
+          <Link to="/notifications" className="header-icon-btn" aria-label={copy.notifications}>
+            <svg aria-hidden="true" width={21} height={21} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9" />
+              <path d="M10.3 20a2 2 0 0 0 3.4 0" />
+            </svg>
+            {notifCount > 0 && <span className="notif-badge">{notifCount > 9 ? '9+' : notifCount}</span>}
+            <span className="header-icon-label">{copy.notifications}</span>
+          </Link>
+          <Link to="/coming-soon/help" className="header-icon-btn" aria-label={copy.help}>
+            <svg aria-hidden="true" width={21} height={21} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2.2-2.5 3.6" />
+              <path d="M12 16.7v.1" />
+            </svg>
+            <span className="header-icon-label">{copy.help}</span>
+          </Link>
           <label className="language-control">
             <span className="sr-only">{copy.language}</span>
             <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
@@ -350,8 +386,27 @@ function AppShell({
               <option value="fr">FR</option>
             </select>
           </label>
-          <span className="signed-in-user">{identityUser.fullName}</span>
-          <button type="button" className="sign-out-button" onClick={onLogout}>Sign out</button>
+          <div className="header-profile">
+            <button
+              type="button"
+              className="header-profile-btn"
+              aria-expanded={profileMenuOpen}
+              onClick={() => setProfileMenuOpen((open) => !open)}
+            >
+              <span className="header-avatar" aria-hidden="true">{initials}</span>
+              <span className="header-profile-copy">
+                <strong>{identityUser.fullName}</strong>
+                <small>{roleLabel}</small>
+              </span>
+              <span className="header-profile-chevron" aria-hidden="true">▾</span>
+            </button>
+            {profileMenuOpen && (
+              <div className="profile-menu" role="menu">
+                <Link role="menuitem" to="/profile" onClick={() => setProfileMenuOpen(false)}>{copy.myProfile}</Link>
+                <button role="menuitem" type="button" onClick={onLogout}>{copy.signOut}</button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
       {isDeveloperPage && (
@@ -364,22 +419,14 @@ function AppShell({
         </div>
       )}
       <main id="main-content" className="main-content main-content-portals">
-        {!isAdminPage && staffRoles.length > 0 && (
-          <StaffRoleTabs
-            roles={staffRoles}
-            activeRole={activeRole}
-            language={language}
-            onSelectRole={onSelectRole}
-            switchingRole={switchingRole}
-            error={roleSwitchError}
-          />
-        )}
         {children}
       </main>
-      <footer className="app-footer app-footer-portals">
-        <span>{copy.footer}</span>
-        <span>API v1 · {operationCount} {copy.operations}</span>
-      </footer>
+      {isAdmin && (
+        <footer className="app-footer app-footer-portals">
+          <span>{copy.footer}</span>
+          <span>API v1 · {operationCount} {copy.operations}</span>
+        </footer>
+      )}
     </div>
   );
 }
@@ -1021,34 +1068,13 @@ function cleanDescription(description: string) {
   return description.replace(/\*\*/g, '').replace(/`/g, '');
 }
 
-const PORTAL_BY_ROLE: Record<string, string> = {
-  DOCTOR: 'doctor',
-  NURSE: 'nurse',
-  LABORATORY: 'laboratory',
-  PHARMACY: 'pharmacy',
-  CASHIER: 'cashier',
-};
-
-function staffRolesFor(user: IdentityUser) {
-  const roles = user.roles.length > 0 ? user.roles : [user.role];
-  return roles.filter((role) => Boolean(PORTAL_BY_ROLE[role]));
-}
-
-function AuthorizedPortalRoute({ allowedPortalIds, children }: { allowedPortalIds: string[]; children: ReactNode }) {
-  const { portalId } = useParams();
-  return portalId && allowedPortalIds.includes(portalId) ? children : <Navigate to="/" replace />;
-}
-
 function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUser: IdentityUser; onLogout: () => void; onUserUpdate: (user: IdentityUser) => void }) {
-  const navigate = useNavigate();
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
   const [loadError, setLoadError] = useState('');
   const [gatewayState, setGatewayState] = useState<GatewayState>('checking');
   const [language, setLanguage] = useState<Language>('en');
   const [token, setToken] = useState(() => sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '');
   const [reloadCounter, setReloadCounter] = useState(0);
-  const [switchingRole, setSwitchingRole] = useState('');
-  const [roleSwitchError, setRoleSwitchError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1079,41 +1105,6 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
   const operations = useMemo(() => document ? listOperations(document) : [], [document]);
   const availableModules = MODULES;
   const copy = useCopy(language);
-  const staffRoles = staffRolesFor(identityUser);
-  const activeRole = staffRoles.includes(identityUser.activeRole ?? identityUser.role)
-    ? identityUser.activeRole ?? identityUser.role
-    : staffRoles[0] ?? '';
-  const staffHome = activeRole ? `/portals/${PORTAL_BY_ROLE[activeRole]}` : '/admin';
-
-  async function selectStaffRole(role: string) {
-    const portalId = PORTAL_BY_ROLE[role];
-    if (!portalId || !staffRoles.includes(role) || switchingRole) return;
-    setRoleSwitchError('');
-    if (role === activeRole) {
-      navigate(`/portals/${portalId}`);
-      return;
-    }
-    const refreshToken = sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
-    if (!refreshToken || !token) {
-      setRoleSwitchError(copy.roleSwitchFailed);
-      return;
-    }
-    setSwitchingRole(role);
-    try {
-      const result = await identityRequest<{
-        accessToken: string;
-        activeRole: string;
-        user: Partial<IdentityUser>;
-      }>('/api/v1/auth/switch-role', token, { role, refreshToken });
-      saveIdentityTokens({ accessToken: result.accessToken });
-      onUserUpdate({ ...identityUser, ...result.user, role: result.activeRole, activeRole: result.activeRole });
-      navigate(`/portals/${portalId}`);
-    } catch {
-      setRoleSwitchError(copy.roleSwitchFailed);
-    } finally {
-      setSwitchingRole('');
-    }
-  }
 
   function retrySpec() {
     setDocument(null);
@@ -1127,14 +1118,8 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
         gatewayState={gatewayState}
         language={language}
         setLanguage={setLanguage}
-        token={token}
         retrySpec={retrySpec}
         identityUser={identityUser}
-        staffRoles={staffRoles}
-        activeRole={activeRole}
-        onSelectRole={selectStaffRole}
-        switchingRole={switchingRole}
-        roleSwitchError={roleSwitchError}
         onLogout={onLogout}
       >
         {loadError && !document && (
@@ -1150,10 +1135,9 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
           <Route path="/notifications" element={<NotificationsPage language={language} />} />
           <Route path="/profile" element={<ProfilePage user={identityUser} language={language} />} />
           <Route path="/coming-soon/:moduleKey" element={<ComingSoonPage language={language} />} />
-          <Route path="/workspaces" element={<Navigate to={staffHome} replace />} />
           <Route path="/admin" element={identityUser.profiles.includes('ADMIN')
             ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
-            : <Navigate to={staffHome} replace />} />
+            : <Navigate to="/" replace />} />
           <Route
             path="/billing"
             element={(identityUser.profiles.includes('ADMIN') || identityUser.roles.includes('CASHIER')) &&
@@ -1163,31 +1147,29 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
                   permissions={identityUser.permissions}
                   isAdmin={identityUser.profiles.includes('ADMIN')}
                   isCashier={identityUser.profiles.includes('CASHIER')}
-                  backTo={identityUser.profiles.includes('ADMIN')
-                    ? '/admin'
-                    : staffHome}
+                  backTo={identityUser.profiles.includes('ADMIN') ? '/admin' : '/'}
                 />
               : <Navigate to="/" replace />}
           />
           <Route
-            path="/portals/:portalId"
-            element={<AuthorizedPortalRoute allowedPortalIds={staffRoles.map((role) => PORTAL_BY_ROLE[role])}><PortalDashboardPage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} /></AuthorizedPortalRoute>}
-          />
-          <Route
             path="/portals/:portalId/work/:areaId"
-            element={<AuthorizedPortalRoute allowedPortalIds={staffRoles.map((role) => PORTAL_BY_ROLE[role])}><PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} document={document} /></AuthorizedPortalRoute>}
+            element={<PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} document={document} />}
           />
           <Route
             path="/developer/api"
-            element={document
-              ? <HubPage modules={availableModules} operations={operations} document={document} gatewayState={gatewayState} language={language} />
-              : <ContractUnavailable language={language} loadError={loadError} retrySpec={retrySpec} />}
+            element={!identityUser.profiles.includes('ADMIN')
+              ? <Navigate to="/" replace />
+              : document
+                ? <HubPage modules={availableModules} operations={operations} document={document} gatewayState={gatewayState} language={language} />
+                : <ContractUnavailable language={language} loadError={loadError} retrySpec={retrySpec} />}
           />
           <Route
             path="/developer/api/modules/:moduleId"
-            element={document
-              ? <ModulePage modules={availableModules} operations={operations} document={document} language={language} token={token} />
-              : <ContractUnavailable language={language} loadError={loadError} retrySpec={retrySpec} />}
+            element={!identityUser.profiles.includes('ADMIN')
+              ? <Navigate to="/" replace />
+              : document
+                ? <ModulePage modules={availableModules} operations={operations} document={document} language={language} token={token} />
+                : <ContractUnavailable language={language} loadError={loadError} retrySpec={retrySpec} />}
           />
           <Route path="/modules/:moduleId" element={<LegacyModuleRedirect />} />
           <Route path="*" element={<ErrorPage language={language} />} />

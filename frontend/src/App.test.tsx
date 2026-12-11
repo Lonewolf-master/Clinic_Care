@@ -145,84 +145,63 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('ClinicCare staff portals', () => {
-  it('opens one staff workspace with actions limited by effective permissions', async () => {
+describe('ClinicCare portal workspaces', () => {
+  it('opens an appointments workspace from the dashboard card with actions limited by effective permissions', async () => {
     render(
       <MemoryRouter>
         <App />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+    fireEvent.click(await screen.findByRole('link', { name: /Appointments & Queue/i }));
 
-    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Nurse' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'Laboratory staff' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('link', { name: /appointments & queue/i }));
-    expect(await screen.findByRole('heading', { name: 'Appointments & queue' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Appointments & check-in' })).toBeTruthy();
     expect(screen.getByText('Book an appointment')).toBeTruthy();
-    expect(screen.getAllByText('Available').length).toBeGreaterThan(0);
-    expect(screen.getByText('Cancel an appointment')).toBeTruthy();
-    expect(screen.getAllByText('Needs confirmation').length).toBeGreaterThan(0);
-    expect(screen.getByText(/contract marks this operation as proposed/i)).toBeTruthy();
+    expect((await screen.findAllByText('Available')).length).toBeGreaterThan(0);
   });
 
-  it('switches the active staff role through Identity without losing the account permission set', async () => {
+  it('shows the PNG header with notifications and the signed-in profile', async () => {
     render(
       <MemoryRouter>
         <App />
       </MemoryRouter>,
     );
 
-    const laboratoryTab = await screen.findByRole('tab', { name: 'Laboratory staff' });
-    fireEvent.click(laboratoryTab);
-
-    await waitFor(() => expect(laboratoryTab.getAttribute('aria-selected')).toBe('true'));
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/api/v1/auth/switch-role'),
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ role: 'LABORATORY', refreshToken: 'test-refresh-token' }),
-      }),
-    );
-    expect(sessionStorage.getItem(ACCESS_TOKEN_KEY)).toBe('switched-access-token');
-    expect(screen.getByRole('tab', { name: 'Nurse' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Notifications' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Amina Example/i })).toBeTruthy();
+    // Swagger documentation and API tools stay admin-only.
+    expect(screen.queryByRole('link', { name: /Swagger documentation/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /API tools/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Administration' })).toBeNull();
   });
 
-  it('opens the patient search tab from the nurse registration workflow', async () => {
+  it('opens the patient search tab from the dashboard Patient Management card', async () => {
     render(
       <MemoryRouter>
         <App />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+    fireEvent.click(await screen.findByRole('link', { name: /Patient Management/i }));
 
-    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
     expect(await screen.findByRole('heading', { name: 'Patient registration' })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('link', { name: /open workflow/i })[0]);
+    fireEvent.click((await screen.findAllByRole('link', { name: /open workflow/i }))[0]);
 
     expect(await screen.findByRole('heading', { name: 'Search patient records' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Search' })).toBeTruthy();
   });
 
-  it('opens the patient registration tab from the nurse registration workflow', async () => {
+  it('opens the patient registration tab from the dashboard Patient Management card', async () => {
     render(
       <MemoryRouter>
         <App />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
+    fireEvent.click(await screen.findByRole('link', { name: /Patient Management/i }));
 
-    expect(await screen.findByRole('heading', { name: 'Welcome to Nursing & reception' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('link', { name: /Patient registration/ }));
     expect(await screen.findByRole('heading', { name: 'Patient registration' })).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('link', { name: /open workflow/i })[1]);
+    fireEvent.click((await screen.findAllByRole('link', { name: /open workflow/i }))[1]);
 
     expect(await screen.findByRole('heading', { name: 'Register a patient' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: /First name/ })).toBeTruthy();
@@ -250,10 +229,11 @@ describe('ClinicCare staff portals', () => {
     );
 
     expect(await screen.findByText(/Could not load the Gateway API contract/i)).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /laboratory/i })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /Patient Management/i })).toBeTruthy();
+    expect(document.querySelector('.portal-card-grid')).toBeTruthy();
   });
 
-  it('opens the permission-scoped Billing workspace from the Cashier portal', async () => {
+  it('opens the permission-scoped Billing workspace from the Billing & Payments card', async () => {
     currentUser = cashierUser;
     render(
       <MemoryRouter>
@@ -261,12 +241,7 @@ describe('ClinicCare staff portals', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
-
-    expect(await screen.findByRole('heading', { name: 'Welcome to Cashier & billing' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: /Patient & invoice/i }));
-    expect(await screen.findByRole('heading', { name: 'Patient & invoice' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: /Open workflow/i }));
+    fireEvent.click(await screen.findByRole('link', { name: /Billing & Payments/i }));
 
     expect(await screen.findByRole('heading', { name: 'Billing workspace' })).toBeTruthy();
     await waitFor(() => {
@@ -367,11 +342,10 @@ describe('workspace action workflows', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
-    fireEvent.click(await screen.findByRole('link', { name: /appointments & queue/i }));
+    fireEvent.click(await screen.findByRole('link', { name: /Appointments & Queue/i }));
     const bookCard = (await screen.findByRole('heading', { name: 'Book an appointment' })).closest('article');
     expect(bookCard).toBeTruthy();
-    fireEvent.click(within(bookCard as HTMLElement).getByRole('link', { name: /open workflow/i }));
+    fireEvent.click(await within(bookCard as HTMLElement).findByRole('link', { name: /open workflow/i }));
 
     // Input fields render from the contract schema.
     await screen.findByLabelText(/^patientId/i);
@@ -391,16 +365,14 @@ describe('workspace action workflows', () => {
 
   it('lets a proposed action open its workflow with the confirmation notice', async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/portals/nurse/work/appointments-queue']}>
         <App />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Staff portal' }));
-    fireEvent.click(await screen.findByRole('link', { name: /appointments & queue/i }));
     const cancelCard = (await screen.findByRole('heading', { name: 'Cancel an appointment' })).closest('article');
     expect(cancelCard).toBeTruthy();
-    fireEvent.click(within(cancelCard as HTMLElement).getByRole('link', { name: /open workflow/i }));
+    fireEvent.click(await within(cancelCard as HTMLElement).findByRole('link', { name: /open workflow/i }));
 
     await screen.findByText(/contract marks this operation as proposed/i);
     expect(screen.getByRole('heading', { name: 'Cancel an appointment' })).toBeTruthy();
