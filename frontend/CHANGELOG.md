@@ -3,6 +3,32 @@
 ## [Unreleased]
 
 ### Added
+- Unified dynamic portal home dashboard (the approved PNG reference design): personalized greeting, module search, and the 15 service cards with the exact approved names, descriptions and visual layout. The dashboard is **permission-driven** — cards render from the signed-in user's effective permissions (granted minus denied) using the real Identity permission catalogue codes, with profile-bundle fallback only where a service publishes no codes (PatientService); Notifications and My Profile are universal (DYN-PORTAL-03/04/05). `DashboardHome.tsx`, `UniversalPages.tsx`, dashboard styles, and `DashboardHome.test.tsx` (grant-driven visibility, denied-permission exclusion, search filtering).
+- `ActionWorkflowPage`: a schema-driven input workflow for any contract operation — typed fields seeded from the contract example, required-field validation, path/query parameter inputs, write-action confirmation, bearer-authenticated request, and a response panel with the correlation id. Workspace action cards open their workflow form in the portal (proposed operations included: they keep the "Needs confirmation" label and note but are runnable for testing) instead of deep-linking to the developer console; the specialized patient search, patient registration and maternity tabs now accept any action present in the contract as well.
+- Universal Notifications page wired to the built `GET /api/v1/notifications` gateway API, and a My Profile page showing the signed-in account's identity, profiles and effective permissions.
+- Documented "coming soon" landing for portal destinations whose backend capability is not built yet (Clinical, Security, Backup & Recovery, System Settings), with the consolidated backend-gap list recorded in `API_REFERENCE.md`.
+
+### Changed
+- One portal for all staff, per the PNG reference: the staff portal chooser, staff role tabs and per-role portal home pages are removed (`PortalHomePage`, `PortalDashboardPage`, `StaffRoleTabs`, the `/portals/:portalId` and `/workspaces` routes); the dashboard cards are now the only entry points and each opens its area's task list with the working input workflows. Workspace back-links return to the dashboard. The `/api/v1/auth/switch-role` client flow goes away with the role tabs — cards are driven by the account's effective permissions and profiles.
+- The portal UI runs on the main ClinicCare palette (teal family: `--deep`/`--teal`/`--muted`) instead of the reference mock's blue, and the app header matches the reference layout: ClinicCare logo with "Hospital Management System" subtitle, Notifications control with unread badge (from `GET /api/v1/notifications`), Help, and a profile block (avatar initials, full name, role label) opening a My profile / Sign out menu. A compact language select is kept.
+- Swagger documentation and API tools navigation — and the `/developer/api` pages themselves — are admin-only; the developer footer (`API v1 · N operations`) renders for admins only. The admin workspace is unchanged.
+- Clinical Management opens the real clinical workflows: the doctor portal's Consultation & results area now carries ten contract actions (open/list encounters, SOAP notes, vitals, diagnoses, prescriptions, lab requests, referrals, finalise, unlock) wired to clinical-service's `/api/v1/encounters` family, gated by the real codes VIEW_ENCOUNTER/CREATE_ENCOUNTER/WRITE_SOAP/RECORD_VITALS/MANAGE_DIAGNOSES/CREATE_PRESCRIPTION/CREATE_LAB_REQUEST/CREATE_REFERRAL/FINALISE_ENCOUNTER/UNLOCK_ENCOUNTER. The stale "clinical not in the contract" placeholders are gone.
+- `/` now renders the landing **by role**: administrators land in the Admin workspace (unchanged UI, only the earlier flex/div fix) and every other staff member lands in the unified dashboard; Administration also remains reachable to Admins at `/admin`. Staff portal flows are reached through the permitted dashboard cards; App.test flows updated for the new landing.
+
+### Fixed
+- The admin portal and the staff portal are **separate portals**: an administrator signing in was landing on the unified staff dashboard (the PNG reference design, which applies to non-admin dashboards only) instead of their own Admin workspace. `/` is now role-based again — Admin profile → `AdminWorkspace` (untouched), all other staff → `DashboardHome` — with regression tests covering both landings.
+
+### Changed
+- Replaced the non-admin role portal chooser with shared staff role tabs. Tab changes use Identity's existing `/api/v1/auth/switch-role` endpoint and preserve the account's additive effective-permission set; the Admin workspace remains separate. No JWT signing key, JWK, or new secret was added.
+
+### Fixed
+- Restored Identity recovery phases and submit controls, separated recovery challenge/session state, added real resend/account/audit actions, and aligned the Admin table with six headers/cells plus mobile labels.
+
+### Added
+- Added a bilingual Billing workspace in the Cashier portal for status-filtered invoice search/details, supported tariff-item append, cashier payment collection, payment history and printable structured receipt details; Admin tariff management is exposed only when the signed Billing permissions allow it.
+- Added a Gateway-backed Billing API client for the service's implemented tariff, invoice, invoice-item and payment operations, including response validation, bounded pagination, exact whole-XAF handling, secure idempotency keys and explicit retry/error states.
+- Added tests for Billing API contract handling, payment retry safety, permission-scoped workflows, invoice/payment screens, tariff-item append, and tariff creation/update.
+- Kept patient UUIDs out of invoice-list URLs by omitting the optional UUID filter until the API supports a non-URL transport.
 - Added bilingual Maternity & ANC screens to the Nurse portal (Triage & maternity) and a new Maternity area in the Doctor portal, calling maternity-service through the Gateway (`/api/v1/maternity/*`) with the signed-in bearer token:
   - **Pregnancy records:** find the patient (registry search or patient ID), list her pregnancies, and open the record with EDD, gravidity/parity, latest risk, ANC schedule and visit history.
   - **Enrol a pregnancy:** LMP with EDD entered or calculated as LMP + 280 days, gravidity, parity, and free-text blood group, rhesus and history (vocabularies pending OD-MAT-01). Eligibility and patient-not-found refusals are shown as such.

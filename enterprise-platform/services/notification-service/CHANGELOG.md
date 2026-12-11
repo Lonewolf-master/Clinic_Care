@@ -3,6 +3,12 @@
 All notable changes to **notification-service** will be documented in this file.
 
 ## [Unreleased]
+### Configuration
+- Removed unused SMS gateway and recipient-encryption settings: Notification Service had no dispatch worker consuming them. SMS delivery remains unimplemented pending an approved provider and delivery contract.
+
+### Documentation
+- Updated SMS content guidance to require approved templates before dispatch, preserved provider-secret redaction, recorded OD-NOT-02 for the 24-hour versus missed-visit reminder conflict, and clarified that email delivery is in scope with provider/content/consent approvals unresolved.
+
 ### Removed
 - BREAKING CHANGE: removed `POST /api/v1/notifications` (`createNotification`). Notifications are no longer created by hand by anyone, ADMIN included; they are created only from events (see `POST /internal/events` below). The `CreateNotificationInput` schema, `IdempotencyKey` parameter and `IdempotentReplay` / `RecipientNotFound` responses were removed from `openapi/openapi.yaml` with it. Migration: callers must stop calling it (it now returns 404); a service that needs a notification sends its domain event instead. FR-NOT-01..04 and FR-NOT-06 are now met through events only.
 ### Security

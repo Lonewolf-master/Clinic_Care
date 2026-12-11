@@ -1,11 +1,12 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import type { ApiOperationEntry } from './types';
-import { API_DOCS_URL, isProposedOperation, MODULES } from './api';
-import { getPortal, STAFF_PORTALS, type PortalAction, type StaffPortal } from './portals';
+import type { ApiOperationEntry, OpenApiDocument } from './types';
+import { isProposedOperation } from './api';
+import { getPortal, type PortalAction } from './portals';
 import { PatientSearchPage } from './PatientSearch';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
+import { ActionWorkflowPage } from './ActionWorkflow';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -28,7 +29,7 @@ const text = {
     checking: 'Checking connection…',
     connectionNote: 'The service checks below reflect the live API contract. Your signed-in account still controls access.',
     chooseAnother: 'All staff portals',
-    back: 'Back to portal',
+    back: 'Back to dashboard',
     areas: 'Work areas',
     tasks: 'Workflows',
     actions: 'Actions',
@@ -65,7 +66,7 @@ const text = {
     checking: 'Vérification de la connexion…',
     connectionNote: 'Les états reflètent le contrat API actif. Votre compte connecté détermine toujours vos accès.',
     chooseAnother: 'Tous les portails',
-    back: 'Retour au portail',
+    back: 'Retour au tableau de bord',
     areas: 'Espaces de travail',
     tasks: 'Flux de travail',
     actions: 'Actions',
@@ -98,13 +99,6 @@ function actionState(
     entry.method === action.endpoint?.method && entry.path === action.endpoint.path);
   if (!operation) return 'unavailable';
   return isProposedOperation(operation.operation) ? 'proposed' : 'ready';
-}
-
-function countActions(portal: StaffPortal, operations: ApiOperationEntry[], contractAvailable: boolean) {
-  return portal.areas.reduce((counts, area) => {
-    for (const action of area.actions) counts[actionState(action, operations, contractAvailable)] += 1;
-    return counts;
-  }, { ready: 0, proposed: 0, unavailable: 0 });
 }
 
 const MATERNITY_TABS: Record<string, MaternityMode> = {
@@ -150,9 +144,15 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return 'VIEW_FORMULARY';
   }
   if (moduleId === 'billing') {
-    if (path.includes('/tariff')) return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
-    if (path.includes('/payment')) return 'BILLING_RECORD_PAYMENT';
-    return 'BILLING_LIST_INVOICES';
+    if (path === '/api/v1/billing/tariffs') {
+      return method === 'get' ? 'BILLING_VIEW_TARIFFS' : 'BILLING_CREATE_TARIFF';
+    }
+    if (path.includes('/tariffs/')) return 'BILLING_UPDATE_TARIFF';
+    if (path.endsWith('/payments')) return 'BILLING_RECORD_PAYMENT';
+    if (path.endsWith('/items')) return 'BILLING_ADD_INVOICE_ITEM';
+    if (path === '/api/v1/billing/invoices') return 'BILLING_LIST_INVOICES';
+    if (path.includes('/invoices/')) return 'BILLING_GET_INVOICE';
+    return null;
   }
   if (moduleId === 'maternity') {
     // Same codes maternity-service enforces from the signed token (Reception and Admin profiles do not hold them).
@@ -169,6 +169,18 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     if (path.includes('/wait-times')) return 'REPORT_WAIT_TIMES';
     return 'REPORT_DASHBOARD';
   }
+  if (moduleId === 'clinical') {
+    if (path.includes('/soap')) return 'WRITE_SOAP';
+    if (path.includes('/vitals')) return 'RECORD_VITALS';
+    if (path.includes('/diagnoses')) return 'MANAGE_DIAGNOSES';
+    if (path.includes('/prescriptions')) return 'CREATE_PRESCRIPTION';
+    if (path.includes('/lab-requests')) return 'CREATE_LAB_REQUEST';
+    if (path.includes('/referrals')) return 'CREATE_REFERRAL';
+    if (path.includes('/finalise')) return 'FINALISE_ENCOUNTER';
+    if (path.includes('/unlock')) return 'UNLOCK_ENCOUNTER';
+    if (method === 'post') return 'CREATE_ENCOUNTER';
+    return 'VIEW_ENCOUNTER';
+  }
   return null;
 }
 
@@ -179,290 +191,18 @@ function isActionAllowed(action: PortalAction, permissions: string[]) {
   return (Array.isArray(required) ? required : [required]).every((code) => permissions.includes(code));
 }
 
-function PortalIllustration({ portal, hero = false, language }: { portal: StaffPortal; hero?: boolean; language: Language }) {
-  const accent = {
-    teal: '#177d79',
-    blue: '#5282ae',
-    green: '#328d6f',
-    cyan: '#38869a',
-    amber: '#a88349',
-    violet: '#796ab0',
-    rose: '#b9696e',
-  }[portal.accent] ?? '#177d79';
-  const pale = {
-    teal: '#e4f4ef',
-    blue: '#e9f1f8',
-    green: '#e5f4ec',
-    cyan: '#e5f3f5',
-    amber: '#f7f0e2',
-    violet: '#f0edfa',
-    rose: '#f9ecef',
-  }[portal.accent] ?? '#e4f4ef';
-
-  return (
-    <svg
-      className={`portal-art${hero ? ' portal-art-hero' : ''}`}
-      viewBox="0 0 360 210"
-      role="img"
-      aria-label={portal.title[language]}
-      focusable="false"
-    >
-      <rect width="360" height="210" rx="18" fill={pale} />
-      <circle cx="277" cy="58" r="52" fill={accent} opacity=".11" />
-      <circle cx="42" cy="174" r="42" fill="#ffffff" opacity=".58" />
-      <path d="M25 168h310v42H25z" fill="#ffffff" opacity=".48" />
-      <path d="M208 52h105a9 9 0 0 1 9 9v84h-123V61a9 9 0 0 1 9-9Z" fill="#fff" opacity=".89" />
-      <path d="M220 72h72M220 88h50M220 104h63" stroke={accent} strokeWidth="5" strokeLinecap="round" opacity=".3" />
-      <circle cx="104" cy="83" r="25" fill="#e9b99a" />
-      <path d="M80 82c1-22 13-34 28-34 15 0 24 11 25 31-10-8-17-10-26-10-8 0-17 5-27 13Z" fill="#263a40" />
-      <path d="M61 176c2-39 17-64 44-64 29 0 47 25 49 64H61Z" fill={accent} />
-      <path d="M92 119h26l13 57H79l13-57Z" fill="#fff" opacity=".84" />
-      {portal.id === 'laboratory' ? (
-        <g transform="translate(274 126)" fill="none" stroke={accent} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M-8-18h16M-5-18v17l-13 22h36L5-1v-17M-14 10h28" />
-        </g>
-      ) : portal.id === 'pharmacy' ? (
-        <g transform="translate(274 126) rotate(-35)" fill="none" stroke={accent} strokeWidth="5" strokeLinecap="round">
-          <rect x="-20" y="-11" width="40" height="22" rx="11" fill={pale} />
-          <path d="M0-10v20" />
-        </g>
-      ) : portal.id === 'cashier' ? (
-        <g transform="translate(274 126)" fill="none" stroke={accent} strokeWidth="4" strokeLinecap="round">
-          <path d="M-15-20h30v42l-7-5-8 5-7-5-8 5zM-8-10h16M-8 0h16M-8 10h8" />
-        </g>
-      ) : portal.id === 'management' ? (
-        <g transform="translate(274 128)" fill="none" stroke={accent} strokeWidth="5" strokeLinecap="round">
-          <path d="M-21 17V-1M-7 17v-17M7 17v-31M21 17v-24" />
-        </g>
-      ) : portal.id === 'admin' ? (
-        <g transform="translate(274 126)" fill="none" stroke={accent} strokeWidth="4" strokeLinecap="round">
-          <circle r="17" />
-          <path d="M-23 0h8M15 0h8M0-23v8M0 15v8M-16-16l6 6M10 10l6 6M16-16l-6 6M-10 10l-6 6" />
-          <circle r="6" fill={pale} />
-        </g>
-      ) : portal.id === 'reception' ? (
-        <g transform="translate(274 126)" fill="none" stroke={accent} strokeWidth="4" strokeLinecap="round">
-          <path d="M-21 17V-10h42v27M-26 17h52M-11-1h22M-11 7h15" />
-        </g>
-      ) : (
-        <g transform="translate(274 126)" fill="none" stroke={accent} strokeWidth="5" strokeLinecap="round">
-          <path d="M0-22v44M-22 0h44" />
-        </g>
-      )}
-      <path d="M102 121v13m-8-7h16" stroke={accent} strokeWidth="4" strokeLinecap="round" />
-      <circle cx="157" cy="42" r="4" fill={accent} opacity=".55" />
-      <circle cx="183" cy="170" r="5" fill={accent} opacity=".32" />
-    </svg>
-  );
-}
-
-export function PortalHomePage({
-  language,
-  operations,
-  gatewayState,
-  contractAvailable,
-  allowedPortalIds,
-}: {
-  language: Language;
-  operations: ApiOperationEntry[];
-  gatewayState: GatewayState;
-  contractAvailable: boolean;
-  allowedPortalIds: string[];
-}) {
-  const copy = text[language];
-  const connectionText = gatewayState === 'online'
-    ? copy.connected
-    : gatewayState === 'offline' ? copy.disconnected : copy.checking;
-  const portals = STAFF_PORTALS.filter((portal) => allowedPortalIds.includes(portal.id));
-
-  return (
-    <div className="portal-home page-enter">
-      <section className="clinic-welcome">
-        <div className="clinic-welcome-copy">
-          <p className="eyebrow"><span className="eyebrow-line" />{copy.welcome}</p>
-          <h1>{copy.headline}</h1>
-          <p className="page-subtitle">{copy.intro}</p>
-          <a className="welcome-link" href={API_DOCS_URL} target="_blank" rel="noreferrer">
-            {copy.apiDocs}<span aria-hidden="true">↗</span>
-          </a>
-        </div>
-        <div className="clinic-welcome-art" aria-hidden="true">
-          <svg viewBox="0 0 420 250">
-            <path d="M0 196c60-34 112-14 168-36 70-28 122-6 252-47v137H0Z" fill="#4a9381" opacity=".28" />
-            <path d="M23 189h156v-75l-78-47-78 47z" fill="#f3fbf7" />
-            <path d="M39 121h124v68H39z" fill="#dceddf" />
-            <path d="M87 146h31v43H87z" fill="#83b9a2" />
-            <path d="M48 132h22v20H48zm85 0h22v20h-22z" fill="#fff" />
-            <path d="M86 89h30V58H86z" fill="#e7f4ed" />
-            <path d="M101 64v20m-10-10h20" stroke="#248c79" strokeWidth="6" strokeLinecap="round" />
-            <path d="M204 188h184" stroke="#c6e5d7" strokeWidth="4" strokeLinecap="round" />
-            <circle cx="268" cy="106" r="22" fill="#e8b99a" />
-            <path d="M246 107c1-20 11-31 25-31 12 0 20 9 21 27-9-6-15-8-23-8-7 0-15 4-23 12Z" fill="#243d3c" />
-            <path d="M225 187c2-39 15-61 43-61 26 0 41 22 43 61h-86Z" fill="#f6fbf7" />
-            <path d="M257 128h22l10 59h-42z" fill="#48a18a" />
-            <path d="M313 187c1-25 10-40 27-40 16 0 26 15 27 40h-54Z" fill="#d8efe4" />
-            <circle cx="339" cy="127" r="15" fill="#e7b899" />
-            <path d="M325 128c1-14 8-21 17-21s15 7 15 19c-6-4-10-6-16-6-5 0-10 3-16 8Z" fill="#394344" />
-            <circle cx="355" cy="54" r="5" fill="#f0c868" />
-            <circle cx="217" cy="57" r="4" fill="#f0c868" />
-            <path d="M311 63h36" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity=".55" />
-          </svg>
-        </div>
-        <div className="welcome-status" role="status" aria-live="polite">
-          <span className={`attention-dot ${gatewayState === 'online' ? 'attention-dot-success' : gatewayState === 'offline' ? 'attention-dot-danger' : 'attention-dot-warning'}`} />
-          <span>{connectionText}</span>
-          <strong>{operations.length} {copy.operationSummary.toLowerCase()}</strong>
-        </div>
-      </section>
-
-      <div className="portal-section-heading">
-        <div>
-          <p className="eyebrow">{copy.day}</p>
-          <h2>Your workspaces</h2>
-          <p>{copy.portalHint}</p>
-        </div>
-        <span className="portal-count">{portals.length} {copy.portals.toLowerCase()}</span>
-      </div>
-
-      {!contractAvailable && (
-        <div className="attention-banner attention-banner-warning" role="status">
-          <span className="attention-symbol" aria-hidden="true">!</span>
-          <p>{copy.gatewayNote}</p>
-        </div>
-      )}
-
-      <section className="portal-grid" aria-label={copy.portals}>
-        {portals.map((portal) => {
-          const stats = countActions(portal, operations, contractAvailable);
-          const card = (
-            <>
-              <div className="portal-card-art">
-                <PortalIllustration portal={portal} language={language} />
-                <span className={`portal-card-badge${portal.selectionDisabled ? ' badge-warning' : ''}`}>
-                  {portal.selectionDisabled ? copy.roleNeedsApproval : `${stats.ready} ${copy.ready.toLowerCase()}`}
-                </span>
-              </div>
-              <div className="portal-card-copy">
-                <span className={`portal-icon icon-${portal.accent}`} aria-hidden="true">
-                  <PortalGlyph name={portal.icon} />
-                </span>
-                <div>
-                  <span className="portal-role">{portal.role[language]}</span>
-                  <h3>{portal.title[language]}</h3>
-                  <p>{portal.description[language]}</p>
-                </div>
-              </div>
-              <div className="portal-card-footer">
-                <span>{portal.selectionDisabled ? copy.roleNeedsApprovalHint : `${portal.areas.length} ${copy.areaSummary.toLowerCase()}`}</span>
-                <span aria-hidden="true">{portal.selectionDisabled ? '•' : '↗'}</span>
-              </div>
-            </>
-          );
-          return portal.selectionDisabled ? (
-            <article key={portal.id} className="portal-card portal-card-disabled" aria-disabled="true">
-              {card}
-            </article>
-          ) : (
-            <Link key={portal.id} to={`/portals/${portal.id}`} className={`portal-card portal-card-${portal.accent}`}>
-              {card}
-            </Link>
-          );
-        })}
-      </section>
-      <p className="portal-permission-note">{copy.permissionNote}</p>
-      <p className="portal-contract-note">{copy.connectionNote}</p>
-    </div>
-  );
-}
-
-export function PortalDashboardPage({
-  language,
-  operations,
-  contractAvailable,
-  permissions,
-}: {
-  language: Language;
-  operations: ApiOperationEntry[];
-  contractAvailable: boolean;
-  permissions: string[];
-}) {
-  const { portalId } = useParams();
-  const portal = getPortal(portalId);
-  const copy = text[language];
-
-  if (!portal || portal.selectionDisabled) {
-    return <PortalNotFound language={language} />;
-  }
-
-  const stats = countActions(portal, operations, contractAvailable);
-  return (
-    <div className="portal-dashboard page-enter">
-      <Link to="/" className="portal-back-link">← {copy.chooseAnother}</Link>
-      <section className={`portal-hero portal-hero-${portal.accent}`}>
-        <div className="portal-hero-copy">
-          <p className="eyebrow">{portal.role[language]} · {copy.day}</p>
-          <h1>{language === 'en' ? `Welcome to ${portal.title.en}` : `Bienvenue dans ${portal.title.fr}`}</h1>
-          <p>{portal.description[language]}</p>
-          <span className={`portal-health-pill ${stats.ready > 0 ? 'attention-success' : 'attention-warning'}`}>
-            <span className="attention-dot" />
-            {stats.ready} {copy.ready.toLowerCase()} · {stats.proposed} {copy.proposed.toLowerCase()} · {stats.unavailable} {copy.unavailable.toLowerCase()}
-          </span>
-        </div>
-        <div className="portal-hero-art"><PortalIllustration portal={portal} language={language} hero /></div>
-      </section>
-
-      <div className="attention-banner attention-banner-warning" role="note">
-        <span className="attention-symbol" aria-hidden="true">i</span>
-        <p>{portal.accessNote?.[language] ?? copy.permissionNote}</p>
-      </div>
-
-      <div className="portal-section-heading">
-        <div>
-          <p className="eyebrow">{portal.role[language]}</p>
-          <h2>{copy.areas}</h2>
-        </div>
-        <a className="outline-button" href={API_DOCS_URL} target="_blank" rel="noreferrer">{copy.apiDocs} <span aria-hidden="true">↗</span></a>
-      </div>
-
-      <section className="portal-area-grid" aria-label={copy.areas}>
-        {portal.areas.filter((area) => area.actions.some((item) => isActionAllowed(item, permissions))).map((area) => {
-          const actions = area.actions.filter((item) => isActionAllowed(item, permissions));
-          const readyCount = actions.filter((item) => actionState(item, operations, contractAvailable) === 'ready').length;
-          const attentionCount = actions.length - readyCount;
-          return (
-            <Link
-              key={area.id}
-              to={`/portals/${portal.id}/work/${area.id}`}
-              className="portal-area-card"
-            >
-              <span className={`area-icon icon-${portal.accent}`}><PortalGlyph name={portal.icon} /></span>
-              <span className="area-card-copy">
-                <strong>{area.title[language]}</strong>
-                <span>{area.description[language]}</span>
-              </span>
-              <span className="area-card-meta">
-                <span className={readyCount > 0 ? 'attention-success' : 'attention-warning'}>{readyCount} {copy.ready.toLowerCase()}</span>
-                {attentionCount > 0 && <span className="attention-warning">{attentionCount} {copy.attention.toLowerCase()}</span>}
-              </span>
-              <span className="area-card-arrow" aria-hidden="true">↗</span>
-            </Link>
-          );
-        })}
-      </section>
-    </div>
-  );
-}
-
 export function PortalWorkspacePage({
   language,
   operations,
   contractAvailable,
   permissions,
+  document: apiDocument,
 }: {
   language: Language;
   operations: ApiOperationEntry[];
   contractAvailable: boolean;
   permissions: string[];
+  document?: OpenApiDocument | null;
 }) {
   const { portalId, areaId } = useParams();
   const [searchParams] = useSearchParams();
@@ -477,7 +217,7 @@ export function PortalWorkspacePage({
   const patientSearchAction = area.actions.find((item) => item.id === 'patient-search');
   const patientSearchAllowed = patientSearchAction !== undefined
     && isActionAllowed(patientSearchAction, permissions)
-    && actionState(patientSearchAction, operations, contractAvailable) === 'ready';
+    && actionState(patientSearchAction, operations, contractAvailable) !== 'unavailable';
   if (searchParams.get('tab') === 'patient-search') {
     if (!patientSearchAllowed) return <PortalNotFound language={language} />;
     return (
@@ -491,7 +231,7 @@ export function PortalWorkspacePage({
   const patientCreateAction = area.actions.find((item) => item.id === 'patient-create');
   const patientRegistrationAllowed = patientCreateAction !== undefined
     && isActionAllowed(patientCreateAction, permissions)
-    && actionState(patientCreateAction, operations, contractAvailable) === 'ready';
+    && actionState(patientCreateAction, operations, contractAvailable) !== 'unavailable';
   if (searchParams.get('tab') === 'patient-register') {
     if (!patientRegistrationAllowed) return <PortalNotFound language={language} />;
     return (
@@ -507,7 +247,7 @@ export function PortalWorkspacePage({
     const maternityAction = area.actions.find((item) => item.id === maternityTab);
     const allowed = maternityAction !== undefined
       && isActionAllowed(maternityAction, permissions)
-      && actionState(maternityAction, operations, contractAvailable) === 'ready';
+      && actionState(maternityAction, operations, contractAvailable) !== 'unavailable';
     if (!allowed) return <PortalNotFound language={language} />;
     return (
       <MaternityPage
@@ -520,16 +260,35 @@ export function PortalWorkspacePage({
     );
   }
 
+  const workflowActionId = searchParams.get('tab') === 'workflow' ? searchParams.get('action') : null;
+  if (workflowActionId) {
+    const workflowAction = area.actions.find((item) => item.id === workflowActionId);
+    const workflowOperation = workflowAction?.endpoint && operations.find((entry) =>
+      entry.method === workflowAction.endpoint?.method && entry.path === workflowAction.endpoint.path);
+    const workflowState = workflowAction ? actionState(workflowAction, operations, contractAvailable) : 'unavailable';
+    if (!workflowAction || !workflowOperation || !isActionAllowed(workflowAction, permissions) || workflowState === 'unavailable') {
+      return <PortalNotFound language={language} />;
+    }
+    return (
+      <ActionWorkflowPage
+        language={language}
+        action={workflowAction}
+        operation={workflowOperation}
+        document={apiDocument ?? null}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
   return (
     <div className="portal-workspace page-enter">
-      <Link to={`/portals/${portal.id}`} className="portal-back-link">← {copy.back}</Link>
+      <Link to="/" className="portal-back-link">← {copy.back}</Link>
       <div className="portal-section-heading workspace-heading">
         <div>
-          <p className="eyebrow">{portal.role[language]} · {copy.tasks}</p>
+          <p className="eyebrow">{copy.tasks}</p>
           <h1>{area.title[language]}</h1>
           <p>{area.description[language]}</p>
         </div>
-        <a className="outline-button" href={API_DOCS_URL} target="_blank" rel="noreferrer">{copy.apiDocs} <span aria-hidden="true">↗</span></a>
       </div>
 
       {!contractAvailable && (
@@ -544,15 +303,16 @@ export function PortalWorkspacePage({
           const status = actionState(item, operations, contractAvailable);
           const operation = item.endpoint && operations.find((entry) =>
             entry.method === item.endpoint?.method && entry.path === item.endpoint.path);
-          const module = item.endpoint && MODULES.find((entry) => entry.id === item.endpoint?.moduleId);
           const destination = item.id === 'patient-search'
             ? `/portals/${portal.id}/work/${area.id}?tab=patient-search`
             : item.id === 'patient-create'
               ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
+              : item.id === 'billing-workspace'
+                ? '/billing'
               : MATERNITY_TABS[item.id]
               ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
-              : operation && module
-              ? `/developer/api/modules/${module.id}?op=${encodeURIComponent(`${operation.method.toUpperCase()} ${operation.path}`)}`
+              : operation
+              ? `/portals/${portal.id}/work/${area.id}?tab=workflow&action=${encodeURIComponent(item.id)}`
               : undefined;
           const statusText = status === 'ready' ? copy.ready : status === 'proposed' ? copy.proposed : copy.unavailable;
 
@@ -573,7 +333,7 @@ export function PortalWorkspacePage({
               {status === 'unavailable' && (
                 <p className="action-note">{item.comingSoon?.[language] ?? copy.notInContract}</p>
               )}
-              {destination && status === 'ready' ? (
+              {destination && status !== 'unavailable' ? (
                 <Link className="button button-primary action-open" to={destination}>
                   {copy.openAction}<span aria-hidden="true">→</span>
                 </Link>

@@ -297,12 +297,12 @@ describe('maternity portal access', () => {
 
   const card = (title: string) => screen.getByRole('heading', { name: title }).closest('article') as HTMLElement;
 
-  it('opens records, enrolment and ANC visits for a nurse, and holds labour until it is approved', () => {
+  it('opens records, enrolment and ANC visits for a nurse, and flags labour as needing confirmation', () => {
     renderWorkspace(NURSE);
     for (const title of ['Pregnancy records', 'Enrol a pregnancy', 'Record an ANC visit']) {
       expect(card(title).querySelector('a.action-open')).not.toBeNull();
     }
-    expect(card('Labour & delivery').querySelector('a.action-open')).toBeNull();
+    expect(card('Labour & delivery').querySelector('a.action-open')).not.toBeNull();
     expect(card('Labour & delivery').textContent).toContain('Needs confirmation');
   });
 

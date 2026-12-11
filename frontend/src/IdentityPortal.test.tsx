@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { ACCESS_TOKEN_KEY } from './api';
 import { AdminWorkspace, type IdentityUser } from './IdentityPortal';
 
@@ -72,11 +73,26 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
 describe('Admin workspace', () => {
+  it('links Admin users with Billing tariff permissions to the Billing workspace', async () => {
+    render(
+      <MemoryRouter>
+        <AdminWorkspace
+          user={{ ...admin, permissions: [...admin.permissions, 'BILLING_VIEW_TARIFFS'] }}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const billingLink = await screen.findByRole('link', { name: 'Billing tariffs' });
+    expect(billingLink.getAttribute('href')).toBe('/billing');
+  });
+
   it('paginates through all users and audit records', async () => {
     render(<AdminWorkspace user={admin} onLogout={vi.fn()} />);
 

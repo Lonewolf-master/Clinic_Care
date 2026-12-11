@@ -3,8 +3,11 @@ import { hashPassword, passwordProblem } from '../auth/passwords.js';
 import { hashInvitationToken, newInvitationToken } from '../auth/tokens.js';
 import { withTransaction } from '../db/pool.js';
 import { AppError, FieldErrors } from '../http/errors.js';
+import { getPolicy } from '../security/policy.js';
 
-const INVITATION_TTL_HOURS = 24;
+export const INVITATION_TTL_HOURS = 24;
+export const WHATSSMS_SMS_ENDPOINT = '/send/sms';
+export const WHATSSMS_WHATSAPP_ENDPOINT = '/send/whatsapp';
 
 export function newInvitation() {
   const token = newInvitationToken();
@@ -50,6 +53,78 @@ function welcomeEmailHtml(fullName, activationUrl) {
   return `<!doctype html><html><body style="margin:0;background:#f3f7f5;font-family:Arial,sans-serif;color:#17352a"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:32px 16px"><table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden"><tr><td style="padding:28px 32px;background:#1f5a44;color:#ffffff"><h1 style="margin:0;font-size:24px">Welcome to ClinicCare</h1></td></tr><tr><td style="padding:32px"><p>Hello ${safeName},</p><p>Santé Plus Polyclinic has created your ClinicCare staff account. ClinicCare supports secure patient care, appointments, laboratory, pharmacy, billing, maternity and reporting workflows.</p><p>Activate your account and create your password using the secure link below:</p><p style="margin:28px 0"><a href="${safeUrl}" style="display:inline-block;padding:13px 22px;background:#1f5a44;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">Set up my password</a></p><p>This one-time link expires ${INVITATION_TTL_HOURS} hours after issuance. If you did not expect this account, do not open the link and contact the clinic administrator.</p><p>Bonjour ${safeName}, votre compte ClinicCare est prêt. Utilisez le lien ci-dessus pour créer votre mot de passe dans les ${INVITATION_TTL_HOURS} heures.</p></td></tr></table></td></tr></table></body></html>`;
 }
 
+/**
+ * Build WhatsSMS SMS content for account activation invitation
+ */
+function buildSmsContent(fullName, activationUrl) {
+  return `ClinicCare: Hello ${fullName}. Set your password with this one-time link: ${activationUrl}. It expires in ${INVITATION_TTL_HOURS} hours.`;
+}
+
+/**
+ * Build WhatsApp content for account activation invitation
+ */
+function buildWhatsAppContent(fullName, activationUrl) {
+  return `Hello from ClinicCare: Your account is ready. Set your password using this link: ${activationUrl}. The link expires in ${INVITATION_TTL_HOURS} hours.`;
+}
+
+/**
+ * Send SMS via WhatsSMS.io API
+ */
+async function sendWhatsSmsSms(config, { recipient, content }) {
+  if (!config.whatssmsApiSecret) {
+    return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
+  }
+
+  const url = `${config.whatssmsApiUrl}${WHATSSMS_SMS_ENDPOINT}`;
+  const formData = new FormData();
+  formData.append('secret', config.whatssmsApiSecret);
+  formData.append('mode', config.whatssmsSmsMode);
+  formData.append('phone', recipient);
+  formData.append('message', content);
+  formData.append('sim', config.whatssmsSim);
+
+  const response = await fetch(url, {
+    method: 'POST',
+    body: formData,
+    signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (response.ok && data.status === 'success') {
+    return { status: 'accepted', failureCode: null };
+  }
+  return { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}` };
+}
+
+/**
+ * Send WhatsApp message via WhatsSMS.io API
+ */
+async function sendWhatsSmsWhatsApp(config, { recipient, content }) {
+  if (!config.whatssmsApiSecret || !config.whatssmsWhatsAppAccountId) {
+    return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED' };
+  }
+
+  const url = `${config.whatssmsApiUrl}${WHATSSMS_WHATSAPP_ENDPOINT}`;
+  const formData = new FormData();
+  formData.append('secret', config.whatssmsApiSecret);
+  formData.append('account', config.whatssmsWhatsAppAccountId);
+  formData.append('recipient', recipient);
+  formData.append('type', 'text');
+  formData.append('message', content);
+
+  const response = await fetch(url, {
+    method: 'POST',
+    body: formData,
+    signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (response.ok && data.status === 'success') {
+    return { status: 'accepted', failureCode: null };
+  }
+  return { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}` };
+}
+
 export async function deliverInvitation(config, { channel, recipient, activationUrl, fullName }) {
   const message = [
     `Hello ${fullName},`,
@@ -64,18 +139,17 @@ export async function deliverInvitation(config, { channel, recipient, activation
   ].join('\n');
 
   try {
-    let url;
-    let headers;
-    let body;
+    let result;
 
-    if (config.brevoApiKey) {
-      if (channel === 'EMAIL') {
+    if (channel === 'EMAIL') {
+      // Email still uses Brevo (or fallback)
+      if (config.brevoApiKey) {
         if (!config.brevoSenderEmail) {
           return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
         }
-        url = 'https://api.brevo.com/v3/smtp/email';
-        headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
-        body = JSON.stringify({
+        const url = 'https://api.brevo.com/v3/smtp/email';
+        const headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
+        const body = JSON.stringify({
           sender: { name: config.brevoSenderName || 'ClinicCare', email: config.brevoSenderEmail },
           to: [{ name: fullName, email: recipient }],
           subject: 'Welcome to ClinicCare - Set up your password',
@@ -83,42 +157,47 @@ export async function deliverInvitation(config, { channel, recipient, activation
           htmlContent: welcomeEmailHtml(fullName, activationUrl),
           tags: ['cliniccare', 'account_activation'],
         });
-      } else if (channel === 'SMS') {
-        if (!config.brevoSmsSender) {
-          return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
-        }
-        url = 'https://api.brevo.com/v3/transactionalSMS/sms';
-        headers = { 'api-key': config.brevoApiKey, accept: 'application/json', 'content-type': 'application/json' };
-        body = JSON.stringify({
-          sender: config.brevoSmsSender,
-          recipient,
-          content: `ClinicCare: Hello ${fullName}. Set your password with this one-time link: ${activationUrl}. It expires in ${INVITATION_TTL_HOURS} hours.`,
-          type: 'transactional',
-          tag: 'cliniccare-account-activation',
+        const response = await fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
         });
+        if (response.ok) return { status: 'accepted', failureCode: null };
+        result = { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}`, activationUrl };
+      } else if (config.invitationDeliveryUrl) {
+        const url = config.invitationDeliveryUrl;
+        const headers = {
+          Authorization: `Bearer ${config.invitationDeliveryToken}`,
+          'Content-Type': 'application/json',
+        };
+        const body = JSON.stringify({ channel, recipient, subject: 'ClinicCare account activation / Activation du compte ClinicCare', message });
+        const response = await fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
+        });
+        if (response.ok) return { status: 'accepted', failureCode: null };
+        result = { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}`, activationUrl };
       } else {
-        return { status: 'manual', failureCode: 'CHANNEL_NOT_SUPPORTED', activationUrl };
-      }
-    } else {
-      if (!config.invitationDeliveryUrl) {
         return { status: 'manual', failureCode: 'PROVIDER_NOT_CONFIGURED', activationUrl };
       }
-      url = config.invitationDeliveryUrl;
-      headers = {
-        Authorization: `Bearer ${config.invitationDeliveryToken}`,
-        'Content-Type': 'application/json',
-      };
-      body = JSON.stringify({ channel, recipient, subject: 'ClinicCare account activation / Activation du compte ClinicCare', message });
+    } else if (channel === 'SMS') {
+      // SMS now uses WhatsSMS.io
+      const content = buildSmsContent(fullName, activationUrl);
+      const smsResult = await sendWhatsSmsSms(config, { recipient, content });
+      result = { ...smsResult, activationUrl };
+    } else if (channel === 'WHATSAPP') {
+      // WhatsApp now uses WhatsSMS.io
+      const content = buildWhatsAppContent(fullName, activationUrl);
+      const waResult = await sendWhatsSmsWhatsApp(config, { recipient, content });
+      result = { ...waResult, activationUrl };
+    } else {
+      return { status: 'manual', failureCode: 'CHANNEL_NOT_SUPPORTED', activationUrl };
     }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body,
-      signal: AbortSignal.timeout(config.invitationDeliveryTimeoutMs),
-    });
-    if (response.ok) return { status: 'accepted', failureCode: null };
-    return { status: 'failed', failureCode: `PROVIDER_HTTP_${response.status}`, activationUrl };
+    return result;
   } catch (error) {
     const failureCode = error?.name === 'TimeoutError' || error?.name === 'AbortError'
       ? 'PROVIDER_TIMEOUT'
@@ -130,7 +209,7 @@ export async function deliverInvitation(config, { channel, recipient, activation
 export async function activateInvitation({ pool, config }, body, audit) {
   const errors = new FieldErrors();
   if (typeof body?.token !== 'string' || !body.token) errors.add('token', 'REQUIRED');
-  const passwordIssue = passwordProblem(body?.password);
+  const passwordIssue = passwordProblem(body?.password, await getPolicy(pool));
   if (passwordIssue) errors.add('password', passwordIssue);
   errors.throwIfAny();
 

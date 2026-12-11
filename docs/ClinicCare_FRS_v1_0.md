@@ -1235,7 +1235,7 @@ The Billing module generates invoices for all patient services, records payments
 | FR-BIL-07 | The system shall support Orange Money payments. | Cashier | Must Have | Orange Money payment recorded with transaction reference number. Provider integration details TBD. |
 | FR-BIL-08 | The system shall support insurance billing by recording the insurer name, policy number, and claimed amount. | Cashier | Should Have | Insurance payment recorded; claim reference stored. Workflow details TBD [Open Decision]. |
 | FR-BIL-09 | The system shall generate a printable or displayable payment receipt upon successful payment recording. | System | Must Have | Receipt shows patient name, invoice number, services, amounts, payment method, date, and cashier name. |
-| FR-BIL-10 | The system shall implement idempotent payment recording, preventing the same payment transaction from being recorded twice if a request is retried. | System | Must Have | Submitting identical payment details twice creates one record; second submission returns existing record. |
+| FR-BIL-10 | The system shall implement idempotent payment recording using a unique idempotency key for each logical payment attempt. | System | Must Have | Retrying a submission with the same idempotency key returns the existing payment; identical details with a different key may create a separate payment record. |
 | FR-BIL-11 | The system shall maintain a complete, immutable transaction history for every payment event. | System | Must Have | Transaction history is auditable and cannot be modified after recording. |
 | FR-BIL-12 | The system shall allow authorized users to view outstanding balances for specified patients. | Cashier, Admin | Must Have | Outstanding balance is accurate and reflects all payments made. |
 | FR-BIL-13 | The system shall generate a daily cash report summarizing total receipts by payment method. | System | Must Have | Daily report generated; accessible to Cashier and Admin. |
@@ -1350,7 +1350,7 @@ Events consumed:
 
 - Integration: charge events from Clinical, Lab, Pharmacy arrive correctly.
 
-- Idempotency: submit same payment twice; verify single record.
+- Idempotency: retry a payment with the same idempotency key; verify one record. Identical payment details with a different idempotency key are separate attempts.
 
 ## 5.7 Module 7: Maternity and Antenatal Care (ANC) Management
 
@@ -1659,7 +1659,7 @@ The Identity module is the central security layer for ClinicCare. It manages use
 | FR-SEC-07 | The system shall record all significant user actions in an immutable audit log, including: login, logout, patient record access, clinical record creation, prescription creation, payment recording, user management actions. | System | Must Have | Audit log entry created for every listed action; includes user ID, timestamp, action type, and affected resource ID. |
 | FR-SEC-08 | The system shall allow authenticated Admin users to query the audit log by date range, user, and action type. | Admin | Must Have | Audit log query returns matching entries; supports pagination. |
 | FR-SEC-09 | The system shall enforce password complexity requirements for all user accounts. | System | Must Have [PO] | Password requirements (minimum length, complexity) confirmed [Open Decision]. |
-| FR-SEC-10 | The system shall lock a user account after a configurable number of consecutive failed login attempts. | System | Should Have [PO] | Account locked after N failures (N configurable, default TBD). Admin can unlock. |
+| FR-SEC-10 | The system shall not lock an individual account because of failed login attempts; the API Gateway applies the approved per-client-IP throttle in BR-SEC-06. | System | Must Have | After 10 login or MFA verification requests from one client IP within 15 minutes, further requests receive HTTP 429 with `Retry-After`; the account remains usable. |
 | FR-SEC-11 | The system shall log out all active sessions for a user when their account is deactivated. | System | Must Have | Active tokens for the user are invalidated upon deactivation. |
 
 ### 5.9.6 Use Cases
@@ -1677,7 +1677,7 @@ The Identity module is the central security layer for ClinicCare. It manages use
 | **Trigger** | User opens the login screen. |
 | **Main Success Flow** | 1. User enters username and password. 2. System validates credentials. 3. System issues a time-limited authentication token. 4. System records login event in audit log. 5. User is redirected to their role-appropriate home screen. |
 | **Alternative Flows** | Alt-A (Device selection required): User selects the device they are logging into [Open Decision on device binding]. |
-| **Exception Flows** | Exc-1 (Invalid credentials): System increments failed attempt counter; displays 'Invalid username or password'; after N failures, locks account. Exc-2 (Account locked): System displays 'Account locked; contact administrator'. Exc-3 (Account deactivated): System displays 'Account disabled; contact administrator'. |
+| **Exception Flows** | Exc-1 (Invalid credentials): Display 'Invalid username or password' and record the security event; do not lock the account. Exc-2 (Gateway IP throttle exceeded): Return HTTP 429 with `Retry-After`; the account remains usable. Exc-3 (Account deactivated): System displays 'Account disabled; contact administrator'. |
 | **Postconditions** | Authentication token issued. Login event recorded in audit log. |
 
 #### UC-SEC-02: Create User Account
@@ -1857,7 +1857,7 @@ The Offline and Synchronization module ensures ClinicCare continues to function 
 | --- | --- | --- |
 | BR-SYN-01 | Every offline transaction must carry a device-generated idempotency key to prevent duplication on sync. | Confirmed |
 | BR-SYN-02 | Conflicts must not be silently resolved; they must be flagged to the Admin for review. | Confirmed |
-| BR-SYN-03 | The conflict resolution policy (last-write-wins, manual merge, etc.) must be defined per record type by the Product Owner. | Open Decision |
+| BR-SYN-03 | The conflict resolution policy must be approved by the Product Owner. Conflicts must flag both versions and neither may be silently overwritten; no precedence or manual-resolution method is prescribed. | Open Decision |
 | BR-SYN-04 | Provisional patient IDs assigned offline must be replaced by the permanent ID from the Patient Service on first sync. All offline records referencing the provisional ID must be updated. | Confirmed – architecture to define the mapping mechanism |
 | BR-SYN-05 | The list of operations supported offline is confirmed by the Product Owner. No assumption shall be made that an operation works offline without explicit PO confirmation. | Open Decision – final list requires PO sign-off |
 
@@ -1961,7 +1961,6 @@ sequenceDiagram
   participant D as Doctor
   participant C as Clinical Service
   participant B as Billing Service
-```
 
   N->>P: Register Patient
   P-->>N: patient_id
@@ -1975,6 +1974,7 @@ sequenceDiagram
   D->>C: Finalize Consultation
   C->>B: consultation.completed (event)
   B-->>B: Add consultation line item to invoice
+```
 
 ## 6.2 Workflow 2: Consultation to Laboratory and Result Retrieval
 
@@ -2136,7 +2136,7 @@ The existing paper-based records will not be automatically migrated into ClinicC
 | Data Exchanged | Patient phone number, payment amount (XAF), transaction reference, merchant ID. |
 | Authentication | MTN MoMo API credentials (not yet obtained [Open Decision]). |
 | Expected Response | Transaction confirmation with MTN reference number; payment status. |
-| Failure Handling | Payment failure returned to Cashier with error message; transaction not recorded; Cashier selects alternative method. |
+| Failure Handling | If the provider confirms rejection, do not record a payment and allow the Cashier to choose another method. If a network failure occurs after possible provider acceptance, preserve the attempt as uncertain for reconciliation using the provider reference; do not mark it failed or allow another payment method until reconciliation resolves the outcome. This handling remains proposed pending provider-contract approval. |
 | Idempotency | MTN transaction reference stored; prevent duplicate recording if reference already exists. |
 | Integration Details | NOT YET CONFIRMED [Open Decision]. Integration requires MTN Cameroon MoMo API access agreement. |
 
@@ -2210,7 +2210,7 @@ The existing paper-based records will not be automatically migrated into ClinicC
 | OD-01 | Patient ID format: prefix, numeric length, and check-digit algorithm. | Patient | Critical – blocks Patient Service development |
 | OD-02 | Authentication token type (JWT vs session) and token lifetime. | Identity, All | Critical – blocks all module development |
 | OD-03 | Which operations are confirmed to work offline? | Sync, All | Critical – blocks Sync Service design |
-| OD-04 | Conflict resolution policy per record type (last-write-wins, manual merge, etc.). | Sync | Critical – blocks Sync Service design |
+| OD-04 | Conflict resolution policy per record type, including the approved reviewers and whether resolution is manual or automated. | Sync | Critical – blocks Sync Service design |
 | OD-05 | SMS provider selection and API credentials. | Appointment, Maternity, Notification | High – blocks Notification Service |
 | OD-06 | MTN Mobile Money and Orange Money API credentials and integration contract. | Billing | High – blocks payment integration |
 | OD-07 | Insurance billing workflow and claim calculation formula. | Billing | High – blocks insurance payment flow |
@@ -2222,7 +2222,7 @@ The existing paper-based records will not be automatically migrated into ClinicC
 | OD-13 | Payment reversal/void policy and authorization level. | Billing | Medium |
 | OD-14 | District Health Service monthly report format and submission channel. | Reporting | Medium |
 | OD-15 | Backup frequency, retention period, and RTO/RPO. | Infrastructure | Medium |
-| OD-16 | Password complexity requirements and account lockout policy. | Identity | Medium |
+| OD-16 | Password complexity requirements. Account lockout is superseded by the approved no-lockout and Gateway IP-throttling policy in BR-SEC-06. | Identity | Medium |
 | OD-17 | Minimum Android version for client application. | Frontend, Infrastructure | Medium |
 | OD-18 | Dashboard data refresh interval. | Reporting | Low |
 | OD-19 | Offline cash payment recording: is this required? | Billing, Sync | Medium |
@@ -2243,7 +2243,7 @@ The existing paper-based records will not be automatically migrated into ClinicC
 | FR-EMR-08 | Clinical EMR | As a Doctor I want to issue prescriptions | Clinical Service | POST /prescriptions; prescription.created event | AT-EMR-08: Prescription event received by Pharmacy within 5s |
 | FR-LAB-05 | Laboratory | As lab staff I want to validate results | Laboratory Service | POST /lab-requests/{id}/validate | AT-LAB-05: Validated result visible to Doctor; unvalidated not |
 | FR-PHA-06 | Pharmacy | As a Pharmacist I want atomic stock deduction | Pharmacy Service | POST /dispensing | AT-PHA-06: Concurrent dispensing test shows no over-dispensing |
-| FR-BIL-10 | Billing | As a Cashier I want idempotent payments | Billing Service | POST /payments | AT-BIL-10: Same payment submitted twice → one record |
+| FR-BIL-10 | Billing | As a Cashier I want idempotent payments | Billing Service | POST /payments | AT-BIL-10: Same idempotency key returns the existing payment; identical details with a different key create separate records |
 | FR-ANC-01 | Maternity | As a Nurse I want to register ANC patients | Maternity Service | POST /anc/enrollments | AT-ANC-01: Enrollment record created with LMP and EDD |
 | FR-REP-08 | Reporting | As Admin I want role-restricted reports | Reporting Service | GET /reporting/financial | AT-REP-08: Cashier cannot access clinical reports → 403 |
 | FR-SEC-07 | Identity | As Admin I want an audit log | Identity Service | POST /audit (internal) | AT-SEC-07: Patient record access creates audit entry |

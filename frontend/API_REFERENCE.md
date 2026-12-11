@@ -306,3 +306,54 @@ Do not build frontend flows against an operation that is missing from the
 unified OpenAPI document or marked proposed without confirming the backend
 route is implemented and deployed. Keep this reference synchronized with
 `/docs/all.json` when the Gateway contracts change.
+
+## Backend capabilities not built yet (unified portal delivery notes)
+
+Verified against the running code and `src/config/services.json` (this list
+supersedes earlier drafts):
+
+- **Sync / offline service** — `services/sync-service` has documentation only
+  (no `src/`), is not registered in the Gateway, and has no API. Whole-service
+  build required.
+- **Appointment operations marked Proposed** — **implemented** in
+  `appointment-service` (cancel, reschedule, history, no-show, walk-in,
+  call/start/cancel queue entries, schedule-config all have working routes and
+  services); only the contract's `Proposed` labels await product confirmation.
+- **Roles & permissions** — assigning roles/profiles to users (`PUT /api/v1/users/{id}`)
+  and the high-risk grant policy are implemented: any grant of
+  privilege-management (`IDENTITY_*`) powers — including creating or promoting an
+  administrator — requires the acting administrator to hold
+  `IDENTITY_GRANT_HIGH_RISK` (revocable per administrator via `deniedPermissions`),
+  else 403 (Scenario F). Custom role/permission-bundle authoring stays out of the
+  first implementation per the README's own decision (role assignments only;
+  individual grants only where explicitly allowed).
+- **Security module** — built: `GET/PUT /api/v1/security/policy`
+  (password rules, 2FA enforcement flag, 5–30 min session idle timeout,
+  Admin-audited) and `GET/DELETE /api/v1/security/sessions` (+ `/{id}`) for
+  session inventory and revocation (own account; any account as Admin).
+  Enforcement is live: password checks follow the configured policy, `mfaRequired`
+  forces the TOTP challenge/enrolment flow, and idle sessions are closed
+  server-side at refresh. Security logs = the audit-log APIs, which already
+  existed.
+- **Backup & Recovery** — built: `GET /api/v1/backup/status` (last runs, RPO
+  posture vs the 60-min target, verification, last restore drill vs the
+  120-min RTO), `GET /api/v1/backup/runs` and `GET/POST /api/v1/backup/drills`
+  (Admin, audited; RTO outcome derived server-side), plus the backup agent's
+  `POST /api/v1/internal/backups` recorder. Backup *execution* itself is
+  infrastructure (cron/NAS) and reports its runs here.
+- **System Settings** — general settings and integration configuration APIs do
+  not exist (System Settings card).
+- **Inventory & Supplies beyond pharmacy stock** — pharmacy routes cover
+  drugs, inventory and prescriptions only; supplier and purchase-request APIs
+  do not exist.
+- **Patient-side permission codes** — PatientService routes are authenticated
+  but not permission-code gated, so Patient Management visibility falls back
+  to Identity profile bundles until patient permission codes are published.
+
+Earlier notes that the Clinical, Maternity and Identity self-service APIs are
+missing were **stale documentation, not missing code**: `services.json` already
+registers Clinical Service (M3, `/api/v1/encounters`, `/api/v1/icd10`) and
+Maternity (M10), and identity-service implements `auth/change-password`,
+`auth/logout`, `auth/mfa/setup`, `auth/mfa/verify`, `auth/refresh` (their
+`Proposed` labels in the unified contract are metadata that needs
+reconciliation, not implementation).

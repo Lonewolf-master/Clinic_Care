@@ -18,8 +18,13 @@ export function loadConfig(env = process.env) {
   if (!['postgres:', 'postgresql:'].includes(databaseUrlParsed.protocol)) {
     throw new Error('DATABASE_URL must use PostgreSQL.');
   }
-  if (databaseUrlParsed.searchParams.get('sslmode') !== 'require') {
-    throw new Error('DATABASE_URL must retain sslmode=require.');
+  const sslMode = databaseUrlParsed.searchParams.get('sslmode');
+  // Same escape as reporting-service (DATABASE_TLS_DISABLED_HOST): TLS is required outside local
+  // development except for the one named plaintext host (docker-compose's local `postgres`).
+  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
+  const localPlaintext = !sslMode && Boolean(plaintextHost) && databaseUrlParsed.hostname === plaintextHost;
+  if (nodeEnv !== 'development' && sslMode !== 'require' && !localPlaintext) {
+    throw new Error('DATABASE_URL must retain sslmode=require outside local development.');
   }
 
   const docsEnabled = env.API_DOCS_ENABLED === undefined
@@ -34,7 +39,7 @@ export function loadConfig(env = process.env) {
   if (!['https:', 'http:'].includes(jwksUrl.protocol)) {
     throw new Error('JWT_JWKS_URL must use HTTP or HTTPS.');
   }
-  if (jwksUrl.protocol === 'http:' && !['localhost', '127.0.0.1', '::1'].includes(jwksUrl.hostname)) {
+  if (jwksUrl.protocol === 'http:' && !['localhost', '127.0.0.1', '::1', 'identity-service'].includes(jwksUrl.hostname)) {
     throw new Error('JWT_JWKS_URL must use HTTPS outside localhost.');
   }
 
@@ -54,6 +59,7 @@ export function loadConfig(env = process.env) {
     nodeEnv,
     port,
     databaseUrl,
+    databaseTls: !localPlaintext,
     jwtJwksUrl: jwksUrl,
     jwtIssuer: required(env, 'JWT_ISSUER'),
     jwtAudience: required(env, 'JWT_AUDIENCE'),

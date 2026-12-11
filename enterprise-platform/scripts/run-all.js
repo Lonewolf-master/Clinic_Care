@@ -25,6 +25,16 @@ function loadDotEnv(dir) {
   return parsed;
 }
 
+function hostDatabaseUrl(value) {
+  if (!value) return value;
+  const url = new URL(value);
+  if (url.hostname === 'postgres') {
+    url.hostname = 'localhost';
+    if (!url.port || url.port === '5432') url.port = '5433';
+  }
+  return url.toString();
+}
+
 function discoverWorkspaces() {
   const targets = [];
 
@@ -36,6 +46,8 @@ function discoverWorkspaces() {
   const envPrefixes = {
     PatientService: 'PATIENT_',
     'appointment-service': 'APPOINTMENT_',
+    'clinical-service': 'CLINICAL_',
+    'laboratory-service': 'LABORATORY_',
     'billing-service': 'BILLING_',
     'identity-service': 'IDENTITY_',
     'maternity-service': 'MATERNITY_',
@@ -81,6 +93,43 @@ function prefixStream(stream, prefix, output) {
 
 const targets = discoverWorkspaces();
 const rootEnv = loadDotEnv(rootDir);
+const sharedDatabaseEnv = {
+  ...(rootEnv.DATABASE_URL ? { DATABASE_URL: hostDatabaseUrl(rootEnv.DATABASE_URL) } : {}),
+  ...(rootEnv.DATABASE_MIGRATION_URL
+    ? { DATABASE_MIGRATION_URL: hostDatabaseUrl(rootEnv.DATABASE_MIGRATION_URL) }
+    : {}),
+};
+const sharedInternalTokenEnv = rootEnv.INTERNAL_SERVICE_TOKEN
+  ? {
+      INTERNAL_SERVICE_TOKEN: rootEnv.INTERNAL_SERVICE_TOKEN,
+      IDENTITY_INTERNAL_TOKEN: rootEnv.INTERNAL_SERVICE_TOKEN,
+    }
+  : {};
+const sharedUniversalEnv = Object.fromEntries(
+  [
+    'JWT_PRIVATE_KEY',
+    'JWT_PUBLIC_KEY',
+    'STAFF_JWT_SECRET',
+    'PATIENT_JWT_SECRET',
+    'OTP_HMAC_SECRET',
+    'INTERNAL_EVENT_TOKEN',
+    'BREVO_API_KEY',
+    'BREVO_SENDER_EMAIL',
+    'BREVO_SENDER_NAME',
+    'WHATSSMS_API_SECRET',
+    'WHATSSMS_API_URL',
+    'WHATSSMS_SMS_MODE',
+    'WHATSSMS_SIM',
+    'WHATSSMS_WHATSAPP_ACCOUNT_ID',
+    'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY',
+    'CLOUDINARY_API_SECRET',
+    'CLOUDINARY_UPLOAD_PRESET',
+    'CLINICAL_PHI_ENCRYPTION_KEY',
+    'LAB_PHI_ENCRYPTION_KEY',
+    'SMS_RECIPIENT_ENCRYPTION_KEY',
+  ].filter((key) => rootEnv[key] !== undefined).map((key) => [key, rootEnv[key]]),
+);
 
 if (targets.length === 0) {
   console.error('No gateway or services with package.json found.');
@@ -120,7 +169,7 @@ for (const target of targets) {
 
   const child = spawn('npm', ['run', scriptName], {
     cwd: target.cwd,
-    env: { ...serviceEnv, ...centralServiceEnv, ...process.env },
+    env: { ...serviceEnv, ...centralServiceEnv, ...sharedDatabaseEnv, ...sharedInternalTokenEnv, ...sharedUniversalEnv, ...process.env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 

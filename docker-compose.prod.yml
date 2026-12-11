@@ -1,14 +1,23 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    build:
+      context: ./enterprise-platform
+      dockerfile: platform/postgres/Dockerfile
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-clinic_care}
       POSTGRES_USER: ${POSTGRES_USER:-clinic}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+      DATABASE_RUNTIME_PASSWORD: ${DATABASE_RUNTIME_PASSWORD:?Set DATABASE_RUNTIME_PASSWORD in the deployment environment}
+      DATABASE_MIGRATION_PASSWORD: ${DATABASE_MIGRATION_PASSWORD:?Set DATABASE_MIGRATION_PASSWORD in the deployment environment}
+      DATABASE_RUNTIME_ROLE: ${DATABASE_RUNTIME_ROLE:-clinic_runtime}
+      DATABASE_MIGRATION_ROLE: ${DATABASE_MIGRATION_ROLE:-clinic_migrator}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # TCP probe: the first-boot init server listens on the socket only, so
+      # "healthy" now means the real server is up and all initialization
+      # (role/password adoption, schemas, seeds) has finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -20,23 +29,40 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3002
-      DATABASE_URL: ${IDENTITY_DATABASE_URL:?Set IDENTITY_DATABASE_URL to the Compose Postgres URL}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_SCHEMA: identity_svc
       RUN_MIGRATIONS: "false"
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN for service-to-service authentication}
       API_DOCS_ENABLED: "false"
       JWT_ALG: RS256
-      JWT_PRIVATE_KEY: ${IDENTITY_JWT_PRIVATE_KEY:?Set IDENTITY_JWT_PRIVATE_KEY}
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY}
       JWT_ISSUER: identity-svc
       ACCESS_TOKEN_AUDIENCE: cliniccare-staff-apis
-      BOOTSTRAP_ADMIN_USERNAME: ${IDENTITY_BOOTSTRAP_ADMIN_USERNAME:?Set IDENTITY_BOOTSTRAP_ADMIN_USERNAME}
-      BOOTSTRAP_ADMIN_PASSWORD: ${IDENTITY_BOOTSTRAP_ADMIN_PASSWORD:?Set IDENTITY_BOOTSTRAP_ADMIN_PASSWORD}
-      BOOTSTRAP_ADMIN_FULL_NAME: ${IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME:-Wisdom}
-      INVITATION_BASE_URL: ${IDENTITY_INVITATION_BASE_URL:?Set IDENTITY_INVITATION_BASE_URL to the HTTPS frontend URL}
-      BREVO_API_KEY: ${IDENTITY_BREVO_API_KEY:?Set IDENTITY_BREVO_API_KEY}
-      BREVO_SENDER_EMAIL: ${IDENTITY_BREVO_SENDER_EMAIL:?Set IDENTITY_BREVO_SENDER_EMAIL}
-      BREVO_SENDER_NAME: ${IDENTITY_BREVO_SENDER_NAME:-ClinicCare}
-      MFA_METHOD: NONE
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:?Set BOOTSTRAP_ADMIN_USERNAME}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD}
+      BOOTSTRAP_ADMIN_FULL_NAME: ${BOOTSTRAP_ADMIN_FULL_NAME:-Wisdom}
+      INVITATION_BASE_URL: ${INVITATION_BASE_URL:?Set INVITATION_BASE_URL to the HTTPS frontend URL}
+      INVITATION_DELIVERY_URL: ${INVITATION_DELIVERY_URL:-}
+      INVITATION_DELIVERY_TOKEN: ${INVITATION_DELIVERY_TOKEN:-}
+      INVITATION_DELIVERY_TIMEOUT_MS: ${INVITATION_DELIVERY_TIMEOUT_MS:-5000}
+      # Brevo (email only - SMS/WhatsApp moved to WhatsSMS.io)
+      BREVO_API_KEY: ${BREVO_API_KEY:?Set BREVO_API_KEY}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:?Set BREVO_SENDER_EMAIL}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-ClinicCare}
+      # WhatsSMS.io (SMS/WhatsApp/OTP)
+      WHATSSMS_API_SECRET: ${WHATSSMS_API_SECRET:-}
+      WHATSSMS_API_URL: ${WHATSSMS_API_URL:-https://app.whatssms.io/api}
+      WHATSSMS_SMS_MODE: ${WHATSSMS_SMS_MODE:-devices}
+      WHATSSMS_SIM: ${WHATSSMS_SIM:-1}
+      WHATSSMS_WHATSAPP_ACCOUNT_ID: ${WHATSSMS_WHATSAPP_ACCOUNT_ID:-}
+      MFA_METHOD: ${MFA_METHOD:-NONE}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      MFA_ISSUER_LABEL: ${MFA_ISSUER_LABEL:-ClinicCare}
+      MFA_CHALLENGE_TTL_SEC: ${MFA_CHALLENGE_TTL_SEC:-300}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_UPLOAD_PRESET: ${CLOUDINARY_UPLOAD_PRESET:-cliniccare_profile}
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,7 +81,7 @@ services:
     command: ["npm", "run", "migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${IDENTITY_MIGRATION_DATABASE_URL:?Set IDENTITY_MIGRATION_DATABASE_URL}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_SCHEMA: identity_svc
       RUN_MIGRATIONS: "false"
     depends_on:
@@ -68,17 +94,17 @@ services:
     environment:
       NODE_ENV: production
       PORT: 8002
-      DATABASE_URL: ${PATIENT_DATABASE_URL:?Set PATIENT_DATABASE_URL to the PatientService runtime URL}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       DB_DRIVER: pg
       API_DOCS_ENABLED: "false"
-      IDENTITY_JWT_PUBLIC_KEY: ${IDENTITY_JWT_PUBLIC_KEY:?Set IDENTITY_JWT_PUBLIC_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Set JWT_PUBLIC_KEY}
       JWT_ISSUER: identity-svc
       STAFF_API_AUDIENCE: cliniccare-staff-apis
       IDENTITY_SVC_URL: http://identity-service:3002
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN for service-to-service authentication}
-      STAFF_JWT_SECRET: ${PATIENT_STAFF_JWT_SECRET:?Set PATIENT_STAFF_JWT_SECRET}
-      PATIENT_JWT_SECRET: ${PATIENT_PATIENT_JWT_SECRET:?Set PATIENT_PATIENT_JWT_SECRET}
-      OTP_HMAC_SECRET: ${PATIENT_OTP_HMAC_SECRET:?Set PATIENT_OTP_HMAC_SECRET}
+      STAFF_JWT_SECRET: ${STAFF_JWT_SECRET:?Set STAFF_JWT_SECRET}
+      PATIENT_JWT_SECRET: ${PATIENT_JWT_SECRET:?Set PATIENT_JWT_SECRET}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:?Set OTP_HMAC_SECRET}
       STAFF_JWT_AUDIENCE: cliniccare-staff-portal
       PATIENT_JWT_AUDIENCE: cliniccare-patient-portal
       BCRYPT_COST: "12"
@@ -115,11 +141,329 @@ services:
     command: ["node", "scripts/migrate.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: ${PATIENT_MIGRATION_DATABASE_URL:?Set PATIENT_MIGRATION_DATABASE_URL}
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
       DB_DRIVER: pg
     depends_on:
       postgres:
         condition: service_healthy
+    networks: [clinic-internal]
+
+  maternity-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-maternity-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 8008
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      API_DOCS_ENABLED: "false"
+      # Staff tokens are RS256, verified against identity-service's public keys (JWKS). Plain http stays inside the
+      # isolated clinic-internal network, as the Gateway's own hops do.
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWKS_ALLOW_HTTP: "true"
+      JWT_ISSUER: identity-svc
+      STAFF_JWT_AUDIENCE: cliniccare-staff-apis
+      # Patient lookup before enrolment forwards the caller's token: internal network only.
+      PATIENT_SERVICE_URL: http://patient-service:8002
+      PATIENT_SERVICE_ALLOW_HTTP: "true"
+      # No service consumes maternity events yet: they are kept in the outbox as UNROUTED.
+      EVENT_BUS_OPTIONAL: "true"
+      CLINIC_TIMEZONE: Africa/Douala
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      patient-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8008/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  maternity-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-maternity-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["node", "src/db/migrate-cli.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  appointment-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-appointment-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      DB_SCHEMA: appointment_svc
+      RUN_MIGRATIONS: "false"
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+      INTERNAL_EVENT_TOKEN: ${INTERNAL_EVENT_TOKEN:?Set INTERNAL_EVENT_TOKEN}
+      PATIENT_SVC_URL: http://patient-service:8002
+      CLINICAL_SVC_URL: http://clinical-service:3003
+      NOTIFICATION_SVC_URL: http://notification-service:3008
+      REPORTING_SVC_URL: http://reporting-service:3007
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  appointment-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-appointment-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["npm", "run", "migrate"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
+      DB_SCHEMA: appointment_svc
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  pharmacy-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-pharmacy-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3005
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      DB_SCHEMA: pharmacy_svc
+      RUN_MIGRATIONS: "false"
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      NOTIFICATION_SVC_URL: http://notification-service:3008
+      REPORTING_SVC_URL: http://reporting-service:3007
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3005/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  pharmacy-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-pharmacy-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["npm", "run", "migrate"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
+      DB_SCHEMA: pharmacy_svc
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  clinical-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-clinical-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3003
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      DB_SCHEMA: clinical_svc
+      RUN_MIGRATIONS: "false"
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      CLINICAL_PHI_ENCRYPTION_KEY: ${CLINICAL_PHI_ENCRYPTION_KEY:?Set CLINICAL_PHI_ENCRYPTION_KEY}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      PHARMACY_SVC_URL: http://pharmacy-service:3005
+      LABORATORY_SVC_URL: http://laboratory-service:3004
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  clinical-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-clinical-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["npm", "run", "migrate"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
+      DB_SCHEMA: clinical_svc
+      CLINICAL_PHI_ENCRYPTION_KEY: ${CLINICAL_PHI_ENCRYPTION_KEY:?Set CLINICAL_PHI_ENCRYPTION_KEY}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  laboratory-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-laboratory-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3004
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      DB_SCHEMA: laboratory_svc
+      RUN_MIGRATIONS: "false"
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      LAB_PHI_ENCRYPTION_KEY: ${LAB_PHI_ENCRYPTION_KEY:?Set LAB_PHI_ENCRYPTION_KEY}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+      IDENTITY_SVC_URL: http://identity-service:3002
+      NOTIFICATION_SVC_URL: http://notification-service:3008
+      CLINICAL_SVC_URL: http://clinical-service:3003
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3004/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  laboratory-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-laboratory-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["npm", "run", "migrate"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL}
+      DB_SCHEMA: laboratory_svc
+      LAB_PHI_ENCRYPTION_KEY: ${LAB_PHI_ENCRYPTION_KEY:?Set LAB_PHI_ENCRYPTION_KEY}
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  billing-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-billing-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3006
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
+      JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+      JWT_ROLE_CLAIM: roles
+      CLINIC_TIME_ZONE: Africa/Douala
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3006/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  reporting-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-reporting-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3007
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
+      JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWKS_ALLOW_HTTP: "true"
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+      JWT_ROLE_CLAIM: roles
+      CLINIC_TIME_ZONE: Africa/Douala
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3007/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [clinic-internal]
+
+  reporting-migrator:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-reporting-service:${IMAGE_TAG:-latest}
+    profiles: [migrations]
+    command: ["node", "src/db/migrate-cli.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATION_URL:?Set DATABASE_MIGRATION_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
+      REPORTING_MIGRATIONS_APPROVED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [clinic-internal]
+
+  notification-service:
+    image: ${REGISTRY:-ghcr.io}/${IMAGE_OWNER}/clinic-care-notification-service:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      PORT: 3008
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL with sslmode=require}
+      DATABASE_TLS_DISABLED_HOST: postgres
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
+      JWT_ISSUER: identity-svc
+      JWT_AUDIENCE: cliniccare-staff-apis
+      JWT_ROLE_CLAIM: roles
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3008/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
     networks: [clinic-internal]
 
   api-gateway:
@@ -129,6 +473,17 @@ services:
       PORT: 8000
       IDENTITY_SERVICE_URL: http://identity-service:3002
       PATIENT_SERVICE_URL: http://patient-service:8002
+      APPOINTMENT_SERVICE_URL: http://appointment-service:3001
+      PHARMACY_SERVICE_URL: http://pharmacy-service:3005
+      BILLING_SERVICE_URL: http://billing-service:3006
+      REPORTING_SERVICE_URL: http://reporting-service:3007
+      NOTIFICATION_SERVICE_URL: http://notification-service:3008
+      LABORATORY_SERVICE_URL: http://laboratory-service:3004
+      CLINICAL_SERVICE_URL: http://clinical-service:3003
+      # The maternity route forwards staff tokens, so the Gateway refuses plain http unless allowed explicitly;
+      # this hop stays inside the isolated clinic-internal network.
+      MATERNITY_SVC_URL: http://maternity-service:8008
+      MATERNITY_SVC_ALLOW_HTTP: "true"
       TRUST_PROXY: 172.30.240.0/24
     depends_on:
       identity-service:

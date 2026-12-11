@@ -26,7 +26,7 @@ function parseUrl(value, name, { protocols, allowLocalHttp = false } = {}) {
     throw new Error(`${name} must be a valid URL`);
   }
   const localHttp = allowLocalHttp && url.protocol === 'http:'
-    && ['localhost', '127.0.0.1'].includes(url.hostname);
+    && ['localhost', '127.0.0.1', '::1', 'identity-service'].includes(url.hostname);
   if (!protocols.includes(url.protocol) && !localHttp) {
     throw new Error(`${name} must use ${protocols.join(' or ')}`);
   }
@@ -49,7 +49,13 @@ export function loadConfig(env = process.env) {
     || !databaseUrl.hostname || databaseUrl.pathname.length < 2) {
     throw new Error('DATABASE_URL must use PostgreSQL');
   }
-  if (!['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
+  // Same rule as reporting-service (databaseTlsFor in its config/env.js): TLS is mandatory unless
+  // the URL targets exactly the named plaintext host (DATABASE_TLS_DISABLED_HOST = docker-compose's
+  // local `postgres`), which is the one database allowed without TLS.
+  const tlsRequested = ['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'));
+  const plaintextHost = env.DATABASE_TLS_DISABLED_HOST?.trim();
+  const databaseTls = tlsRequested || !plaintextHost || databaseUrl.hostname !== plaintextHost;
+  if (databaseTls && !tlsRequested) {
     throw new Error('DATABASE_URL must require PostgreSQL TLS using sslmode=require or stronger');
   }
 
@@ -58,30 +64,6 @@ export function loadConfig(env = process.env) {
     protocols: ['https:'],
     allowLocalHttp: true,
   });
-  const encryptionKey = env.SMS_RECIPIENT_ENCRYPTION_KEY?.trim() || '';
-  if (!/^[0-9a-f]{64}$/i.test(encryptionKey)) {
-    throw new Error('SMS_RECIPIENT_ENCRYPTION_KEY must be a 32-byte hexadecimal key from the secret manager');
-  }
-
-  const smsGatewayEnabled = readBoolean(env.SMS_GATEWAY_ENABLED, 'SMS_GATEWAY_ENABLED', false);
-  let smsGatewayUrl = null;
-  let smsGatewayApiKey = null;
-  let smsSenderId = null;
-  if (smsGatewayEnabled) {
-    if (!env.SMS_GATEWAY_URL?.trim() || !env.SMS_GATEWAY_API_KEY?.trim() || !env.SMS_SENDER_ID?.trim()) {
-      throw new Error('SMS_GATEWAY_URL, SMS_GATEWAY_API_KEY, and SMS_SENDER_ID are required when SMS_GATEWAY_ENABLED=true');
-    }
-    smsGatewayUrl = parseUrl(env.SMS_GATEWAY_URL, 'SMS_GATEWAY_URL', {
-      protocols: ['https:'],
-      allowLocalHttp: env.NODE_ENV !== 'production',
-    }).href;
-    smsGatewayApiKey = env.SMS_GATEWAY_API_KEY.trim();
-    smsSenderId = env.SMS_SENDER_ID.trim();
-    if (!/^[A-Za-z0-9_-]{1,11}$/.test(smsSenderId)) {
-      throw new Error('SMS_SENDER_ID must contain 1-11 letters, digits, underscores, or hyphens');
-    }
-  }
-
   const apiDocsEnabled = readBoolean(
     env.API_DOCS_ENABLED,
     'API_DOCS_ENABLED',
@@ -101,21 +83,12 @@ export function loadConfig(env = process.env) {
     nodeEnv: env.NODE_ENV || 'development',
     port,
     databaseUrl: databaseUrl.href,
+    databaseTls,
     jwksUrl: jwksUrl.href,
     jwtIssuer: env.JWT_ISSUER.trim(),
     jwtAudience: env.JWT_AUDIENCE.trim(),
     jwtRoleClaim: env.JWT_ROLE_CLAIM.trim(),
-    encryptionKey: Buffer.from(encryptionKey, 'hex'),
     clinicName,
     apiDocsEnabled,
-    smsGatewayEnabled,
-    smsGatewayUrl,
-    smsGatewayApiKey,
-    smsSenderId,
-    smsGatewayTimeoutMs: readInteger(env.SMS_GATEWAY_TIMEOUT_MS, 'SMS_GATEWAY_TIMEOUT_MS', 10000, 1000, 30000),
-    smsPollIntervalMs: readInteger(env.SMS_POLL_INTERVAL_MS, 'SMS_POLL_INTERVAL_MS', 5000, 1000, 60000),
-    smsMaxAttempts: readInteger(env.SMS_MAX_ATTEMPTS, 'SMS_MAX_ATTEMPTS', 5, 1, 5),
-    smsRetryWindowHours: readInteger(env.SMS_RETRY_WINDOW_HOURS, 'SMS_RETRY_WINDOW_HOURS', 6, 1, 6),
-    appointmentReminderHours: readInteger(env.APPOINTMENT_REMINDER_HOURS, 'APPOINTMENT_REMINDER_HOURS', 24, 1, 168),
   });
 }

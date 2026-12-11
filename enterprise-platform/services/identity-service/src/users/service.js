@@ -8,7 +8,9 @@ import { emailProblem, isNonEmptyString, isUuid, pagination, phoneProblem, query
 import {
   describePermissions,
   effectivePermissions,
+  highRiskGrants,
   listRoleProfiles,
+  mayGrantHighRisk,
   resolveProfiles,
   validateProfileSelection,
 } from '../permissions/catalog.js';
@@ -124,8 +126,10 @@ export function listPermissions(_deps, profiles = []) {
 /**
  * POST /api/v1/users — FR-IDN-06. Creates an inactive account and issues a single-use,
  * fixed-24-hour activation invitation. Plaintext invitation tokens are never persisted or audited.
+ * High-risk grants (Scenario F): creating an account with privilege-management powers requires the
+ * acting administrator to hold IDENTITY_GRANT_HIGH_RISK.
  */
-export async function createUser({ pool, config }, body, audit) {
+export async function createUser({ pool, config }, body, audit, actor) {
   const e = new FieldErrors();
   const username = typeof body?.username === 'string' ? body.username.trim().toLowerCase() : '';
   if (!username) e.add('username', 'REQUIRED');
@@ -172,6 +176,8 @@ export async function createUser({ pool, config }, body, audit) {
 
   const placeholderHash = await hashPassword(generateTemporaryPassword(), config.bcryptCost);
   const permissions = effectivePermissions(profiles, deniedPermissions);
+  const grantedHighRisk = highRiskGrants([], permissions);
+  if (grantedHighRisk.length && !mayGrantHighRisk(actor)) throw forbidden('HIGH_RISK_GRANT_FORBIDDEN');
   const invitation = newInvitation();
   const activationUrl = invitationUrl(config.invitationBaseUrl, invitation.token);
   try {
@@ -334,6 +340,10 @@ export async function updateUser({ pool }, id, body, actor, audit) {
     if (leavesAdmins && (await otherActiveAdmins(client, id)) === 0) {
       throw new AppError(422, 'ERR_VALIDATION', 'VALIDATION', [{ field: has('role') ? 'role' : 'isActive', messageKey: 'LAST_ADMIN' }]);
     }
+    // High-risk grant policy (unified-portal README Scenario F): adding privilege-management powers
+    // needs the acting administrator to hold IDENTITY_GRANT_HIGH_RISK. Demotions and denials always pass.
+    const grantedHighRisk = highRiskGrants(before.permissions ?? [], permissions);
+    if (grantedHighRisk.length && !mayGrantHighRisk(actor)) throw forbidden('HIGH_RISK_GRANT_FORBIDDEN');
 
     await client.query(
       `UPDATE users SET role = $2::user_role, roles = $3::text[], profiles = $4,
@@ -432,5 +442,38 @@ export async function resetPassword({ pool, config }, id, actor, audit) {
       ...audit, action: 'PASSWORD_RESET_BY_ADMIN', resourceType: 'USER', resourceId: id, details: { revokedSessions: revoked },
     });
     return { user: toUser(after), temporaryPassword };
+  });
+}
+
+/**
+ * PATCH /api/v1/users/me/avatar — FR-IDN-XX. Updates the authenticated user's avatar URL.
+ * The avatar URL must be a valid HTTPS URL (Cloudinary or similar).
+ */
+export async function updateAvatar({ pool }, id, body, audit) {
+  const e = new FieldErrors();
+  const rawAvatarUrl = body?.avatarUrl;
+  const avatarUrl = typeof rawAvatarUrl === 'string' ? rawAvatarUrl.trim() : '';
+  if (typeof rawAvatarUrl !== 'string') e.add('avatarUrl', 'INVALID_URL');
+  else if (!avatarUrl) e.add('avatarUrl', 'REQUIRED');
+  else {
+    try {
+      const url = new URL(avatarUrl);
+      if (url.protocol !== 'https:') e.add('avatarUrl', 'MUST_BE_HTTPS');
+    } catch {
+      e.add('avatarUrl', 'INVALID_URL');
+    }
+  }
+  e.throwIfAny();
+
+  return withTransaction(pool, async (client) => {
+    const { rows: [after] } = await client.query(
+      'UPDATE users SET avatar_url = $2 WHERE user_id = $1 RETURNING *',
+      [id, avatarUrl],
+    );
+    await recordAudit(client, {
+      ...audit, action: 'AVATAR_UPDATED', resourceType: 'USER', resourceId: id,
+      details: { avatarUrl },
+    });
+    return toUser(after);
   });
 }

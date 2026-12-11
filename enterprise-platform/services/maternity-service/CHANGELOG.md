@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 ### Changed
+- Test-only: `vitest` devDependency raised `^3.0.7` → `4.1.12`, aligning maternity-service with the platform's other vitest services. This clears the critical `@vitest/mocker` path-traversal advisory (vulnerable range `>=2.1.0 <4.1.11`) and drops `tinypool@1.1.1` (prototype-pollution RCE chain) from the dependency tree. The suite (47 tests) passes unchanged on the new runner. The standalone `package-lock.json` was regenerated to match the pin, so an isolated `npm ci --omit=dev` (e.g. the Docker image build) accepts the manifest.
+### Documentation
+- Updated the Maternity service overview and API summary to distinguish implemented routes from proposed reminder scope. Reminder behavior remains disabled until OD-MAT-05 resolves the FRS/SRS timing conflict.
+
+### Added
+- Production deployment: the `Clinic Care Deployment` workflow tests maternity-service, builds `clinic-care-maternity-service`, runs its migrations with a dedicated `maternity_migrator` role and starts it from `docker-compose.prod.yml`, where the Gateway routes `/api/v1/maternity` to it. Production checks the identity token audience (`cliniccare-staff-apis`). One-time setup (database roles and two GitHub secrets): `docs/05-operations/deployment.md`.
+
+### Changed
+- The migration runner creates schema `maternity_db` only when it is missing. `CREATE SCHEMA IF NOT EXISTS` needs database-level CREATE even when the schema exists, so a migration role that owns `maternity_db` but holds no such privilege could not run it.
 - Only one labour episode may be open per pregnancy: opening another returns 409 `ERR_LABOUR_EPISODE_OPEN` with the open episode's `labourEpisodeId`, `startedAt` and `location`, so a client resumes it rather than splitting the partograph across episodes. Opening is serialized per pregnancy with a transaction-scoped advisory lock.
 - The ANC visit operation's `x-decision-status` now begins with `implemented;` (the open decisions OD-MAT-01/02/03 are unchanged), so the staff portal can offer it.
 

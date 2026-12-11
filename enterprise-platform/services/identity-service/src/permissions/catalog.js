@@ -11,6 +11,11 @@ export const PERMISSIONS = Object.freeze([
   ['IDENTITY_RESET_MFA', 'admin', adminRoles],
   ['IDENTITY_RESEND_INVITATION', 'admin', adminRoles],
   ['IDENTITY_VIEW_AUDIT', 'admin', adminRoles],
+  // High-risk grant authority (unified-portal README, access-control Scenario F): assigning
+  // privilege-management (IDENTITY_*) powers requires this authority explicitly. The bootstrap
+  // Admin and every ADMIN-profile holder receive it (it is an IDENTITY_ code), and a deployment
+  // can withhold it from specific administrators via deniedPermissions.
+  ['IDENTITY_GRANT_HIGH_RISK', 'admin', adminRoles],
   ['BOOK_APPOINTMENT', 'nurse', ['NURSE', 'ADMIN']],
   ['VIEW_CALENDAR', 'appointments', ['DOCTOR', 'NURSE', 'CASHIER', 'ADMIN']],
   ['CANCEL_APPOINTMENT', 'nurse', ['NURSE', 'ADMIN']],
@@ -204,4 +209,21 @@ export function profilesForRoles(roles) {
 export function effectivePermissions(profiles, deniedPermissions = []) {
   const denied = new Set(deniedPermissions);
   return resolveProfiles(profiles).permissions.filter((code) => !denied.has(code));
+}
+
+/**
+ * High-risk grants (unified-portal README Scenario F): any privilege-management (IDENTITY_*) code the
+ * account did not hold before. Granting the ADMIN profile always lands here because its bundle is the
+ * IDENTITY_ codes. Returns the newly granted high-risk codes, empty when the change is routine.
+ */
+export const GRANT_HIGH_RISK = 'IDENTITY_GRANT_HIGH_RISK';
+
+export function highRiskGrants(beforePermissions = [], afterPermissions = []) {
+  const held = new Set(beforePermissions);
+  return [...new Set(afterPermissions)].filter((code) => code.startsWith('IDENTITY_') && !held.has(code));
+}
+
+/** Whether the acting administrator holds the explicit high-risk grant authority. */
+export function mayGrantHighRisk(actor) {
+  return Boolean(actor?.permissions?.includes?.(GRANT_HIGH_RISK));
 }

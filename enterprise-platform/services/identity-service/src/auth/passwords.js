@@ -5,13 +5,31 @@ import bcrypt from 'bcryptjs';
 const MAX_BYTES = 72;
 
 /**
- * SRS-BRL-08: ≥ 8 characters with ≥ 1 uppercase letter, ≥ 1 digit and ≥ 1 special character
- * (anything that is not a letter or digit). Returns an i18n key, or null when the password is acceptable.
+ * The compiled-in baseline is SRS-BRL-08: ≥ 8 characters with ≥ 1 uppercase letter, ≥ 1 digit and ≥ 1
+ * special character (anything that is not a letter or digit). The administrator-configurable security
+ * policy (FR-ADM-03, migration 016) starts at exactly this baseline and can tighten the rules.
  */
-export function passwordProblem(password) {
+export const DEFAULT_PASSWORD_POLICY = Object.freeze({
+  minPasswordLength: 8,
+  requireUppercase: true,
+  requireLowercase: false,
+  requireDigit: true,
+  requireSpecial: true,
+});
+
+/**
+ * Returns an i18n key, or null when the password is acceptable under `policy`
+ * (defaults to the SRS-BRL-08 baseline).
+ */
+export function passwordProblem(password, policy = DEFAULT_PASSWORD_POLICY) {
   if (typeof password !== 'string' || password.length === 0) return 'REQUIRED';
   if (Buffer.byteLength(password, 'utf8') > MAX_BYTES) return 'PASSWORD_TOO_LONG';
-  const ok = password.length >= 8 && /\p{Lu}/u.test(password) && /\d/.test(password) && /[^\p{L}\p{N}]/u.test(password);
+  const rules = policy ?? DEFAULT_PASSWORD_POLICY;
+  const ok = password.length >= rules.minPasswordLength
+    && (!rules.requireUppercase || /\p{Lu}/u.test(password))
+    && (!rules.requireLowercase || /\p{Ll}/u.test(password))
+    && (!rules.requireDigit || /\d/.test(password))
+    && (!rules.requireSpecial || /[^\p{L}\p{N}]/u.test(password));
   return ok ? null : 'PASSWORD_RULES';
 }
 

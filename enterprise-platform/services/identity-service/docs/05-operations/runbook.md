@@ -45,8 +45,8 @@ npx vitest run                             # needs local Postgres on localhost:5
 
 The repository's main-only deployment workflow builds and publishes the Identity Service image and deploys it beside the Gateway. Configure these GitHub Actions production environment secrets before merging/deploying:
 
-- `PROD_IDENTITY_JWT_PRIVATE_KEY`: stable RS256 PKCS#8 private key. Keep it stable across deploys so existing tokens remain verifiable; multiline PEM is accepted.
-- `PROD_IDENTITY_BOOTSTRAP_ADMIN_USERNAME`: 4-50 lowercase letters, digits, or underscores.
-- `PROD_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD`: at least 8 characters with uppercase, digit, and special character, per `SRS-BRL-08`.
+- `PROD_JWT_PRIVATE_KEY`: stable RS256 PKCS#8 private key. Keep it stable across deploys so existing tokens remain verifiable; multiline PEM is accepted.
+- `PROD_BOOTSTRAP_ADMIN_USERNAME`: 4-50 lowercase letters, digits, or underscores.
+- `PROD_BOOTSTRAP_ADMIN_PASSWORD`: at least 8 characters with uppercase, digit, and special character, per `SRS-BRL-08`.
 
-The Identity database URL is derived from `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, and points to the Compose hostname `postgres`. Optionally set the GitHub Actions variable `PROD_IDENTITY_BOOTSTRAP_ADMIN_FULL_NAME` (defaults to `Wisdom`). The bootstrap Admin is created once if none exists and must change the password at first login. The login uses the username, not the email address. The workflow only deploys on `main`; pushing a feature branch does not update EC2.
+The Identity runtime and migration URLs remain separate GitHub environment secrets (`PROD_IDENTITY_DATABASE_URL` and `PROD_IDENTITY_MIGRATION_DATABASE_URL`) and use dedicated roles on the Compose hostname `postgres`. Optionally set the GitHub Actions variable `PROD_BOOTSTRAP_ADMIN_FULL_NAME` (defaults to `Wisdom`). The bootstrap Admin is created once if none exists and must change the password at first login. The login uses the username, not the email address. The workflow only deploys on `main`; pushing a feature branch does not update EC2.

@@ -1,0 +1,11 @@
+{
+  "name": "@enterprise/test-db",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared test bootstrap: gives database-backed test suites a reachable PostgreSQL, preferring an external TEST_DATABASE_URL and falling back to an embedded PostgreSQL 16 server.",
+  "main": "index.js",
+  "dependencies": {
+    "embedded-postgres": "16.16.0-beta.19"
+  }
+}

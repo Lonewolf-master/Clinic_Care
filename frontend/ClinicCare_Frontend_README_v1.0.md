@@ -19,12 +19,12 @@ service connections, shared components, source-code organization,
 authorization rules, offline behavior, and decisions required before
 implementation.
 
-The current frontend provides a bilingual, role-oriented portal chooser and
-role-specific work areas. The six baseline staff roles are selectable:
-Administrator, Doctor, Nurse, Laboratory, Pharmacy, and Cashier. Management
-and Reception are shown as pending approval because their access profiles are
-not settled in the source role matrix. Selecting a portal is navigation only;
-it does not authenticate a user or grant permissions.
+The frontend uses one shared staff portal with tabs for the signed-in user's
+assigned work areas. The Admin/Administration workspace remains distinct and
+Admin-only. A user with multiple staff roles keeps one account and one
+effective permission set; switching tabs changes workspace context only and
+does not grant or remove permissions. Management and Reception remain subject
+to the approved Identity profile/permission catalogue.
 
 Portal actions are matched against the current unified Gateway OpenAPI
 contract. Actions absent from that contract are shown as coming soon, and
@@ -41,7 +41,7 @@ replacement for the domain-specific workflows described below. A real
 Identity sign-in and permission-driven navigation flow remains pending.
 
 This is an implementation snapshot, not an approval of unresolved FRS/SRS
-roles, workflows, permissions, or service contracts.
+workflows, permissions, or service contracts.
 
 ClinicCare should use one responsive web application with role-based
 workspaces. After authentication, users see only the navigation,

@@ -1,0 +1,116 @@
+# One-click diagnosis for "ssh: connect to host ... port 22: Connection timed out"
+# from GitHub Actions while the operator's own SSH works.
+#
+# Run it from the Actions tab (workflow_dispatch). It uses the SAME secret resolution
+# as the deploy job (environment: production) and prints VERDICTS ONLY — no secret
+# values are ever echoed. Actions also masks secret values in logs.
+name: Diagnose deploy SSH
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_host:
+        description: 'The host you expect PROD_HOST to hold (e.g. ec2-....amazonaws.com). Compared only, never printed from the secret.'
+        required: true
+      expected_user:
+        description: 'The SSH user you expect PROD_USER to hold (e.g. ec2-user).'
+        required: true
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Verdicts (no secret values printed)
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          EXPECTED_HOST: ${{ inputs.expected_host }}
+          EXPECTED_USER: ${{ inputs.expected_user }}
+        run: |
+          set -u
+          fail=0
+
+          norm() {
+            printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
+              | sed -e 's|^ssh://||' -e 's|^https\?://||' -e 's|/*$||' -e 's|:22$||'
+          }
+
+          echo "== 1. Secret values =="
+          if [[ -z "$VM_HOST" ]]; then
+            echo "::error::PROD_HOST is EMPTY. The deploy job cannot reach any host. Set it under Settings -> Environments -> production (that copy shadows any repository secret of the same name)."
+            fail=1
+          elif [[ "$(norm "$VM_HOST")" == "$(norm "$EXPECTED_HOST")" ]]; then
+            echo "PROD_HOST: OK — matches the host you expect."
+          else
+            echo "::error::PROD_HOST: STALE — it does NOT match the host you expect. With 'environment: production' the environment secret shadows the repository secret of the same name, so a copy you updated elsewhere is being ignored. Update PROD_HOST under Settings -> Environments -> production."
+            fail=1
+          fi
+          if [[ -z "$VM_USER" ]]; then
+            echo "::error::PROD_USER is EMPTY."
+            fail=1
+          elif [[ "$(norm "$VM_USER")" == "$(norm "$EXPECTED_USER")" ]]; then
+            echo "PROD_USER: OK — matches the user you expect."
+          else
+            echo "::error::PROD_USER: STALE — it does NOT match the user you expect (the deploy would reach the host but be refused). Fix it under Settings -> Environments -> production."
+            fail=1
+          fi
+          if [[ -z "$SSH_KEY" ]]; then
+            echo "::error::PROD_SSH_KEY is EMPTY."
+            fail=1
+          else
+            echo "PROD_SSH_KEY: present."
+          fi
+
+          echo "== 2. DNS =="
+          EXPECTED_IP="$(getent ahostsv4 "$(norm "$EXPECTED_HOST")" | awk 'NR==1{print $1}')"
+          ACTUAL_IP="$(getent ahostsv4 "$(norm "$VM_HOST")" | awk 'NR==1{print $1}')"
+          if [[ -z "$ACTUAL_IP" ]]; then
+            echo "::error::DNS: PROD_HOST does not resolve from GitHub runners."
+            fail=1
+          elif [[ "$ACTUAL_IP" == "$EXPECTED_IP" ]]; then
+            echo "DNS: OK — PROD_HOST resolves to the same address as the host you expect."
+          else
+            echo "::error::DNS: STALE — PROD_HOST resolves to a DIFFERENT address than the host you expect (this alone explains the timeout: the deploy is knocking on an old IP). Fix PROD_HOST under Settings -> Environments -> production."
+            fail=1
+          fi
+
+          echo "== 3. TCP port 22 from a GitHub runner =="
+          if timeout 10 bash -c "cat < /dev/null > /dev/tcp/$(norm "$VM_HOST")/22" 2>/dev/null; then
+            echo "PORT 22: OPEN from GitHub runners."
+          else
+            echo "::error::PORT 22: BLOCKED or unreachable from GitHub runners, while your own SSH works. That is a firewall path problem: the instance Security Group (or the VM's own firewalld/ufw) allows YOUR IP but not GitHub's runners, which come from a dynamic Azure IP pool you cannot allowlist. Add an inbound rule allowing TCP 22 from 0.0.0.0/0 on the security group (key-only authentication is the real protection; password auth stays off), and check 'sudo firewall-cmd --list-all' / 'sudo ufw status' on the VM for source allowlists."
+            fail=1
+          fi
+
+          echo "== 4. SSH authentication from a GitHub runner =="
+          if [[ -n "$SSH_KEY" ]] && timeout 10 bash -c "cat < /dev/null > /dev/tcp/$(norm "$VM_HOST")/22" 2>/dev/null; then
+            printf '%s' "$SSH_KEY" | sed 's/\\n/\n/g' > "$RUNNER_TEMP/diag_key"
+            chmod 600 "$RUNNER_TEMP/diag_key"
+            set +e
+            out="$(ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=8 \
+                    -i "$RUNNER_TEMP/diag_key" "$(norm "$VM_USER")@$(norm "$VM_HOST")" 'echo ok' 2>&1)"
+            rc=$?
+            set -e
+            rm -f "$RUNNER_TEMP/diag_key"
+            if [[ $rc -eq 0 ]]; then
+              echo "SSH AUTH: OK — a GitHub runner can sign in with PROD_SSH_KEY/PROD_USER. The deploy should connect."
+            elif printf '%s' "$out" | grep -qi 'permission denied'; then
+              echo "::error::SSH AUTH: DENIED — the host is reachable but refuses the key/user. PROD_SSH_KEY or PROD_USER is wrong for this host."
+              fail=1
+            else
+              echo "::error::SSH AUTH: FAILED (connectivity-class error after the port test passed; re-run this diagnosis)."
+              fail=1
+            fi
+          else
+            echo "SSH AUTH: skipped (port 22 not reachable or no key to test)."
+          fi
+
+          echo "== Summary =="
+          if [[ $fail -eq 0 ]]; then
+            echo "All verdicts OK — re-run the deploy."
+          else
+            echo "At least one verdict failed — see the ::error:: lines above."
+            exit 1
+          fi
