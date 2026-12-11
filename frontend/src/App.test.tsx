@@ -259,3 +259,73 @@ describe('ClinicCare staff portals', () => {
     });
   });
 });
+
+const adminUser: IdentityUser = {
+  ...signedInUser,
+  username: 'admin_one',
+  fullName: 'Admin One',
+  role: 'ADMIN',
+  activeRole: 'ADMIN',
+  roles: ['ADMIN'],
+  profiles: ['ADMIN'],
+  permissions: [
+    'IDENTITY_CREATE_USER', 'IDENTITY_LIST_USERS', 'IDENTITY_EDIT_USER', 'IDENTITY_UNLOCK_USER',
+    'IDENTITY_RESET_PASSWORD', 'IDENTITY_RESET_MFA', 'IDENTITY_RESEND_INVITATION', 'IDENTITY_VIEW_AUDIT',
+    'IDENTITY_GRANT_HIGH_RISK',
+  ],
+  deniedPermissions: [],
+};
+
+describe('portal landing by role (admin portal and staff portal are separate)', () => {
+  it('an administrator lands in the admin workspace (unchanged admin UI), never the staff home', async () => {
+    currentUser = adminUser;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/me')) {
+        return new Response(JSON.stringify({ status: 'success', data: { user: adminUser } }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/v1/users') && url.includes('permissions')) {
+        return new Response(JSON.stringify({ status: 'success', data: { availableProfiles: [], profiles: [], roles: [], items: [] } }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/v1/users')) {
+        return new Response(JSON.stringify({ status: 'success', data: { items: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 1 } } }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/v1/audit-logs')) {
+        return new Response(JSON.stringify({ status: 'success', data: { items: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 1 } } }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ status: 'OK' }), { status: 200 });
+    });
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /Good day, Admin/ })).toBeTruthy();
+    expect(document.querySelector('.admin-workspace')).toBeTruthy();
+    expect(document.querySelector('.portal-card-grid')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Staff portal' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Administration' })).toBeTruthy();
+  });
+
+  it('every other staff member lands on the unified portal home (PNG design)', async () => {
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByPlaceholderText('Find a setting or module...')).toBeTruthy();
+    expect(document.querySelector('.portal-card-grid')).toBeTruthy();
+    expect(document.querySelector('.admin-workspace')).toBeNull();
+  });
+});

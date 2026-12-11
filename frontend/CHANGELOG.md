@@ -8,7 +8,10 @@
 - Documented "coming soon" landing for portal destinations whose backend capability is not built yet (Clinical, Security, Backup & Recovery, System Settings), with the consolidated backend-gap list recorded in `API_REFERENCE.md`.
 
 ### Changed
-- `/` now renders the unified dashboard for every authenticated user instead of redirecting to a role portal or the Admin workspace; Administration remains a distinct Admin-only workspace at `/admin` (unchanged) reached from its dashboard card. Staff portal flows are reached through the permitted dashboard cards; App.test flows updated for the new landing.
+- `/` now renders the landing **by role**: administrators land in the Admin workspace (unchanged UI, only the earlier flex/div fix) and every other staff member lands in the unified dashboard; Administration also remains reachable to Admins at `/admin`. Staff portal flows are reached through the permitted dashboard cards; App.test flows updated for the new landing.
+
+### Fixed
+- The admin portal and the staff portal are **separate portals**: an administrator signing in was landing on the unified staff dashboard (the PNG reference design, which applies to non-admin dashboards only) instead of their own Admin workspace. `/` is now role-based again — Admin profile → `AdminWorkspace` (untouched), all other staff → `DashboardHome` — with regression tests covering both landings.
 
 ### Changed
 - Replaced the non-admin role portal chooser with shared staff role tabs. Tab changes use Identity's existing `/api/v1/auth/switch-role` endpoint and preserve the account's additive effective-permission set; the Admin workspace remains separate. No JWT signing key, JWK, or new secret was added.
