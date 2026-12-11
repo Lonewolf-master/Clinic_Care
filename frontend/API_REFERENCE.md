@@ -255,13 +255,14 @@ supersedes earlier drafts):
 - **Sync / offline service** — `services/sync-service` has documentation only
   (no `src/`), is not registered in the Gateway, and has no API. Whole-service
   build required.
-- **Appointment operations marked Proposed** — to be verified
-  route-by-route before building: cancel, reschedule, history, no-show, queue
-  SSE stream, walk-in, call/start/cancel queue entries, schedule-config
-  read/write.
-- **Roles & permissions authoring API** — high-risk grant policy and catalogue
-  authoring endpoints (beyond the current user-edit flow) need verification
-  and likely implementation.
+- **Appointment operations marked Proposed** — **implemented** in
+  `appointment-service` (cancel, reschedule, history, no-show, walk-in,
+  call/start/cancel queue entries, schedule-config all have working routes and
+  services); only the contract's `Proposed` labels await product confirmation.
+- **Roles & permissions** — assigning roles/profiles to users is implemented
+  (`PUT /api/v1/users/{id}`); what remains missing is catalogue authoring
+  (creating/editing roles and their permission bundles) and the high-risk
+  grant policy.
 - **Security module** — password policy, 2FA enforcement, session management
   and security-log APIs do not exist (Security card).
 - **Backup & Recovery** — backup status, restore and disaster-recovery APIs do
