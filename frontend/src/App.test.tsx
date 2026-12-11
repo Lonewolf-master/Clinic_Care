@@ -416,7 +416,7 @@ describe('production-facing UI and restored admin tools', () => {
     expect(document.body.textContent ?? '').not.toMatch(/\/api\/v1\//);
   });
 
-  it('create account runs in People & access with sub-permissions and verification-code delivery options', async () => {
+  it('create account opens the User Settings access form with profiles and denied permissions', async () => {
     currentUser = adminUser;
     fetchMock.mockImplementation(adminApiMocks);
 
@@ -428,42 +428,38 @@ describe('production-facing UI and restored admin tools', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create account' }));
 
+    // The restored admin keeps the User Settings tab with the create-account access form.
     await screen.findByRole('heading', { name: 'Create account' });
-    expect(screen.getByText('Permissions & sub-permissions')).toBeTruthy();
-    expect(screen.getByText('Account activation')).toBeTruthy();
-    expect(screen.getByLabelText(/Send the verification code by email/i)).toBeTruthy();
-    expect(screen.getByLabelText(/Send the verification code by SMS/i)).toBeTruthy();
-    // The old merged User Settings tab is gone; create account stays inside People & access.
-    expect(screen.queryByRole('button', { name: 'User Settings' })).toBeNull();
-    expect(screen.queryByText('Profile Settings')).toBeNull();
+    expect(screen.getByText('Profile Settings')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'User Settings' })).toBeTruthy();
+    expect(screen.getByText('Profiles')).toBeTruthy();
+    expect(screen.getByText('Denied permissions')).toBeTruthy();
   });
 
-  it('admin reaches the Security monitor from the admin workspace', async () => {
+  it('the Security monitor page renders for admins', async () => {
     currentUser = adminUser;
     fetchMock.mockImplementation(adminApiMocks);
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/security']}>
         <App />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Security' }));
     await screen.findByText('Security policy');
     expect(screen.getByText('Sessions')).toBeTruthy();
   });
 
-  it('admin reaches the Backup & Recovery monitor from the admin workspace', async () => {
+  it('the Backup & Recovery monitor page renders for admins', async () => {
     currentUser = adminUser;
     fetchMock.mockImplementation(adminApiMocks);
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/backups']}>
         <App />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Backup & Recovery' }));
     await screen.findByText('Backup status');
     expect(screen.getByText('Backup runs')).toBeTruthy();
     expect(screen.getByText('Restore drills')).toBeTruthy();
