@@ -16,7 +16,7 @@ export function securityRoutes(deps) {
   const admin = [...auth, authorize('ADMIN')];
   const run = (fn, status = 200) => asyncHandler(async (req, res) => sendSuccess(req, res, await fn(req), status));
 
-  router.get('/policy', auth, run((req) => getPolicy(deps.pool)));
+  router.get('/policy', auth, run(() => getPolicy(deps.pool)));
   router.put('/policy', admin, run((req) => updatePolicy(deps.pool, req.body, req.user, auditContext(req))));
   router.get('/sessions', auth, run((req) => listSessions(deps.pool, req.query, req.user)));
   router.delete('/sessions/:id', auth, run((req) => revokeSession(deps.pool, req.params.id, req.user, auditContext(req))));
