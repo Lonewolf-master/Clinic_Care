@@ -1143,7 +1143,9 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
         <Routes>
           <Route
             path="/"
-            element={<DashboardHome user={identityUser} language={language} />}
+            element={identityUser.profiles.includes('ADMIN')
+              ? <AdminWorkspace user={identityUser} onLogout={onLogout} onUserUpdate={onUserUpdate} language={language} />
+              : <DashboardHome user={identityUser} language={language} />}
           />
           <Route path="/notifications" element={<NotificationsPage language={language} />} />
           <Route path="/profile" element={<ProfilePage user={identityUser} language={language} />} />

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- UI: the admin portal and the staff portal are separate portals — an administrator signing in was landing on the unified staff dashboard (the PNG reference design, which applies to non-admin dashboards only). `/` is now role-based: Admin profile → the unchanged Admin workspace, every other staff member → the unified portal home. Regression tests cover both landings (frontend suite 69/69 green).
+
 ### Added
 - Backup & recovery monitor (identity-svc, FR-ADM-08/11, NFR-REL-04): `GET /api/v1/backup/status` (last successful/failed runs, RPO posture vs the 60-minute target, verification, last restore drill vs the 120-minute RTO), `GET /api/v1/backup/runs`, `GET/POST /api/v1/backup/drills` (Admin, audited; `rtoMet` derived server-side), and the backup agent's `POST /api/v1/internal/backups` recorder (audited `BACKUP_RECORDED`, destination labels only — never URIs or credentials). Migration 017 adds `backup_runs` and `restore_drills`; the OpenAPI contract documents all five operations. Identity suite 122/122 green.
 - Access control + security module (identity-svc): the configurable security policy and session management APIs are live — `GET/PUT /api/v1/security/policy` (password rules, 2FA enforcement flag, 5–30 min session idle timeout, Admin-audited) and `GET/DELETE /api/v1/security/sessions[/{id}]` (session inventory and revocation, own account or any account as Admin). Enforcement included: password checks follow the configured policy, `mfaRequired` forces the TOTP challenge/enrolment flow, and idle sessions are closed server-side at refresh. Migration 016 seeds the policy at the exact prior behaviour; the OpenAPI contract documents all five operations. Identity suite 115/115 green.
