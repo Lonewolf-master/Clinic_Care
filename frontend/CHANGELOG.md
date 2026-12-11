@@ -17,6 +17,11 @@
 - Added a bilingual patient-registration tab using `POST /api/v1/PatientServices` and the current implementation's validated fields. It handles validation responses and possible duplicates, allowing selection of an existing record only; proceed-as-new, merge, and link actions are not offered.
 
 ### Fixed
+- Corrected the frontend API documentation to match the Gateway: Clinical / EMR and
+  Maternity / ANC are registered modules with operations in the unified OpenAPI
+  document, and the documentation no longer reports them as unregistered. Recorded
+  that Synchronization has no service implementation, and that PatientService's
+  patient-auth and patient-portal operations remain absent from the unified document.
 - Preserved the original registration submission through duplicate resolution, confirmed existing-record results by HTTP 200 and matching patient ID, treated HTTP 201 as a new record, and surfaced stale-selection conflicts.
 - Documented the Gateway rewrite from `/api/v1/PatientServices` to `/api/v1/patients`; patient-auth and patient-portal prefixes remain separate.
 - Preserved incoming `X-Forwarded-Proto` in `frontend/nginx.conf` when proxying `/api/`, `/health`, `/api-docs`, and `/docs/` to `api-gateway:8000` behind Caddy (`sslip.io`) or a Cloudflare Tunnel.
@@ -51,9 +56,13 @@
 
 - Real sign-in, session management, and permission-derived navigation require
   the approved Identity flow; choosing a portal does not grant authorization.
-- Clinical / EMR, Maternity / ANC, and Synchronization workflows remain
-  unavailable because their operations are not registered in the unified
-  Gateway contract.
+- Clinical / EMR and Maternity / ANC are now registered in the unified Gateway
+  contract; both were previously listed here as unregistered. Clinical
+  operations remain marked Proposed pending contract approval, and Maternity
+  operations are published only where `MATERNITY_SVC_URL` is set and are
+  conditional on open maternity decisions and feature flags. Synchronization
+  workflows remain unavailable because no sync service exists in the
+  repository, so nothing can be registered for them.
 - Proposed Identity and Appointment operations remain disabled until their
   implementation and authorization are confirmed.
 - Detailed clinical forms, cross-service workflows, notifications, and
