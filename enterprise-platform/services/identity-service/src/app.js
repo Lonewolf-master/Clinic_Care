@@ -7,6 +7,7 @@ import { requestLogger, silentLogger } from './logger.js';
 import { auditRoutes } from './routes/audit.js';
 import { authRoutes } from './routes/auth.js';
 import { internalRoutes } from './routes/internal.js';
+import { securityRoutes } from './routes/security.js';
 import { userRoutes } from './routes/users.js';
 
 /**
@@ -32,6 +33,7 @@ export function createApp(deps) {
 
   app.use('/api/v1/auth', authRoutes(deps));
   app.use('/api/v1/users', userRoutes(deps));
+  app.use('/api/v1/security', securityRoutes(deps));
   app.use('/api/v1/audit-logs', auditRoutes(deps));
   app.use('/api/v1/internal', internalRoutes(deps));
 

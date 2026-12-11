@@ -1263,6 +1263,179 @@ paths:
         '200': { $ref: '#/components/responses/Ready' }
         '503': { $ref: '#/components/responses/NotReady' }
 
+  /api/v1/security/policy:
+    get:
+      tags: [Security]
+      operationId: getSecurityPolicy
+      summary: Read the security policy in force
+      description: |
+        **Any authenticated staff member.** Returns the administrator-configurable security policy (FR-ADM-03/06,
+        FR-IDN-04): password rules (SRS-BRL-08 baseline by default), the 2FA enforcement flag, and the session idle
+        timeout in minutes (5–30, default 15). Clients use it to render password guidance and lock timers.
+      responses:
+        '200':
+          description: The security policy in force.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          minPasswordLength: { type: integer, minimum: 8, maximum: 64, example: 8 }
+                          requireUppercase: { type: boolean, example: true }
+                          requireLowercase: { type: boolean, example: false }
+                          requireDigit: { type: boolean, example: true }
+                          requireSpecial: { type: boolean, example: true }
+                          mfaRequired: { type: boolean, example: false }
+                          sessionIdleTimeoutMinutes: { type: integer, minimum: 5, maximum: 30, example: 15 }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+    put:
+      tags: [Security]
+      operationId: updateSecurityPolicy
+      summary: Update the security policy (Admin)
+      description: |
+        **ADMIN only. Changes state and is audited (`SECURITY_POLICY_CHANGED`).** Accepts any subset of the policy
+        fields. Ranges: `minPasswordLength` 8–64, `sessionIdleTimeoutMinutes` 5–30. At least one character-class rule
+        must remain enabled, and at least one field must be present. Returns the policy in force after the change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                minPasswordLength: { type: integer, minimum: 8, maximum: 64 }
+                requireUppercase: { type: boolean }
+                requireLowercase: { type: boolean }
+                requireDigit: { type: boolean }
+                requireSpecial: { type: boolean }
+                mfaRequired: { type: boolean }
+                sessionIdleTimeoutMinutes: { type: integer, minimum: 5, maximum: 30 }
+            example: { minPasswordLength: 12, sessionIdleTimeoutMinutes: 10 }
+      responses:
+        '200':
+          description: The security policy in force after the change.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data: { type: object }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /api/v1/security/sessions:
+    get:
+      tags: [Security]
+      operationId: listSessions
+      summary: List the refresh sessions of one account
+      description: |
+        **Authenticated.** Lists up to 50 sessions (newest first) with creation, expiry, last activity and status
+        (`ACTIVE` / `REVOKED` / `EXPIRED`). Defaults to the caller's own account; naming another `userId` requires
+        ADMIN. Token values are never returned.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Account to inspect; defaults to the caller. Another account requires ADMIN.
+      responses:
+        '200':
+          description: Session inventory for the account.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          userId: { type: string, format: uuid }
+                          items:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                sessionId: { type: string, format: uuid }
+                                activeRole: { type: string, example: ADMIN }
+                                createdAt: { type: string, format: date-time }
+                                expiresAt: { type: string, format: date-time }
+                                lastUsedAt: { type: string, format: date-time }
+                                status: { type: string, enum: [ACTIVE, REVOKED, EXPIRED] }
+                                revokeReason: { type: string, nullable: true, example: ADMIN_REVOKED }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Security]
+      operationId: revokeUserSessions
+      summary: Revoke every active session of one account (logout everywhere)
+      description: |
+        **Authenticated; another account requires ADMIN. Changes state and is audited (`SESSIONS_REVOKED`).**
+        Revokes every active refresh session of the target account (defaults to the caller) and returns how many
+        were revoked. Already-revoked sessions are left untouched.
+      parameters:
+        - name: userId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Account whose sessions are revoked; defaults to the caller. Another account requires ADMIN.
+      responses:
+        '200':
+          description: Number of sessions revoked.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          userId: { type: string, format: uuid }
+                          revokedSessions: { type: integer, example: 2 }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/security/sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+        description: Session id as listed by `GET /api/v1/security/sessions`.
+    delete:
+      tags: [Security]
+      operationId: revokeSession
+      summary: Revoke one session
+      description: |
+        **Authenticated; another account's session requires ADMIN. Changes state and is audited
+        (`SESSION_REVOKED`).** Ends the identified active session immediately: its refresh token is refused from
+        then on. Unknown or already-revoked ids return 404.
+      responses:
+        '200':
+          description: The session was revoked.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - properties:
+                      data:
+                        type: object
+                        properties:
+                          sessionId: { type: string, format: uuid }
+                          revoked: { type: boolean, example: true }
+        '401': { $ref: '#/components/responses/TokenInvalid' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
