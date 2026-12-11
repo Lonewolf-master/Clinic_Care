@@ -78,7 +78,7 @@ export const HOME_MODULES: ModuleCardDef[] = [
     name: { en: 'Clinical Management', fr: 'Gestion clinique' },
     description: { en: 'Manage consultations, diagnoses and clinical records', fr: 'Gérez consultations, diagnostics et dossiers cliniques' },
     access: { anyOf: ['VIEW_ENCOUNTER', 'CREATE_ENCOUNTER', 'WRITE_SOAP', 'RECORD_VITALS', 'MANAGE_DIAGNOSES', 'CREATE_PRESCRIPTION', 'CREATE_LAB_REQUEST', 'FINALISE_ENCOUNTER', 'UNLOCK_ENCOUNTER'] },
-    to: '/coming-soon/clinical',
+    to: '/portals/doctor/work/consultation',
   },
   {
     id: 'laboratory',
