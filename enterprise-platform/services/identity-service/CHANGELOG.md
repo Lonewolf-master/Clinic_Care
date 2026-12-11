@@ -3,6 +3,8 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Added
+- Backup & recovery monitor APIs (FR-ADM-08/11, NFR-REL-04): `GET /api/v1/backup/status` summarizes the posture — last successful/failed runs, RPO summary (target 60 min, `breached` past target or with no success), last verified backup and the most recent restore drill (RTO target 120 min). `GET /api/v1/backup/runs` and `GET /api/v1/backup/drills` page the histories; `POST /api/v1/backup/drills` (Admin, audited `RESTORE_DRILL_RECORDED`) records a Backup & Restore Drill with a **server-derived** `rtoMet` (`durationMinutes` ≤ 120). The backup agent reports each run via `POST /api/v1/internal/backups` (X-Internal-Token, audited `BACKUP_RECORDED`); destinations are validated labels only — never URIs, paths or credentials (AGENTS.md 5.1). Migration 017 adds `backup_runs` and `restore_drills`; the OpenAPI contract documents all five operations. Tests: new `test/backup.test.js` (7 cases); suite 122/122 green.
 ### Security / Fixed
 - Rebuilt password recovery around opaque challenge IDs, server-keyed six-digit OTP verification, delivery-before-challenge activation, per-user challenge serialization, public account-independent responses, post-commit attempt auditing, and trusted server configuration. Added migration 015 for delivery activation, one-active-challenge enforcement, and 2048-character avatar storage; aligned recovery OpenAPI and avatar validation.
 
