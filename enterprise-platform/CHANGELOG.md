@@ -61,7 +61,7 @@ All notable platform-wide changes and infrastructure updates will be documented 
 - Brevo sender email updated from `noreply@divinewisdomorima.com` to `divinewisdomorima@gmail.com` (verified single sender in Brevo) across `.env`, `.env.example`, `docker-compose.yml`, `test-brevo-delivery.js`, and documentation; production GitHub Actions variable `PROD_IDENTITY_BREVO_SENDER_EMAIL` must be updated to `divinewisdomorima@gmail.com` in the `production` environment.
 
 ### Fixed
-- docker-compose: the gateway gets `APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL` (the names `services.json` reads); with the old `*_SVC_URL` names it fell back to `localhost` inside Docker and could not reach any service.
+- docker-compose: the gateway gets `GATEWAY_APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL` (the names `services.json` reads); with the old `*_SVC_URL` names it fell back to `localhost` inside Docker and could not reach any service.
 - identity-, appointment- and pharmacy-service `package-lock.json` regenerated for the Vitest 4.1.12 bump, so `npm ci` (Dockerfiles, CI) no longer fails on a lock mismatch.
 
 ### Added

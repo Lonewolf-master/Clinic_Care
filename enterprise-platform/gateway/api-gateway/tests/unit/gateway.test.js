@@ -2,7 +2,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
-process.env.APPOINTMENT_SERVICE_URL = 'http://127.0.0.1:1';
+process.env.GATEWAY_APPOINTMENT_SERVICE_URL = 'http://127.0.0.1:1';
 const app = require('../../src/app');
 const routes = require('../../src/routes');
 const patientServiceConfig = require('../../src/config/services.json')
@@ -238,13 +238,13 @@ describe('API Gateway unit tests', () => {
 
   it('only registers AppointmentService when its API target is configured', () => {
     assert.equal(appointmentServiceConfig.requireTargetEnv, true);
-    assert.equal(exclusionReason(appointmentServiceConfig, {}), 'APPOINTMENT_SERVICE_URL is not set');
+    assert.equal(exclusionReason(appointmentServiceConfig, {}), 'GATEWAY_APPOINTMENT_SERVICE_URL is not set');
     assert.equal(exclusionReason(appointmentServiceConfig, {
-      APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
+      GATEWAY_APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
     }), null);
     assert.equal(loadRegisteredServices({}).some((service) => service.slug === 'appointment-service'), false);
     assert.equal(loadRegisteredServices({
-      APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
+      GATEWAY_APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
     }).some((service) => service.slug === 'appointment-service'), true);
   });
 
