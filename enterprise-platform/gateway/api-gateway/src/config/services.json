@@ -111,6 +111,7 @@
     "slug": "laboratory-service",
     "target": "http://localhost:3004",
     "targetEnv": "LABORATORY_SERVICE_URL",
+    "requireTargetEnv": true,
     "openApiPath": "/docs/openapi.json",
     "openApiFile": "../../../../services/laboratory-service/openapi/openapi.yaml",
     "swaggerServerUrl": "/",
