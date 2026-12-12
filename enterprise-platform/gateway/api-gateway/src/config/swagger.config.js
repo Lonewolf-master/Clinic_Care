@@ -8,8 +8,8 @@ const reported = new Set();
 
 /**
  * Why a registered service is left out of routing and of the published contract, or null when it is served:
- * - requireTargetEnv: only when its URL variable is set, so a stack that does not deploy it (docker-compose.prod.yml)
- *   neither advertises its operations nor proxies to a default localhost address;
+ * - requireTargetEnv: only when its URL variable is set, so a stack that does not deploy the service neither advertises
+ *   its operations nor proxies to a default localhost address;
  * - requireHttps: staff bearer tokens are forwarded only over https or to loopback, unless the deployment opts in to
  *   plain http on an isolated network through `allowHttpEnv`.
  */
