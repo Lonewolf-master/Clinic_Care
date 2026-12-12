@@ -10,8 +10,8 @@ export const MAX_RANGE_DAYS = 31;
  * Parses GET /api/appointments query params (INT-APT-02).
  *
  * - Doctor: doctorId is auto-filled from the JWT; asking for another doctor is 403.
- * - Nurse/Admin/Cashier: doctorId is required, except that Nurse/Admin may
- *   instead pass patientId (used by the check-in screen to find a patient's
+ * - Nurse/Cashier: doctorId is required; Nurse may instead pass patientId
+ *   (used by the check-in screen to find a patient's
  *   appointments — an addition to INT-APT-02, flagged for PO review).
  * - Either `date`, or `from` + `to` spanning at most 31 days inclusive.
  */
@@ -27,7 +27,7 @@ export function parseCalendarQuery(query, user) {
   }
   if (doctorId !== undefined && !isUuid(doctorId)) e.add('doctorId', 'must be a UUID');
   if (patientId !== undefined) {
-    if (![ROLES.NURSE, ROLES.ADMIN].includes(user.role)) e.add('patientId', 'filter is only available to Nurse and Admin');
+    if (user.role !== ROLES.NURSE) e.add('patientId', 'filter is only available to Nurse');
     else if (!isUuid(patientId)) e.add('patientId', 'must be a UUID');
   }
   if (!doctorId && !patientId) e.add('doctorId', 'is required');
@@ -85,14 +85,20 @@ export async function listAppointments({ pool, patientClient }, filter, user, to
     params,
   );
 
-  const patients = rows.length
+  const patients = rows.length && user.role !== ROLES.CASHIER
     ? await patientClient.getPatientsByIds(rows.map((r) => r.patient_id), { token })
     : new Map();
-  // "reason — not shared outside clinical team" (§5.1): Cashiers do not see it.
-  const showReason = user.role !== ROLES.CASHIER;
 
   return rows.map((row) => {
     const a = toAppointment(row);
+    if (user.role === ROLES.CASHIER) {
+      return {
+        appointmentDate: a.appointmentDate,
+        timeSlot: a.timeSlot,
+        appointmentType: a.appointmentType,
+        status: a.status,
+      };
+    }
     return {
       appointmentId: a.appointmentId,
       patientId: a.patientId,
@@ -103,7 +109,7 @@ export async function listAppointments({ pool, patientClient }, filter, user, to
       appointmentType: a.appointmentType,
       status: a.status,
       isWalkIn: a.isWalkIn,
-      reason: showReason ? a.reason : null,
+      reason: a.reason,
     };
   });
 }

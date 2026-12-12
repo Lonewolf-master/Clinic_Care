@@ -261,14 +261,18 @@ describe('GET /api/appointments (INT-APT-02)', () => {
     expect(res.status).toBe(403);
   });
 
-  it('Cashier can view the calendar but not the clinical reason', async () => {
+  it('Cashier receives only appointment date, time, type, and status', async () => {
     await seed();
     const res = await calendar({ doctorId: doctor.doctorId, date: MONDAY }, { role: 'CASHIER' });
     expect(res.status).toBe(200);
-    expect(res.body.data.every((a) => a.reason === null)).toBe(true);
+    expect(res.body.data).toHaveLength(2);
+    for (const appointment of res.body.data) {
+      expect(Object.keys(appointment).sort()).toEqual(['appointmentDate', 'appointmentType', 'status', 'timeSlot']);
+    }
+    expect(JSON.stringify(res.body)).not.toMatch(/patientId|patientName|reason|doctorId|appointmentId/);
   });
 
-  it.each(['LABORATORY', 'PHARMACY'])('%s gets 403', async (role) => {
+  it.each(['ADMIN', 'LABORATORY', 'PHARMACY'])('%s gets 403', async (role) => {
     expect((await calendar({ doctorId: doctor.doctorId, date: MONDAY }, { role })).status).toBe(403);
   });
 

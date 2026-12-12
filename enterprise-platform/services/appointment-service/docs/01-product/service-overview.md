@@ -3,7 +3,7 @@
 **Module ID:** M2  
 **Service Name:** Appointment Service (`appointment-svc`)  
 **Database Schema:** `appointment_svc` (PostgreSQL — shared instance, private schema)  
-**Primary Users:** Nurses, Administrators, Doctors (and Cashier read-only calendar view per SRS)  
+**Primary Users:** Nurses, Administrators, Doctors, and Cashiers (minimal read-only calendar projection)
 **Clients:** 10-inch Android tablets and desktop/web browsers on the clinic LAN via API Gateway  
 
 ---
@@ -39,7 +39,7 @@ Module M2 is the front-door operational workflow for every patient visit at **Sa
 | Patient registration & identity data | **M1 — Patient Service** | M2 validates `patientId` (internal UUID) and searches patients via REST API; never registers new patients. |
 | User authentication, JWT & role management | **Identity Service / API Gateway** | M2 validates JWT claims and checks doctor existence/role via Identity API. |
 | Clinical consultation / EMR encounters | **M3 — Clinical Service** | M2 emits `appointment.checked_in` / `appointment.started` (`queue.consultation_started`) and consumes `encounter.finalised`. |
-| Billing & payments | **M6 — Billing Service** | Out of scope (Cashier only has read-only calendar view if enabled per `OD-M2-18`). |
+| Billing & payments | **M6 — Billing Service** | Out of scope (Cashier has read-only calendar access with the approved minimal field projection). |
 | ANC-specific maternity scheduling | **M7 — Maternity Service** | Out of scope (`appointmentType = "ANC"` exists in catalogue, maternity workflow lives in M7). |
 | Analytics & reporting dashboards | **M8 — Reporting Service** | M2 emits `appointment.completed` and exposes/retains no-show & queue history. |
 | SMS gateway integration & delivery | **M10 — Notification Service** | M2 publishes events only; M10 owns provider credentials, dispatch, retries, and delivery logs. |
@@ -53,14 +53,14 @@ The consolidated specification (`CC-M2-CONS-v1.1` §2.1) and developer spec (`CC
 
 | Action | NURSE | DOCTOR | ADMIN | CASHIER | LABORATORY | PHARMACY | Notes |
 |---|---|---|---|---|---|---|---|
-| View appointment calendar / daily schedule | ✓ | ✓ *(own)* | ✓ | ✓ *(view only)* | ✗ | ✗ | Cashier field visibility requires confirmation (`OD-M2-18`). Doctor defaults to own schedule. |
+| View appointment calendar / daily schedule | ✓ | ✓ *(own)* | ✗ | ✓ *(operational fields only)* | ✗ | ✗ | Cashier sees date, time, type, and status only; Admin calendar access is excluded. Doctor defaults to own schedule. |
 | Book appointment | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | — |
 | Reschedule / Modify appointment | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | Added in `CC-M2-CONS-v1.1` (`CMP-APT-003`). |
 | Cancel appointment | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | Requires mandatory reason. |
 | Mark no-show | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | Only after appointment time passes (`OD-M2-12`). |
-| Check in scheduled patient | ✓ | ✗ | ✓ *(SPEC)* / *TBD (CONS)* | ✗ | ✗ | ✗ | `SPEC` grants Admin; `CONS` notes FRS gives Nurse, SRS silent on Admin (`OD-M2-18`). |
-| Add walk-in to queue | ✓ | ✗ | ✓ *(SPEC)* | ✗ | ✗ | ✗ | Patient must exist in M1 first. |
-| View active queue | ✓ | ✓ *(own only)* | ✓ *(SPEC)* / *TBD (CONS)* | ✗ | ✗ | ✗ | `BR-APT-10` strictly forbids Doctor from viewing another doctor's queue (`403`). |
-| Call next / update queue status | ✓ *(CONS)* / ✗ *(SPEC)* | ✓ *(own queue)* | ✗ | ✗ | ✗ | ✗ | **Conflict (`OD-M2-18`):** `SPEC` restricts Call Next to Doctor only; `CONS` notes Nurse + Doctor can update queue status per FRS/SRS workflow. Confirm with PO. |
-| Cancel queue entry | ✓ | ✗ | ✓ *(override TBD)* | ✗ | ✗ | ✗ | `CMP-APT-010` grants Nurse; `SPEC §5.2` notes Admin override for `IN_PROGRESS`. |
+| Check in scheduled patient | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | Admin grant retained by explicit approval (`OD-M2-18`). |
+| Add walk-in to queue | ✓ | ✗ | ✓ | ✗ | ✗ | ✗ | Patient must exist in M1 first; Admin grant retained by explicit approval. |
+| View active queue | ✓ | ✓ *(own only)* | ✓ *(any doctor)* | ✗ | ✗ | ✗ | Admin queue visibility is a narrow approved exception; Doctor cannot view another doctor's queue (`403`). |
+| Call next / start consultation | ✗ | ✓ *(own queue)* | ✗ | ✗ | ✗ | ✗ | Doctor only. |
+| Cancel queue entry | ✓ *(WAITING only)* | ✗ | ✗ | ✗ | ✗ | ✗ | Admin cannot cancel queue entries or override in-progress work. |
 | Configure working hours / slots / closures | ✗ | ✗ | ✓ | ✗ | ✗ | ✗ | Global clinic config in v1.0; per-doctor config open under `OD-M2-15`. |

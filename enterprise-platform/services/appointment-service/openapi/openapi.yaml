@@ -115,13 +115,15 @@ paths:
         doctor's (or one patient's) appointments.
 
         - **Who:** Doctor (own schedule only — `doctorId` is filled from the token; another doctor's id is `403`),
-          Nurse, Admin, Cashier (`reason` is always `null` for Cashier — not shared outside the clinical team).
-        - **Filters:** `doctorId` (required except: Doctor, or Nurse/Admin using `patientId`), `date` **or** `from`+`to`,
+          Nurse, and Cashier. The default Admin profile does not grant calendar access.
+        - **Filters:** `doctorId` (required except: Doctor, or Nurse using `patientId`), `date` **or** `from`+`to`,
           optional comma-separated `status`.
-        - `patientName` comes from the Patient Service; `null` if that lookup fails.
+        - Cashier receives only `appointmentDate`, `timeSlot`, `appointmentType`, and `status`; the service does not
+          request Patient Service details for Cashier. Doctor/Nurse receive the full appointment projection, including
+          patient name (`null` if that lookup fails), and the clinical reason.
       parameters:
-        - { name: doctorId, in: query, schema: { type: string, format: uuid }, description: Required for Nurse/Admin/Cashier unless patientId is given. Ignored for Doctor. }
-        - { name: patientId, in: query, schema: { type: string, format: uuid }, description: Nurse/Admin only (check-in lookup). }
+        - { name: doctorId, in: query, schema: { type: string, format: uuid }, description: Required for Nurse/Cashier unless patientId is given. Ignored for Doctor. }
+        - { name: patientId, in: query, schema: { type: string, format: uuid }, description: Nurse only (check-in lookup). }
         - { name: date, in: query, schema: { type: string, format: date }, example: '2027-01-11', description: One day. Use either date or from/to. }
         - { name: from, in: query, schema: { type: string, format: date }, description: Range start (inclusive). }
         - { name: to, in: query, schema: { type: string, format: date }, description: Range end (inclusive); at most 31 days after from. }
@@ -138,7 +140,12 @@ paths:
                 allOf:
                   - $ref: '#/components/schemas/Success'
                   - properties:
-                      data: { type: array, items: { $ref: '#/components/schemas/CalendarAppointment' } }
+                      data:
+                        type: array
+                        items:
+                          oneOf:
+                            - { $ref: '#/components/schemas/CalendarAppointment' }
+                            - { $ref: '#/components/schemas/CashierCalendarAppointment' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -379,7 +386,8 @@ paths:
         Read-only. Non-cancelled queue entries ordered by position. Patient names are shortened for shared screens
         ("Ngwa Miracleanne Fomunyam" → "Ngwa M."). `estimatedWaitMinutes` = average wait of patients already called today
         (or the slot length before anyone is called) × place among those still waiting; 0 for anyone not waiting.
-        **Who:** Doctor (own queue; `doctorId` from token), Nurse, Admin.
+        **Who:** Doctor (own queue; `doctorId` from token), Nurse, Admin (any doctor; approved queue-view exception).
+        Admin may not call/start a queue entry, cancel a queue entry, or override in-progress work.
       parameters:
         - { name: doctorId, in: query, schema: { type: string, format: uuid }, description: Required for Nurse/Admin. }
         - { name: date, in: query, schema: { type: string, format: date }, description: Defaults to today (clinic time). }
@@ -402,14 +410,18 @@ paths:
     get:
       tags: [Queue]
       operationId: streamQueue
-      summary: Live queue change notifications (Server-Sent Events) [PROPOSED]
-      x-requirements: [CMP-APT-008, NFR ≤ 2 s queue refresh]
-      x-decision-status: proposed
+      summary: Live queue change notifications (Server-Sent Events)
+      x-requirements: [CMP-APT-008, OD-M2-16, NFR ≤ 2 s queue refresh]
+      x-decision-status: approved
       description: |
         Keeps the connection open and sends a `queue.updated` SSE message whenever the doctor's queue changes for that
         day (`data: {"reason":"checked_in"|"walk_in"|"called"|"started"|"cancelled"|"completed"}`). Clients re-fetch
-        `GET /queue`. Same access rules and parameters as `GET /queue`. Swagger UI cannot display a stream; use curl or
-        a browser EventSource.
+        `GET /queue`. Requires the same bearer token and filters as `GET /queue`; Doctor may subscribe only to their own
+        queue, while Nurse/Admin may select any doctor. The default Admin profile does not grant calendar reads or
+        queue progression/cancellation. The client targets queue updates within 2 seconds and retains manual refresh
+        when the stream is unavailable. The stream hub is process-local; multi-replica deployments need a shared
+        channel. Swagger UI cannot display a stream; authenticated clients should use Fetch streaming (EventSource
+        cannot attach the required bearer header).
       parameters:
         - { name: doctorId, in: query, schema: { type: string, format: uuid } }
         - { name: date, in: query, schema: { type: string, format: date } }
@@ -827,6 +839,7 @@ components:
         confirmDuplicate: { type: boolean, default: false, description: Book despite a same-day appointment (WARN mode only). }
     CalendarAppointment:
       type: object
+      required: [appointmentId]
       properties:
         appointmentId: { type: string, format: uuid }
         patientId: { type: string, format: uuid }
@@ -838,6 +851,16 @@ components:
         status: { type: string, enum: [SCHEDULED, CHECKED_IN, IN_PROGRESS, COMPLETED, CANCELLED, NO_SHOW] }
         isWalkIn: { type: boolean }
         reason: { type: string, nullable: true }
+    CashierCalendarAppointment:
+      type: object
+      description: Minimal calendar projection; contains no patient, doctor, appointment ID, walk-in flag, or clinical reason.
+      required: [appointmentDate, timeSlot, appointmentType, status]
+      additionalProperties: false
+      properties:
+        appointmentDate: { type: string, format: date }
+        timeSlot: { type: string, example: '09:00' }
+        appointmentType: { type: string }
+        status: { type: string, enum: [SCHEDULED, CHECKED_IN, IN_PROGRESS, COMPLETED, CANCELLED, NO_SHOW] }
     QueueRow:
       type: object
       properties:

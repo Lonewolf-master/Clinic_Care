@@ -4,7 +4,7 @@
 
 Per `CC-M2-SPEC-v1.0` §2.5, §5.2 and `CC-M2-CONS-v1.1` §6.2 & §13 (`OD-M2-17`), record immutable audit entries (never updated/deleted) for:
 - Appointment booked (`BOOKED`), rescheduled (`RESCHEDULED` — also in `appointment_history`), cancelled (`CANCELLED` + reason), checked in (`CHECKED_IN`), marked no-show (`NO_SHOW` — required by `FR-APT-05`), and completed (`COMPLETED`).
-- Queue entry created (`QUEUE_CREATED`), called (`QUEUE_CALLED`), consultation started (`QUEUE_STARTED`), cancelled (`QUEUE_CANCELLED`), and any Admin override (`ADMIN_OVERRIDE`).
+- Queue entry created (`QUEUE_CREATED`), called (`QUEUE_CALLED`), consultation started (`QUEUE_STARTED`), or cancelled (`QUEUE_CANCELLED`). Admin queue overrides are not permitted under approved `OD-M2-18`.
 - Schedule configuration changes (`SCHEDULE_CONFIG_UPDATED` + `updatedBy` + `updatedAt`).
 
 **Audit Fields:** `auditId`, `entityType`, `entityId`, `action`, `actorId` (JWT user), `actorRole`, `correlationId`, `metadata` (non-PHI JSON diff/reason), `createdAt`.

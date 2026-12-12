@@ -25,7 +25,7 @@ Consolidated from `CC-M2-CONS-v1.1` §6.2 & §6.3 and `CC-M2-SPEC-v1.0` §8.
 | **SRS-PERF-02** | Offline synchronization of a **100-operation batch** completes **≤ 60 seconds** on a **10 Mbps LAN** (within 5 min of reconnect per `FR-SYN-03`). | `SPEC §8.1`, `TC-APT-OFF-04` |
 | **NFR-REL-01** | Service availability **≥ 99.5%** during clinic operating hours (Mon–Sat). | `SPEC §8.2` |
 | **SRS-REL-02/03** | Server recovers within **5 minutes** after unexpected restart; committed transactions are durable (ACID). | `CONS §6.2` |
-| **Real-Time Queue Refresh** | Live queue updates visible across connected tablets without manual reload within **≤ 2 seconds** (`TC-APT-006`; numeric SLA open in `OD-M2-16`). | `SPEC §9.1`, `CONS §6.2` |
+| **Real-Time Queue Refresh** | Authenticated SSE notifications trigger queue refresh within **≤ 2 seconds** (`TC-APT-006`); manual refresh remains available during stream outage. | User-approved `OD-M2-16`, `SPEC §9.1`, `CONS §6.2` |
 
 ---
 

@@ -86,8 +86,9 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
       'IDENTITY_CREATE_USER', 'IDENTITY_VIEW_AUDIT', 'CONFIGURE_SCHEDULE', 'READ_SCHEDULE_CONFIG', 'VIEW_FORMULARY', 'MANAGE_FORMULARY',
       'VIEW_CATALOGUE', 'MANAGE_CATALOGUE', 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
       'REPORT_DASHBOARD', 'REPORT_FINANCIAL_REVENUE', 'REPORT_WAIT_TIMES', 'deactivate',
+      'VIEW_QUEUE', 'CHECK_IN', 'ADD_WALK_IN',
     ]));
-    for (const clinical of ['VIEW_INVENTORY', 'VIEW_PRESCRIPTIONS', 'VIEW_LAB_REQUESTS', 'VIEW_QUEUE', 'BOOK_APPOINTMENT', 'get', 'search', 'BILLING_GET_INVOICE', 'RECORD_STOCK_MOVEMENT']) {
+    for (const clinical of ['VIEW_INVENTORY', 'VIEW_PRESCRIPTIONS', 'VIEW_LAB_REQUESTS', 'VIEW_CALENDAR', 'CALL_NEXT', 'CANCEL_QUEUE_ENTRY', 'BOOK_APPOINTMENT', 'get', 'search', 'BILLING_GET_INVOICE', 'RECORD_STOCK_MOVEMENT']) {
       expect(permissions).not.toContain(clinical);
     }
   });
@@ -241,6 +242,10 @@ describe('PUT /api/v1/users/{id}', () => {
     await pool.query(sql013.slice(sql013.indexOf('UPDATE users u')));
     const sql018 = readFileSync(new URL('../migrations/018_admin_patient_deactivation_permission.sql', import.meta.url), 'utf8');
     await pool.query(sql018.slice(sql018.indexOf('UPDATE users u')));
+    const sql019 = readFileSync(new URL('../migrations/019_admin_appointment_queue_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(sql019.slice(0, sql019.indexOf('UPDATE users u')));
+    await pool.query(sql019.slice(sql019.indexOf('UPDATE users u')));
+    await pool.query(sql019.slice(sql019.indexOf('UPDATE users u')));
     const after = (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [multi.user_id])).rows[0].permissions;
     expect([...after].sort()).toEqual([...effectivePermissions(['ADMIN', 'PHARMACY'], ['REPORT_PHARMACY'])].sort());
 
@@ -249,6 +254,29 @@ describe('PUT /api/v1/users/{id}', () => {
     expect((await as(adminToken).put(`/api/v1/users/${multi.user_id}`, { fullName: 'Admin Pharm Again' })).status).toBe(200);
     expect((await as(multiToken).get('/api/v1/users')).status).toBe(200); // still signed in
     expect(await auditRows(pool, 'ROLE_CHANGED')).toHaveLength(0);
+  });
+
+  it('migration 019 adds only approved Admin appointment permissions and preserves denials', async () => {
+    const olderAdmin = await createUser(pool, { username: 'admin_older_bundle', role: 'ADMIN' });
+    await pool.query(
+      `UPDATE users SET permissions = array_remove(array_remove(array_remove(permissions, 'VIEW_QUEUE'), 'CHECK_IN'), 'ADD_WALK_IN'),
+        denied_permissions = ARRAY['VIEW_QUEUE'] WHERE user_id = $1`,
+      [olderAdmin.user_id],
+    );
+    const migration = readFileSync(new URL('../migrations/019_admin_appointment_queue_permissions.sql', import.meta.url), 'utf8');
+    await pool.query(migration.slice(0, migration.indexOf('UPDATE users u')));
+    await pool.query(migration.slice(migration.indexOf('UPDATE users u')));
+    await pool.query(migration.slice(migration.indexOf('UPDATE users u')));
+
+    const stored = (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [olderAdmin.user_id])).rows[0].permissions;
+    expect(stored).not.toContain('VIEW_QUEUE');
+    expect(stored).toEqual(expect.arrayContaining(['CHECK_IN', 'ADD_WALK_IN']));
+    const legacy = await pool.query(
+      `INSERT INTO users (username, password_hash, role, full_name)
+       VALUES ('legacy_admin_queue', 'x', 'ADMIN', 'Legacy Admin') RETURNING permissions`,
+    );
+    expect(legacy.rows[0].permissions).toEqual(expect.arrayContaining(['VIEW_QUEUE', 'CHECK_IN', 'ADD_WALK_IN']));
+    expect(legacy.rows[0].permissions).not.toContain('VIEW_CALENDAR');
   });
 
   it('clinical-svc grants: DOCTOR and NURSE get their clinical actions, ADMIN only unlock, RECEPTION none', () => {

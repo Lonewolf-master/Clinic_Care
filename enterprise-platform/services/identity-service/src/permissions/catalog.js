@@ -17,7 +17,7 @@ export const PERMISSIONS = Object.freeze([
   // can withhold it from specific administrators via deniedPermissions.
   ['IDENTITY_GRANT_HIGH_RISK', 'admin', adminRoles],
   ['BOOK_APPOINTMENT', 'nurse', ['NURSE', 'ADMIN']],
-  ['VIEW_CALENDAR', 'appointments', ['DOCTOR', 'NURSE', 'CASHIER', 'ADMIN']],
+  ['VIEW_CALENDAR', 'appointments', ['DOCTOR', 'NURSE', 'CASHIER']],
   ['CANCEL_APPOINTMENT', 'nurse', ['NURSE', 'ADMIN']],
   ['MODIFY_APPOINTMENT', 'nurse', ['NURSE', 'ADMIN']],
   ['VIEW_APPOINTMENT_HISTORY', 'appointments', ['DOCTOR', 'NURSE', 'ADMIN']],
@@ -106,12 +106,14 @@ const RECEPTION_PERMISSIONS = new Set([
  * screens need. Several codes are ADMIN-only in the services (MANAGE_FORMULARY, MANAGE_CATALOGUE, CONFIGURE_SCHEDULE,
  * tariffs, financial / wait-time reports), so no other profile can grant them. Patient-level data (appointments,
  * patient records, prescriptions, lab requests, invoices) is deliberately left out except for the approved
- * Admin-only patient deactivation correction, which requires a reason and grants no record-read access.
+ * queue/check-in/walk-in operational exception and the Admin-only patient deactivation correction. Admin
+ * calendar access remains excluded.
  * VIEW_INVENTORY is left out too: in pharmacy-svc it also opens per-drug stock movement history, which references
  * dispense records of prescriptions.
  */
 const ADMIN_SETUP_PERMISSIONS = [
   'READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE',
+  'VIEW_QUEUE', 'CHECK_IN', 'ADD_WALK_IN',
   'VIEW_FORMULARY', 'MANAGE_FORMULARY',
   'VIEW_CATALOGUE', 'MANAGE_CATALOGUE',
   'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',

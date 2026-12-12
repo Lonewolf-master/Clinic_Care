@@ -50,6 +50,12 @@ describe('API Gateway unit tests', () => {
         forwardedFor: req.headers['x-forwarded-for'] || null,
       });
     });
+    mockApp.get('/api/queue/stream', (req, res) => {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.flushHeaders();
+      res.write(`event: ready\ndata: ${req.headers.authorization || 'missing'}\n\n`);
+      setTimeout(() => res.end(), 10);
+    });
     mockApp.use((req, res) => {
       res.json({ path: req.originalUrl, authorization: req.headers.authorization || null });
     });
@@ -344,6 +350,19 @@ describe('API Gateway unit tests', () => {
       assert.equal(response.status, 200);
       assert.equal(body.path, expectedPath);
     }
+  });
+
+  it('streams authenticated Appointment queue events through the Gateway without buffering', async () => {
+    const response = await fetch(`${appointmentGatewayBaseUrl}/api/v1/queue/stream?doctorId=doctor-1`, {
+      headers: { Authorization: 'Bearer queue-stream-test' },
+    });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    const reader = response.body.getReader();
+    const { value, done } = await reader.read();
+    assert.equal(done, false);
+    assert.match(new TextDecoder().decode(value), /event: ready\ndata: Bearer queue-stream-test/);
+    await reader.cancel();
   });
 
   it('proxies Identity security and backup operations unchanged', async () => {

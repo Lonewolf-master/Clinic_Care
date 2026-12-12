@@ -87,14 +87,14 @@ self-service screens are a separate follow-up, not a missing staff workflow.
 - [x] Reconcile the audited endpoint families with the action catalogue and workspace components.
 - [x] Patient UI: individual patient detail; permission-gated photo read/upload; user-triggered barcode; preserve existing search, registration, and history workflows.
 - [x] PatientService paths previously awaiting scope: Nurse manual JSON batch synchronization via `offlineSync`; Admin-only patient deactivation with a required reason. The Admin permission grants no patient search/read access. The manual sync form does not add offline capture, local storage, or queue/replay.
-- [x] Appointment UI: appointment history and no-show actions; preserve the on-demand queue and existing appointment/queue actions.
+- [x] Appointment UI: appointment history and no-show actions; dedicated day/week/month calendar and ordered queue views; approved authenticated SSE updates with manual-refresh fallback; Cashier privacy projection; and approved Admin queue/check-in/walk-in access.
 - [x] Clinical UI: encounter detail, ICD-10 search, diagnosis add/remove, and encounter actions. Encounter detail includes diagnoses; there is no separate diagnosis-detail operation.
 - [x] Laboratory UI: individual request detail/status, test detail/deactivation, and result/report workflows.
 - [x] Pharmacy UI: categories, medicine detail/update, stock adjustment, movement history, prescription detail/cancellation, and dispensing.
 - [x] Billing UI: invoice detail/items, payment recording, and tariff management were already implemented in the Cashier workspace.
 - [x] Identity UI: individual-user detail/update, invitation resend, confirmed password reset, and individual session revocation. JWKS is machine-facing; role switching is not used by the permission-aggregated dashboard.
 - [x] Reporting UI: role-gated clinical attendance/morbidity, laboratory turnaround, pharmacy operations, revenue, and report export.
-- [x] Classify deliberate absences: MFA reset remains unresolved; account unlock only clears deprecated lock fields; notification detail/retry/stats/templates remain proposal-only; live queue streaming and schedule configuration remain decision-gated; management reports remain inaccessible while the Management profile is disabled; internal/service-event routes are not staff workflows.
+- [x] Classify deliberate absences: MFA reset remains unresolved; account unlock only clears deprecated lock fields; notification detail/retry/stats/templates remain proposal-only; schedule configuration remains decision-gated; management reports remain inaccessible while the Management profile is disabled; internal/service-event routes are not staff workflows.
 - [x] Confirm existing Admin Security and Backup monitors cover the relevant admin operations.
 - [x] Record that patient-authentication and patient-portal APIs are Gateway-published but patient-facing UI is outside this staff-only P1.
 - [x] Use existing authenticated API utilities, OpenAPI schemas, permission gates, write confirmations, and purpose-built typed flows for photo/barcode/report operations.
@@ -103,6 +103,7 @@ self-service screens are a separate follow-up, not a missing staff workflow.
 - [x] Follow-up PatientService staff workflow validation: 13/13 focused tests across ActionWorkflow, PortalPages, and IdentityPortal; Identity user/permission tests 29/29; frontend lint and production build passed.
 - [x] Synchronize frontend API reference, architecture README, and changelog with the verified staff UI and intentional omissions.
 - [x] Improve Admin account creation and access editing: keep the form in People & access, organize profile/permission choices, make activation delivery explicit, and provide secure manual-link handoff when delivery is unavailable.
+- [x] Resolve approved Appointment OD-M2-14/16/18 decisions across service authorization, Identity Admin grants, dedicated staff views, OpenAPI, documentation, and regression tests.
 
 ## P1: Validate Compose and deployment configuration
 

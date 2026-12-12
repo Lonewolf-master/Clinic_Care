@@ -94,6 +94,13 @@ describe('PUT /api/appointments/{id}/checkin (INT-APT-03)', () => {
     expect(res.body.error.code).toBe('INVALID_STATUS_TRANSITION');
   });
 
+  it('allows Admin check-in under the approved role scope', async () => {
+    const { appointmentId } = await seedAppointment();
+    const res = await checkIn(appointmentId, await bearer({ role: 'ADMIN' }));
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('CHECKED_IN');
+  });
+
   it('rejects checking in on a day other than the appointment date', async () => {
     const { appointmentId } = await seedAppointment({ date: addDays(TODAY, 3) });
     const res = await checkIn(appointmentId);
@@ -177,6 +184,15 @@ describe('POST /api/queue/walk-in (INT-APT-07)', () => {
     const res = await walkIn({ patientId: patient.patientId, doctorId: doctor.doctorId, appointmentType: 'OPD' }, doctorAuth);
     expect(res.status).toBe(403);
   });
+
+  it('allows Admin walk-in creation under the approved role scope', async () => {
+    const patient = ctx.patientClient.add();
+    const res = await walkIn(
+      { patientId: patient.patientId, doctorId: doctor.doctorId, appointmentType: 'OPD' },
+      await bearer({ role: 'ADMIN' }),
+    );
+    expect(res.status).toBe(201);
+  });
 });
 
 describe('GET /api/queue (INT-APT-04)', () => {
@@ -232,6 +248,14 @@ describe('GET /api/queue (INT-APT-04)', () => {
   it('requires doctorId for Nurse/Admin and rejects bad dates', async () => {
     expect((await getQueue({})).status).toBe(400);
     expect((await getQueue({ doctorId: doctor.doctorId, date: '2027-02-30' })).status).toBe(400);
+  });
+
+  it('allows Admin to view any queue without granting progression or cancellation', async () => {
+    const entry = await checkedIn();
+    const admin = await bearer({ role: 'ADMIN' });
+    expect((await getQueue({ doctorId: doctor.doctorId }, admin)).status).toBe(200);
+    expect((await call(entry.queueEntryId, admin)).status).toBe(403);
+    expect((await request(ctx.app).put(`/api/queue/${entry.queueEntryId}/cancel`).set('Authorization', admin).send({})).status).toBe(403);
   });
 
   it.each(['CASHIER', 'LABORATORY', 'PHARMACY'])('%s gets 403', async (role) => {

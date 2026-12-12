@@ -158,7 +158,7 @@ the authorization and validation authority for both writes.
 | PUT | `/api/v1/appointments/{id}/no-show` | Proposed: record that the patient did not come |
 | PUT | `/api/v1/appointments/{id}/checkin` | Check a scheduled patient in and add them to the queue |
 | GET | `/api/v1/queue` | Retrieve the queue snapshot for a clinic day |
-| GET | `/api/v1/queue/stream` | Proposed: live queue change notifications (Server-Sent Events) |
+| GET | `/api/v1/queue/stream` | Authenticated live queue change notifications (Server-Sent Events) |
 | POST | `/api/v1/queue/walk-in` | Proposed: add a walk-in patient to today's queue |
 | PUT | `/api/v1/queue/{queueEntryId}/call` | Proposed: call the patient (call next) |
 | PUT | `/api/v1/queue/{queueEntryId}/start` | Proposed: start the consultation of a called patient |
@@ -168,10 +168,19 @@ the authorization and validation authority for both writes.
 
 Appointment history and no-show actions are attached to the doctor and nurse
 workspaces and gated by `VIEW_APPOINTMENT_HISTORY` and `MARK_NO_SHOW`. The
-queue stream remains unattached: its contract is still proposed and the
-real-time refresh decision (OD-M2-16) is unresolved. The current queue workflow
-uses an authenticated on-demand snapshot. Schedule-config is not exposed as a
-staff workflow while OD-M2-15 and the schedule operations remain proposed.
+queue view subscribes to the approved authenticated SSE stream after its first
+snapshot and re-fetches when changes arrive; it keeps manual refresh available
+when streaming is unavailable. The stream is process-local, so multi-replica
+deployments require a shared channel. Schedule-config is not exposed as a staff
+workflow while OD-M2-15 and the schedule operations remain proposed.
+The appointment and queue read actions use dedicated staff-facing views. The
+calendar requests a single `date` for day view or a bounded `from`/`to` range
+for week/month views, with an optional status and the required provider ID for
+non-Doctor users. Cashier sees only date, time, appointment type, and status;
+Admin calendar access remains excluded. The queue page requests one clinic
+date, shows an ordered snapshot, and refreshes automatically while connected.
+Admin may view any queue and retain check-in/walk-in actions, but cannot
+progress or cancel queue entries.
 
 ### M3 — Clinical / EMR
 
@@ -404,7 +413,7 @@ permission is correct.
 | Unique unified Gateway path templates | 117 |
 | Public service operations in the Gateway contract | 135 |
 | Unique public business API path templates | 114 |
-| Public business paths with a frontend action/request reference | 97 |
+| Public business paths with a frontend action/request reference | 98 |
 | Public business paths without a frontend reference | 17 |
 
 The unified Gateway total is 135 service operations plus its three health
@@ -415,13 +424,13 @@ proposal-only Notification operations. The 135 published service operations
 match implemented Express routes in the contract suite; this is not a runtime
 health or domain-approval assertion.
 
-The 17 public business paths without a frontend reference are:
+The 16 public business paths without a frontend reference are:
 
 | Classification | Path templates |
 |---|---|
 | Patient-facing; outside the approved staff-only UI scope (9) | `/api/v1/patient-auth/register`, `/api/v1/patient-auth/login`, `/api/v1/patient-auth/otp/request`, `/api/v1/patient-auth/otp/verify`, `/api/v1/patient-auth/password/reset`, `/api/v1/patient-auth/refresh`, `/api/v1/patient-auth/logout`, `/api/v1/patient-portal/me`, `/api/v1/patient-portal/me/photo` |
 | Machine-facing, deprecated, or awaiting Identity decision (4) | `/api/v1/auth/jwks`, `/api/v1/auth/switch-role`, `/api/v1/users/{id}/unlock`, `/api/v1/users/{id}/reset-mfa` |
-| Decision- or feature-gated (4) | `/api/v1/queue/stream`, `/api/v1/schedule-config`, `/api/v1/maternity/pregnancies/{pregnancyId}/schedule/recalculate`, `/api/v1/maternity/labour-episodes/{labourEpisodeId}/partograph/print` |
+| Decision- or feature-gated (3) | `/api/v1/schedule-config`, `/api/v1/maternity/pregnancies/{pregnancyId}/schedule/recalculate`, `/api/v1/maternity/labour-episodes/{labourEpisodeId}/partograph/print` |
 Actor/permission completeness remains a separate open audit; this inventory
 does not classify every attached operation as Admin-only or establish its
 authorization policy. The two PatientService workflows are now attached under
@@ -455,9 +464,9 @@ The following are intentionally not presented as ordinary live staff actions:
 - Notification detail/retry/statistics/templates are proposal-only and are
   excluded from the Gateway contract. MFA reset remains unresolved; legacy
   account unlock only clears deprecated lock fields. JWKS is machine-facing.
-- Live queue streaming remains proposed under OD-M2-16; the staff queue uses an
-  on-demand snapshot. Schedule configuration remains decision-gated under
-  OD-M2-15. Management dashboard/wait-time workflows remain inaccessible while
+- Live queue streaming is approved under OD-M2-16; the staff queue subscribes to
+  authenticated SSE and retains manual refresh fallback. Schedule configuration
+  remains decision-gated under OD-M2-15. Management dashboard/wait-time workflows remain inaccessible while
   the Management profile is disabled.
 - Maternity schedule recalculation is blocked by OD-MAT-03; printable
   partographs depend on the approved template under OD-MAT-06. Internal,

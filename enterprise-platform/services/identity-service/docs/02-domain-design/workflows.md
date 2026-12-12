@@ -46,7 +46,7 @@ sequenceDiagram
 3. The user opens the link, enters and confirms a password in the frontend, then submits `POST /api/v1/auth/activate`. The backend accepts only the token and password, marks the link consumed and activates the account. Activation does not sign the user in; the user then visits the login page.
 4. The Admin may combine role profiles and remove individual actions from their union. The Admin cannot add actions outside the selected profiles. Signed `permissions` and `deniedPermissions` claims are enforced by each Gateway-registered owning service in addition to its existing role and object-level checks.
 5. Profile/action changes and deactivation revoke refresh sessions and invalidate access tokens carrying superseded grants. User and invitation transitions are written to the append-only audit log.
-6. The default ADMIN profile includes the PatientService `deactivate` correction code (migration 018) by explicit user approval; it does not include patient search or read access. An Admin must supply a reason, and PatientService enforces the Admin role and permission.
+6. The default ADMIN profile includes the PatientService `deactivate` correction code (migration 018) and the explicitly approved Appointment Service codes `VIEW_QUEUE`, `CHECK_IN`, and `ADD_WALK_IN` (migration 019). It does not include patient search/read or appointment-calendar access. Appointment Service enforces the role-specific limits: Admin may view any queue and check in/add walk-ins, but cannot call/start, cancel queue entries, or override in-progress work.
 
 ---
 

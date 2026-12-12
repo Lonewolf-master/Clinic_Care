@@ -4,6 +4,7 @@ All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
 ### Changed
+- Corrected the operations configuration reference to match runtime settings: `LAB_PHI_ENCRYPTION_KEY` is a required 32-byte hex/Base64 key, `JWKS_URL` points to Identity, and `JWT_SECRET` is for local tests only. Host-run mapping is documented in the platform README; no secret placeholder was added to `.env.example`. Documentation reviewed against `src/config.js` and `src/crypto/secret-box.js`; `git diff --check` passed.
 - `lab.result.validated.v1` is now also delivered to clinical-svc (`POST {CLINICAL_SVC_URL}/api/v1/internal/events`, FR-CLN-08)
   besides the Notification Service. New optional env var `CLINICAL_SVC_URL` (empty → not sent there). An event with several
   consumers is PUBLISHED only once every configured consumer accepted it; a retry resends to all (consumers deduplicate by eventId).
