@@ -220,7 +220,7 @@ The following decisions require explicit Product Owner and Architectural sign-of
 ### Deployment Safeguards
 1. **IPAM Collision Prevention:** Static container IP allocations removed; containers communicate dynamically over `clinic-internal` Docker network.
 2. **Host Port Bindings:** Host port bindings removed for internal microservices; internal routing managed through Caddy (`80`/`443`) to Gateway (`8000`) and Frontend (`8080`).
-3. **Gateway Service URLs:** Proxy targets in Gateway are specified via `GATEWAY_APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL`, etc., avoiding internal `localhost` resolution failures.
+3. **Gateway Service URLs:** Proxy targets in Gateway are specified via `APPOINTMENT_SERVICE_URL`, `IDENTITY_SERVICE_URL`, `PHARMACY_SERVICE_URL`, etc., avoiding internal `localhost` resolution failures. The host-run `enterprise-platform/.env` template prefixes Gateway settings with `GATEWAY_`; `run-all.js` removes that prefix before starting the Gateway.
 
 ---
 

@@ -19,7 +19,7 @@ check_contract() {
   local target_configured="$1"
   local -a docker_args=(--detach --publish 127.0.0.1::8000)
   if [[ "$target_configured" == true ]]; then
-    docker_args+=(--env GATEWAY_APPOINTMENT_SERVICE_URL=http://127.0.0.1:1)
+    docker_args+=(--env APPOINTMENT_SERVICE_URL=http://127.0.0.1:1)
   fi
   container_id="$(docker run "${docker_args[@]}" "$image")"
   local published_port

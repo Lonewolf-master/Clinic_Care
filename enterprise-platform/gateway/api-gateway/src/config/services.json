@@ -4,7 +4,7 @@
     "module": "M2 — Appointment & Queue",
     "slug": "appointment-service",
     "target": "http://localhost:3001",
-    "targetEnv": "GATEWAY_APPOINTMENT_SERVICE_URL",
+    "targetEnv": "APPOINTMENT_SERVICE_URL",
     "requireTargetEnv": true,
     "openApiPath": "/docs/openapi.json",
     "openApiFile": "../../../../services/appointment-service/openapi/openapi.yaml",

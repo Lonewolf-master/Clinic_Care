@@ -50,7 +50,7 @@ reachable; Maternity is omitted unless `MATERNITY_SVC_URL` is set.
 | Module | Public Gateway prefix(es) | Target variable | Upstream path behavior |
 |---|---|---|---|
 | M1 Patient Management | `/api/v1/PatientServices`, `/api/v1/patient-auth`, `/api/v1/patient-portal` | `PATIENT_SERVICE_URL` | Staff `/PatientServices` is rewritten to `/api/v1/patients`; auth and portal prefixes pass through unchanged. |
-| M2 Appointment & Queue | `/api/v1/appointments`, `/api/v1/queue`, `/api/v1/schedule-config` | `GATEWAY_APPOINTMENT_SERVICE_URL` | `/api/v1` is rewritten to `/api`. |
+| M2 Appointment & Queue | `/api/v1/appointments`, `/api/v1/queue`, `/api/v1/schedule-config` | `APPOINTMENT_SERVICE_URL` | `/api/v1` is rewritten to `/api`. |
 | M3 Clinical / EMR | `/api/v1/encounters`, `/api/v1/icd10` | `CLINICAL_SERVICE_URL` | Passed through unchanged. |
 | M4 Laboratory | `/api/v1/test-catalogue`, `/api/v1/lab-requests` | `LABORATORY_SERVICE_URL` | Passed through unchanged. |
 | M5 Pharmacy & Inventory | `/api/v1/drugs`, `/api/v1/inventory`, `/api/v1/prescriptions` | `PHARMACY_SERVICE_URL` | Passed through unchanged. |
