@@ -508,7 +508,7 @@ export function AdminWorkspace({
   const [users, setUsers] = useState<Array<IdentityUser>>([]);
   const [profiles, setProfiles] = useState<Array<Profile>>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
-  const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string }>({ username: '', fullName: '' });
+  const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string; deliveryChannel?: 'EMAIL' | 'SMS' | 'WHATSAPP' }>({ username: '', fullName: '', deliveryChannel: 'EMAIL' });
   const [editingUser, setEditingUser] = useState<IdentityUser | null>(null);
   const [invite, setInvite] = useState<{ invitation?: { activationUrl?: string } }>({});
   const [loading, setLoading] = useState(false);
@@ -631,7 +631,7 @@ export function AdminWorkspace({
 
   const startCreate = () => {
     setEditingUser(null);
-    setForm({ username: '', fullName: '', email: '', phone: '' });
+    setForm({ username: '', fullName: '', email: '', phone: '', deliveryChannel: 'EMAIL' });
     setSelectedProfiles([]);
     setDeniedPermissions([]);
     setActiveTab('settings');
@@ -663,12 +663,12 @@ export function AdminWorkspace({
           fullName: form.fullName,
           email: form.email,
           phone: form.phone,
-          deliveryChannel: form.email ? 'EMAIL' : 'SMS',
+          deliveryChannel: form.deliveryChannel,
           profiles: selectedProfiles,
           deniedPermissions,
         }, undefined, 'POST');
         setNotice('Staff account created successfully.');
-        setForm({ username: '', fullName: '', email: '', phone: '' });
+        setForm({ username: '', fullName: '', email: '', phone: '', deliveryChannel: 'EMAIL' });
         loadUsers(userPagination.page);
       }
     } catch (requestError) {
@@ -968,6 +968,13 @@ export function AdminWorkspace({
             <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
             <label><span>Email</span><input type="email" value={form.email ?? ''} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
             <label><span>Phone</span><input value={form.phone ?? ''} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} /></label>
+            <label><span>Delivery channel</span>
+              <select value={form.deliveryChannel} onChange={(event) => setForm((current) => ({ ...current, deliveryChannel: event.target.value as 'EMAIL' | 'SMS' | 'WHATSAPP' }))}>
+                <option value="EMAIL">Email</option>
+                <option value="SMS">SMS</option>
+                <option value="WHATSAPP">WhatsApp</option>
+              </select>
+            </label>
             <fieldset><legend>Profiles</legend>{profiles.map((profile) => (
               <label key={profile.id}><input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} /> {profile.name}</label>
             ))}</fieldset>

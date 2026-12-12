@@ -740,7 +740,7 @@ paths:
                 activeRole: { $ref: '#/components/schemas/Role' }
                 email: { type: string, format: email, nullable: true }
                 phone: { type: string, nullable: false, description: 'Required for every staff account because SMS or follow-up verification may use this number.' }
-                deliveryChannel: { type: string, enum: [EMAIL, SMS] }
+                deliveryChannel: { type: string, enum: [EMAIL, SMS, WHATSAPP] }
                 deniedPermissions: { type: array, items: { type: string } }
             example: { username: nurse_bih, fullName: Bih Example, profiles: [RECEPTION], email: bih@example.org, phone: '+237650000001', deliveryChannel: EMAIL }
       responses:
@@ -863,7 +863,7 @@ paths:
               type: object
               required: [deliveryChannel]
               properties:
-                deliveryChannel: { type: string, enum: [EMAIL, SMS] }
+                deliveryChannel: { type: string, enum: [EMAIL, SMS, WHATSAPP] }
       responses:
         '200':
           description: Invitation reissued.
