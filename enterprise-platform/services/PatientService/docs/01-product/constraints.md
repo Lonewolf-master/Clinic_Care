@@ -19,7 +19,7 @@
 
 - Downstream history is read through an adapter stub. Partial availability is reported but category-level paging is not provided.
 - OTP notification is not integrated with a real SMS provider.
-- Outbox delivery uses an in-process event emitter, not a durable external broker.
+- Outbox delivery uses HTTP as an interim transport; PatientService has no approved consumer mappings, so emitted events are marked `UNROUTED`. Asynchronous broker selection remains open.
 - The service returns barcode data, not a printable card or barcode image.
 - Offline sync accepts server-side batches only; no offline client application/storage is included.
 - EJS pages are served by this service, differing from the separated React app layout proposed by the broader technical specification.

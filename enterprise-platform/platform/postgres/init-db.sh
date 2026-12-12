@@ -112,13 +112,8 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<EO
   GRANT SELECT ON public.schema_migrations TO ${runtime_role};
 EOSQL
 
-# Seed migrations run as the shared migration role so it owns the seed
-# objects (later migrations may alter them) and the default privileges above
-# grant the shared runtime role access automatically. They are skipped when
-# their marker tables already exist so the script can be re-run safely.
-if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT to_regclass('public.billing_service_tariffs')" | grep -q billing_service_tariffs; then
-  psql -v ON_ERROR_STOP=1 --username "${migration_role}" --dbname "$POSTGRES_DB" -f /opt/migrations/billing/001_billing_core.sql
-fi
+# The Reporting read model is approved for the current production bootstrap.
+# Billing migration 001 remains proposed and must only be applied after formal review.
 if ! psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -t -A -c "SELECT to_regclass('public.reporting_event_inbox')" | grep -q reporting_event_inbox; then
   psql -v ON_ERROR_STOP=1 --username "${migration_role}" --dbname "$POSTGRES_DB" -f /opt/migrations/reporting/001_reporting_read_model.sql
 fi

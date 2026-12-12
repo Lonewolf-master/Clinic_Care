@@ -20,6 +20,13 @@ Base path: `/api/v1/patients`. All routes require a staff-realm Bearer token unl
 | `GET /:patientId/photo` | ADMIN, NURSE, DOCTOR | Download JPEG. |
 | `POST /offline-registrations` | ADMIN, NURSE | Sync 1–100 offline registration operations. |
 
+The frontend exposes an authenticated Nurse manual JSON submission form for
+`POST /offline-registrations`. It submits already prepared, ordered,
+idempotency-keyed operations and displays per-operation results; it does not
+provide offline capture, local storage, or queue/replay. The separate Admin
+deactivation correction is accessible only through the `deactivate` permission,
+requires a reason, and does not grant patient-record read access.
+
 The staff API requires JSON request bodies for JSON writes; photo upload is `image/jpeg`. Search defaults to page 1 and page size 20, capped by `SEARCH_MAX_PAGE_SIZE` (default 100). UUID search is additionally restricted to ADMIN/NURSE/DOCTOR.
 
 For staff routes, if the verified JWT contains `permissions`, the action must be listed; matching codes in `deniedPermissions` are denied. Both veto before role authorization. Old tokens without `permissions` retain role behavior; role mappings and object-level access remain unchanged.

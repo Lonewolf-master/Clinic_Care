@@ -44,9 +44,9 @@ describe('photo and portal APIs', () => {
     expect(profile.body.data.clinicId).toBe(created.body.data.clinicId);
     expect(profile.body.data).not.toHaveProperty('patientId');
   });
-  it('returns 503 for OTP delivery flows in production without a configured sender', async () => {
+  it('returns 503 for OTP delivery flows in all environments without a configured sender', async () => {
     const notifications = { isConfigured: false, async send() {} };
-    const { app } = await buildTestApp({ config: { nodeEnv: 'production' }, notifications });
+    const { app } = await buildTestApp({ config: { nodeEnv: 'development' }, notifications });
     const registration = { ...makeValidRegistration(), preferredLanguage: 'en', password: 'StrongPass42' };
     const responses = await Promise.all([
       request(app).post('/api/v1/patient-auth/register').send(registration),

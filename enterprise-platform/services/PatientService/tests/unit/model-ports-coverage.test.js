@@ -38,7 +38,11 @@ describe('database model ports', () => {
     await models.outboxEvent.markPublished('event-1', 'now');
     await models.outboxEvent.markFailed('event-1', 2, 'failure', true);
     const published = await models.outboxEvent.processPending(async () => {}, 10, 3);
-    expect(published).toEqual({ count: 1, deadEvents: [] });
+    expect(published).toEqual({ count: 1, deadEvents: [], failedEvents: [], unroutedEvents: [] });
+    const unrouted = await models.outboxEvent.processPending(async () => ({ unrouted: true, reason: 'NO_CONSUMER' }), 10, 3);
+    expect(unrouted.unroutedEvents).toEqual(['event-1']);
+    const retry = await models.outboxEvent.processPending(async () => { throw new Error('test failure'); }, 10, 3);
+    expect(retry.failedEvents).toEqual(['event-1']);
     const failed = await models.outboxEvent.processPending(async () => { throw new Error('test failure'); }, 10, 1);
     expect(failed.deadEvents).toEqual(['event-1']);
 

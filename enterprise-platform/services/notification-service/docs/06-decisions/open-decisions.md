@@ -1,6 +1,7 @@
 # Open Decisions — Notification Service
 
 - `[OPEN DECISION]` `OD-05` / `SRS-CON-08`: SMS gateway provider, contract, credentials, sender ID, callback and sandbox.
+- `[DECISION - USER CLARIFICATION]` Notification delivery stays disabled until provider, content and consent approvals exist. Accepted events are recorded with `deliveryStatus: DISABLED` and `deliveryReason: PROVIDER_NOT_CONFIGURED`; receiving an event is not a promise of dispatch.
 - `[OPEN DECISION]` `OD-NOT-01`: approve exact appointment SMS templates and permitted fields before dispatch. The user-approved content categories do not authorize an unreviewed fallback message.
 - `[DECISION - USER CLARIFICATION]` SMS may include appointment logistics, patient and doctor names, and clinic context. Exact templated wording and locale-specific formatting remain approval items.
 - `[OPEN DECISION]` `OD-NOT-02`: ANC reminder trigger/timing. FRS `FR-ANC-07` specifies a reminder 24 hours before a scheduled visit, while SRS `FR-NOT-03` also traces a reminder for a missed visit within 48 hours; ownership, trigger precedence and cancellation behavior require approval.

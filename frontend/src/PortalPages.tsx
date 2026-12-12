@@ -4,9 +4,11 @@ import type { ApiOperationEntry, OpenApiDocument } from './types';
 import { isProposedOperation } from './api';
 import { getPortal, type PortalAction } from './portals';
 import { PatientSearchPage } from './PatientSearch';
+import { PatientDetailPage } from './PatientDetail';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
 import { ActionWorkflowPage } from './ActionWorkflow';
+import { ReportExportPage } from './ReportExport';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -106,33 +108,47 @@ function requiredPermission(action: PortalAction): string | string[] | null {
   const { moduleId, method, path } = endpoint;
   if (moduleId === 'identity') return 'IDENTITY_LIST_USERS';
   if (moduleId === 'patients') {
+    if (path.endsWith('/offline-registrations')) return 'offlineSync';
+    if (path.includes('/photo')) return method === 'put' ? 'photoUpload' : 'photoDownload';
+    if (path.includes('/barcode')) return 'barcode';
     if (path.includes('/history')) return 'history';
+    if (path.endsWith('/deactivate')) return 'deactivate';
+    if (path.includes('/PatientServices/{patientId}') && method === 'get') return 'get';
     if (method === 'post') return 'register';
     if (method === 'put' || method === 'patch') return 'update';
     return 'search';
   }
   if (moduleId === 'appointments') {
+    if (path.includes('/history')) return 'VIEW_APPOINTMENT_HISTORY';
+    if (path.includes('/no-show')) return 'MARK_NO_SHOW';
     if (path.includes('/checkin')) return 'CHECK_IN';
+    if (path.includes('/queue') && path.endsWith('/call')) return 'CALL_NEXT';
+    if (path.includes('/queue') && path.endsWith('/start')) return 'CALL_NEXT';
+    if (path.includes('/queue') && path.endsWith('/cancel')) return 'CANCEL_QUEUE_ENTRY';
     if (path.includes('/cancel')) return 'CANCEL_APPOINTMENT';
     if (path.includes('/reschedule')) return 'MODIFY_APPOINTMENT';
     if (path.includes('/walk-in')) return 'ADD_WALK_IN';
-    if (path.includes('/queue')) return 'VIEW_QUEUE';
     if (method === 'post') return 'BOOK_APPOINTMENT';
+    if (path.includes('/queue')) return 'VIEW_QUEUE';
+    if (path.includes('/schedule-config')) return method === 'get' ? 'READ_SCHEDULE_CONFIG' : 'CONFIGURE_SCHEDULE';
     if (method === 'put' || method === 'patch') return 'MODIFY_APPOINTMENT';
     return 'VIEW_CALENDAR';
   }
   if (moduleId === 'laboratory') {
+    if (path.includes('/status')) return 'UPDATE_LAB_STATUS';
     if (path.includes('/validate')) return 'VALIDATE_RESULT';
     if (path.includes('/result')) return 'ENTER_RESULT';
     if (path.includes('/report')) return 'PRINT_REPORT';
-    if (path.includes('catalogue')) return 'VIEW_CATALOGUE';
+    if (path.includes('catalogue')) return method === 'get' ? 'VIEW_CATALOGUE' : 'MANAGE_CATALOGUE';
     return 'VIEW_LAB_REQUESTS';
   }
   if (moduleId === 'pharmacy') {
+    if (path.endsWith('/dispense')) return 'DISPENSE';
+    if (path.endsWith('/cancel') && path.includes('/prescriptions/')) return 'CANCEL_PRESCRIPTION';
     if (path.includes('/prescriptions')) return 'VIEW_PRESCRIPTIONS';
+    if (path.endsWith('/receive') || path.endsWith('/adjust')) return 'RECORD_STOCK_MOVEMENT';
     if (path.includes('/inventory')) return 'VIEW_INVENTORY';
-    if (path.includes('/stock')) return 'RECORD_STOCK_MOVEMENT';
-    if (method === 'post') return 'DISPENSE';
+    if (path.startsWith('/api/v1/drugs')) return method === 'get' ? 'VIEW_FORMULARY' : 'MANAGE_FORMULARY';
     return 'VIEW_FORMULARY';
   }
   if (moduleId === 'billing') {
@@ -155,13 +171,17 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return MATERNITY_PERMISSIONS.view;
   }
   if (moduleId === 'reporting') {
+    if (path.includes('/clinical/attendance')) return 'REPORT_CLINICAL_ATTENDANCE';
+    if (path.includes('/clinical/morbidity')) return 'REPORT_CLINICAL_MORBIDITY';
     if (path.includes('/financial')) return 'REPORT_FINANCIAL_REVENUE';
     if (path.includes('/lab-tat')) return 'REPORT_LAB_TAT';
     if (path.includes('/pharmacy')) return 'REPORT_PHARMACY';
     if (path.includes('/wait-times')) return 'REPORT_WAIT_TIMES';
+    if (path.endsWith('/export')) return 'REPORT_EXPORT';
     return 'REPORT_DASHBOARD';
   }
   if (moduleId === 'clinical') {
+    if (path.includes('/icd10')) return 'SEARCH_ICD10';
     if (path.includes('/soap')) return 'WRITE_SOAP';
     if (path.includes('/vitals')) return 'RECORD_VITALS';
     if (path.includes('/diagnoses')) return 'MANAGE_DIAGNOSES';
@@ -210,6 +230,30 @@ export function PortalWorkspacePage({
   const patientSearchAllowed = patientSearchAction !== undefined
     && isActionAllowed(patientSearchAction, permissions)
     && actionState(patientSearchAction, operations, contractAvailable) !== 'unavailable';
+  const patientDetailAvailable = contractAvailable
+    && operations.some((entry) => entry.method === 'get' && entry.path === '/api/v1/PatientServices/{patientId}');
+  const canDownloadPatientPhoto = permissions.includes('photoDownload')
+    && operations.some((entry) => entry.method === 'get' && entry.path === '/api/v1/PatientServices/{patientId}/photo');
+  const canUploadPatientPhoto = permissions.includes('photoUpload')
+    && operations.some((entry) => entry.method === 'put' && entry.path === '/api/v1/PatientServices/{patientId}/photo');
+  const canGeneratePatientBarcode = permissions.includes('barcode')
+    && operations.some((entry) => entry.method === 'get' && entry.path === '/api/v1/PatientServices/{patientId}/barcode');
+  if (searchParams.get('tab') === 'patient-detail') {
+    const patientId = searchParams.get('patientId')?.trim();
+    if (!patientId || !patientSearchAllowed || !patientDetailAvailable || !permissions.includes('get')) {
+      return <PortalNotFound language={language} />;
+    }
+    return (
+      <PatientDetailPage
+        language={language}
+        patientId={patientId}
+        backTo={`/portals/${portal.id}/work/${area.id}?tab=patient-search`}
+        canDownloadPhoto={canDownloadPatientPhoto}
+        canUploadPhoto={canUploadPatientPhoto}
+        canGenerateBarcode={canGeneratePatientBarcode}
+      />
+    );
+  }
   if (searchParams.get('tab') === 'patient-search') {
     if (!patientSearchAllowed) return <PortalNotFound language={language} />;
     return (
@@ -260,6 +304,15 @@ export function PortalWorkspacePage({
     const workflowState = workflowAction ? actionState(workflowAction, operations, contractAvailable) : 'unavailable';
     if (!workflowAction || !workflowOperation || !isActionAllowed(workflowAction, permissions) || workflowState === 'unavailable') {
       return <PortalNotFound language={language} />;
+    }
+    if (workflowAction.id === 'report-export') {
+      return (
+        <ReportExportPage
+          language={language}
+          permissions={permissions}
+          backTo={`/portals/${portal.id}/work/${area.id}`}
+        />
+      );
     }
     return (
       <ActionWorkflowPage

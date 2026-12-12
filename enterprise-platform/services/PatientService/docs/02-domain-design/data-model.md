@@ -18,7 +18,7 @@
 - `patient_audit_history`: append-only before/after changes for staff update, self-update, and deactivation.
 - `access_audit_log`: append-only access/action outcome, actor, role, source IP, resource, and correlation ID.
 - `clinic_id_counters`: per-year monotonically increasing sequence.
-- `outbox_events`: event payload and pending/published/dead delivery state.
+- `outbox_events`: event payload and PENDING/PUBLISHED/DEAD/UNROUTED delivery state.
 - `offline_registrations`: idempotency/provisional-ID mapping and saved operation result.
 - `patient_portal_accounts`: one account per patient and unique ClinicCare ID/phone, password hash, verification/lock state.
 - `patient_refresh_tokens`: hashed refresh tokens with expiry/revocation state.

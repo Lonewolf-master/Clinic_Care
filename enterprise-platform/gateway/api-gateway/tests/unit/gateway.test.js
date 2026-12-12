@@ -8,6 +8,10 @@ const patientServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'patient-service');
 const maternityServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'maternity-service');
+const appointmentServiceConfig = require('../../src/config/services.json')
+  .find((service) => service.slug === 'appointment-service');
+const identityServiceConfig = require('../../src/config/services.json')
+  .find((service) => service.slug === 'identity-service');
 const { exclusionReason } = require('../../src/config/swagger.config');
 const createAuthFailureThrottle = require('../../src/middlewares/auth-failure-throttle.middleware');
 
@@ -18,6 +22,10 @@ describe('API Gateway unit tests', () => {
   let mockServicePort;
   let patientGatewayServer;
   let patientGatewayBaseUrl;
+  let appointmentGatewayServer;
+  let appointmentGatewayBaseUrl;
+  let identityGatewayServer;
+  let identityGatewayBaseUrl;
   let maternityGatewayServer;
   let maternityGatewayBaseUrl;
 
@@ -84,6 +92,36 @@ describe('API Gateway unit tests', () => {
       });
     });
 
+    const appointmentRoutes = express.Router();
+    routes.registerServiceRoutes(appointmentRoutes, [{
+      ...appointmentServiceConfig,
+      target: `http://127.0.0.1:${mockServicePort}`,
+      targetEnv: null,
+    }]);
+    const appointmentGatewayApp = express();
+    appointmentGatewayApp.use(appointmentRoutes);
+    await new Promise((resolve) => {
+      appointmentGatewayServer = http.createServer(appointmentGatewayApp).listen(0, '127.0.0.1', () => {
+        appointmentGatewayBaseUrl = `http://127.0.0.1:${appointmentGatewayServer.address().port}`;
+        resolve();
+      });
+    });
+
+    const identityRoutes = express.Router();
+    routes.registerServiceRoutes(identityRoutes, [{
+      ...identityServiceConfig,
+      target: `http://127.0.0.1:${mockServicePort}`,
+      targetEnv: null,
+    }]);
+    const identityGatewayApp = express();
+    identityGatewayApp.use(identityRoutes);
+    await new Promise((resolve) => {
+      identityGatewayServer = http.createServer(identityGatewayApp).listen(0, '127.0.0.1', () => {
+        identityGatewayBaseUrl = `http://127.0.0.1:${identityGatewayServer.address().port}`;
+        resolve();
+      });
+    });
+
     const maternityRoutes = express.Router();
     routes.registerServiceRoutes(maternityRoutes, [{
       ...maternityServiceConfig,
@@ -111,6 +149,8 @@ describe('API Gateway unit tests', () => {
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
     await new Promise((resolve) => patientGatewayServer.close(resolve));
+    await new Promise((resolve) => appointmentGatewayServer.close(resolve));
+    await new Promise((resolve) => identityGatewayServer.close(resolve));
     await new Promise((resolve) => maternityGatewayServer.close(resolve));
     await new Promise((resolve) => mockServiceServer.close(resolve));
   });
@@ -123,6 +163,14 @@ describe('API Gateway unit tests', () => {
     assert.equal(body.status, 'OK');
     assert.equal(body.service, 'api-gateway');
     assert.ok(response.headers.get('x-correlation-id'));
+  });
+
+  it('serves explicit liveness and readiness probes without checking upstream services', async () => {
+    for (const path of ['/health/live', '/health/ready']) {
+      const response = await fetch(`${baseUrl}${path}`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { status: 'OK', service: 'api-gateway' });
+    }
   });
 
   it('preserves incoming x-correlation-id header', async () => {
@@ -141,19 +189,28 @@ describe('API Gateway unit tests', () => {
     assert.equal(specRes.status, 200);
     assert.equal(spec.openapi, '3.0.3');
     assert.ok(spec.paths['/health']);
+    assert.ok(spec.paths['/health/live']);
+    assert.ok(spec.paths['/health/ready']);
 
     const allRes = await fetch(`${baseUrl}/docs/all.json`);
     const allSpec = await allRes.json();
     assert.equal(allRes.status, 200);
     assert.equal(allSpec.openapi, '3.0.3');
     assert.ok(allSpec.paths['/health']);
+    assert.ok(allSpec.paths['/health/live']);
+    assert.ok(allSpec.paths['/health/ready']);
     assert.ok(allSpec.paths['/api/v1/appointments']);
     assert.ok(allSpec.paths['/api/v1/auth/login']);
+    assert.ok(allSpec.paths['/api/v1/security/sessions']?.get);
+    assert.ok(allSpec.paths['/api/v1/backup/status']?.get);
     assert.ok(allSpec.paths['/api/v1/PatientServices']?.get);
     assert.ok(allSpec.paths['/api/v1/PatientServices']?.post);
+    assert.ok(allSpec.paths['/api/v1/patient-auth/register']?.post);
+    assert.ok(allSpec.paths['/api/v1/patient-portal/me']?.get);
     assert.ok(allSpec.paths['/api/v1/drugs']);
     assert.ok(allSpec.paths['/api/v1/billing/invoices']);
     assert.ok(allSpec.paths['/api/v1/reports/dashboard']);
+    assert.equal(allSpec.paths['/api/v1/notifications/{notificationId}'], undefined);
     assert.ok(allSpec.tags.some((t) => t.name === 'M2 — Appointment & Queue'));
     assert.ok(allSpec.tags.some((t) => t.name === 'M9 — Identity, Access & Audit'));
     assert.deepEqual(allSpec.paths['/api/v1/appointments'].post.tags, ['M2 — Appointment & Queue']);
@@ -202,6 +259,33 @@ describe('API Gateway unit tests', () => {
     ];
     for (const [incomingPath, expectedPath] of paths) {
       const response = await fetch(`${patientGatewayBaseUrl}${incomingPath}`);
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.path, expectedPath);
+    }
+  });
+
+  it('rewrites Appointment, queue, and schedule requests to the service API prefix', async () => {
+    const paths = [
+      ['/api/v1/appointments/a-1', '/api/appointments/a-1'],
+      ['/api/v1/queue', '/api/queue'],
+      ['/api/v1/schedule-config', '/api/schedule-config'],
+    ];
+    for (const [incomingPath, expectedPath] of paths) {
+      const response = await fetch(`${appointmentGatewayBaseUrl}${incomingPath}`);
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(body.path, expectedPath);
+    }
+  });
+
+  it('proxies Identity security and backup operations unchanged', async () => {
+    const paths = [
+      ['/api/v1/security/sessions', '/api/v1/security/sessions'],
+      ['/api/v1/backup/status', '/api/v1/backup/status'],
+    ];
+    for (const [incomingPath, expectedPath] of paths) {
+      const response = await fetch(`${identityGatewayBaseUrl}${incomingPath}`);
       const body = await response.json();
       assert.equal(response.status, 200);
       assert.equal(body.path, expectedPath);

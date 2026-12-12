@@ -19,9 +19,6 @@ const CONSUMER_BY_TOPIC = Object.freeze({
   [TOPICS.BOOKED]: 'notification',
   [TOPICS.RESCHEDULED]: 'notification',
   [TOPICS.CANCELLED]: 'notification',
-  [TOPICS.CHECKED_IN]: 'clinical',
-  [TOPICS.STARTED]: 'clinical',
-  [TOPICS.COMPLETED]: 'reporting',
   [TOPICS.REMINDER_DUE]: 'notification',
   [TOPICS.QUEUE_CALLED]: 'notification',
 });
@@ -41,15 +38,15 @@ function adHocEnvelope(topic, payload) {
 }
 
 /**
- * Transport drivers behind one interface (OD-08). `send(envelope)` delivers one
- * event and resolves to `{ delivered, reason?, error? }`; it never throws.
- * Reliability (persisting, retrying, dead-lettering) is the outbox's job.
+ * HTTP is the approved current transport (OD-08). `send(envelope)` resolves to
+ * `{ delivered, reason?, error? }`; the outbox owns retries and dead-lettering.
  */
 
-/** Prototype transport allowed by OD-08: POSTs each event to the consumer's `/internal/events`. */
+/** Posts notification event metadata to its internal receiver without forwarding patient payloads. */
 export class HttpEventBus {
-  constructor({ services, fetchImpl = fetch, timeoutMs = 3000, logger = defaultLogger }) {
+  constructor({ services, internalServiceToken = '', fetchImpl = fetch, timeoutMs = 3000, logger = defaultLogger }) {
     this.services = services;
+    this.internalServiceToken = internalServiceToken;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.logger = logger;
@@ -57,19 +54,35 @@ export class HttpEventBus {
 
   async send(event) {
     const consumer = CONSUMER_BY_TOPIC[event.eventType];
+    if (!consumer) {
+      this.logger.info?.(`[events] ${event.eventType} remains unrouted: no compatible consumer is approved`);
+      return { delivered: false, reason: 'NO_CONSUMER' };
+    }
     const baseUrl = consumer && this.services[consumer];
     if (!baseUrl) {
-      this.logger.info?.(`[events] ${event.eventType} not delivered: no URL configured for ${consumer ?? 'consumer'}`);
+      this.logger.info?.(`[events] ${event.eventType} remains unrouted: no URL configured for ${consumer}`);
       return { delivered: false, reason: 'NO_CONSUMER_URL' };
+    }
+    if (!this.internalServiceToken) {
+      return { delivered: false, reason: 'AUTH_NOT_CONFIGURED' };
     }
     try {
       const res = await this.fetchImpl(new URL('/internal/events', baseUrl), {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
+          'x-internal-token': this.internalServiceToken,
+          'x-service-name': 'appointment-svc',
           ...(event.correlationId ? { 'x-correlation-id': event.correlationId } : {}),
         },
-        body: JSON.stringify(event),
+        body: JSON.stringify({
+          eventId: event.eventId,
+          eventType: event.eventType,
+          timestamp: event.occurredAt,
+          source: event.source,
+          correlationId: event.correlationId,
+          data: {},
+        }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -78,26 +91,6 @@ export class HttpEventBus {
       this.logger.warn?.(`[events] ${event.eventType} delivery to ${consumer} failed: ${err.message}`);
       return { delivered: false, reason: 'DELIVERY_FAILED', error: err.message };
     }
-  }
-
-  async publish(topic, payload) {
-    const event = adHocEnvelope(topic, payload);
-    return { ...(await this.send(event)), event };
-  }
-}
-
-/**
- * Placeholder for the production broker. [BLOCKED: OD-08] — the event bus
- * technology is undecided, so nothing is sent; outbox rows are parked as UNROUTED.
- */
-export class AsyncEventBus {
-  constructor({ logger = defaultLogger } = {}) {
-    this.logger = logger;
-  }
-
-  async send(event) {
-    this.logger.warn?.(`[events] ${event.eventType} not sent: async event bus not implemented [BLOCKED: OD-08]`);
-    return { delivered: false, reason: 'NOT_IMPLEMENTED' };
   }
 
   async publish(topic, payload) {
@@ -129,7 +122,9 @@ export class InMemoryEventBus {
 }
 
 export function createEventBus(config, deps = {}) {
-  return config.eventBusMode === 'async'
-    ? new AsyncEventBus(deps)
-    : new HttpEventBus({ services: config.services, ...deps });
+  return new HttpEventBus({
+    services: config.services,
+    internalServiceToken: config.internalServiceToken,
+    ...deps,
+  });
 }

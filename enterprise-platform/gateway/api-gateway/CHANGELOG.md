@@ -1,6 +1,10 @@
 # Changelog - api-gateway
 
 ## [Unreleased]
+### Fixed
+- Added unauthenticated `/health/live` and `/health/ready` probes while preserving `/health`; Gateway readiness is process-only and does not report upstream service health. Updated the standalone and unified OpenAPI documents. Validation: Gateway unit suite 18/18 and platform contract suite passed.
+- Reconciled Gateway exposure with implemented service routes: PatientService OpenAPI now uses the `/api/v1` gateway server base so patient-auth and patient-portal operations appear in `/docs/all.json`; Identity security and backup prefixes are proxied; unimplemented Notification operations marked `x-implementation-status: proposed` remain in the service spec but are omitted from the unified gateway contract. Path-prefix normalization now respects segment boundaries.
+- Added path-by-path contract coverage for every configured public prefix, all 135 implemented Express route operations, their OpenAPI operations, gateway rewrites, and direct-only health/docs/internal exclusions. Gateway health tag metadata now consistently declares `API Gateway`; the standalone contract retains the local `http://localhost:8000` server and the unified spec uses a same-origin `/` server. Validation: contract/health tests passed; Gateway unit tests 17/17; Notification tests 22/22; ESLint and `git diff --check` passed.
 ### Added
 - Registered maternity-service (M10 — Maternity & ANC): `/api/v1/maternity/*` is proxied unchanged to `MATERNITY_SVC_URL` (compose: `http://maternity-service:8008`) with the caller's bearer token, and its contract appears in `/docs/all.json`. The image bundles the maternity OpenAPI file as the offline fallback. Access is still decided by maternity-service (identity-signed `VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`).
   - Routed and published only when `MATERNITY_SVC_URL` is set (`requireTargetEnv`), so a stack that does not deploy maternity-service (`docker-compose.prod.yml`) neither lists its operations nor proxies to a default address.

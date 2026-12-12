@@ -93,6 +93,31 @@ describe('Admin workspace', () => {
     expect(billingLink.getAttribute('href')).toBe('/billing');
   });
 
+  it('links Admins with the deactivation permission to patient record corrections', async () => {
+    render(
+      <MemoryRouter>
+        <AdminWorkspace
+          user={{ ...admin, permissions: [...admin.permissions, 'deactivate'] }}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = await screen.findByRole('link', { name: 'Patient record corrections' });
+    expect(link.getAttribute('href')).toBe('/portals/admin/work/patient-administration');
+
+    cleanup();
+    render(
+      <MemoryRouter>
+        <AdminWorkspace
+          user={{ ...admin, permissions: [...admin.permissions, 'deactivate'], deniedPermissions: ['deactivate'] }}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('link', { name: 'Patient record corrections' })).toBeNull();
+  });
+
   it('paginates through all users and audit records', async () => {
     render(<AdminWorkspace user={admin} onLogout={vi.fn()} />);
 
@@ -100,6 +125,7 @@ describe('Admin workspace', () => {
     expect(screen.getByText('2 accounts · page 1 of 2')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Amina Nurse')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reset password' })).toBeNull();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/users?page=2'),
       expect.any(Object),
@@ -109,5 +135,57 @@ describe('Admin workspace', () => {
     expect(await screen.findByText('USER_CREATED')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('USER_ACTIVATED')).toBeTruthy();
+  });
+
+  it('requires an administrator permission and confirmation to reset another user password', async () => {
+    const originalHandler = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname.endsWith('/reset-password')) {
+        expect(init?.method).toBe('POST');
+        expect(init?.headers).toMatchObject({ Authorization: 'Bearer test-access-token' });
+        return response({ temporaryPassword: 'one-time-temporary-password' });
+      }
+      return originalHandler ? originalHandler(input, init) : response({});
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminWorkspace
+          user={{ ...admin, permissions: [...admin.permissions, 'IDENTITY_RESET_PASSWORD'] }}
+          onLogout={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Admin One');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Amina Nurse');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+    expect(screen.getByRole('group', { name: 'Confirm password reset' })).toBeTruthy();
+    expect(screen.getByText(/still marked “Needs confirmation” in the API contract/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reset' }));
+
+    expect(await screen.findByText('one-time-temporary-password')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('shown once below');
+  });
+
+  it('loads the selected account detail before editing it', async () => {
+    const originalHandler = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === `/api/v1/users/${admin.userId}`) return response(admin);
+      return originalHandler ? originalHandler(input, init) : response({});
+    });
+
+    render(<AdminWorkspace user={admin} onLogout={vi.fn()} />);
+    await screen.findByText('Admin One');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit access' }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining(`/api/v1/users/${admin.userId}`),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-access-token' }) }),
+    ));
+    expect(await screen.findByText('Profile Settings')).toBeTruthy();
   });
 });

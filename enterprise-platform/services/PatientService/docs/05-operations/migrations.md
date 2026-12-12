@@ -19,6 +19,7 @@ The script loads database-only configuration and applies sorted files matching `
 | `003_offline_registrations.sql` | Add offline-sync idempotency and result storage. |
 | `004_patient_portal_auth.sql` | Add portal accounts, refresh tokens, and OTP challenge tables. |
 | `005_rename_service_schemas.sql` | Rename `patient_db` to `patient_svc` and `patient_auth_db` to `patient_auth_svc` without dropping data. |
+| `006_outbox_unrouted_status.sql` | Add `UNROUTED` as a terminal outbox state for events without an approved consumer. |
 
 ### Production cutover and recovery for migration 005
 

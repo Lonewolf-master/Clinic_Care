@@ -105,9 +105,10 @@ const RECEPTION_PERMISSIONS = new Set([
  * System set-up the Admin owns (security-privacy.md): configuration and aggregate reporting, plus the views those
  * screens need. Several codes are ADMIN-only in the services (MANAGE_FORMULARY, MANAGE_CATALOGUE, CONFIGURE_SCHEDULE,
  * tariffs, financial / wait-time reports), so no other profile can grant them. Patient-level data (appointments,
- * patient records, prescriptions, lab requests, invoices) is deliberately left out: it needs an explicit, audited
- * clinical or operational profile. VIEW_INVENTORY is left out too: in pharmacy-svc it also opens per-drug stock
- * movement history, which references dispense records of prescriptions.
+ * patient records, prescriptions, lab requests, invoices) is deliberately left out except for the approved
+ * Admin-only patient deactivation correction, which requires a reason and grants no record-read access.
+ * VIEW_INVENTORY is left out too: in pharmacy-svc it also opens per-drug stock movement history, which references
+ * dispense records of prescriptions.
  */
 const ADMIN_SETUP_PERMISSIONS = [
   'READ_SCHEDULE_CONFIG', 'CONFIGURE_SCHEDULE',
@@ -129,6 +130,7 @@ const ADMIN_PERMISSIONS = new Set([
   ...PERMISSIONS.filter(({ code }) => code.startsWith('IDENTITY_')).map(({ code }) => code),
   ...ADMIN_SETUP_PERMISSIONS,
   ...ADMIN_OVERSIGHT_PERMISSIONS,
+  'deactivate',
 ]);
 
 const profileDefinitions = [

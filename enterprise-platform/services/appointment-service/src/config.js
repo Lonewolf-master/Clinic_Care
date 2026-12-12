@@ -57,14 +57,34 @@ export function loadPolicies(env = process.env) {
 }
 
 export function loadConfig(env = process.env) {
+  const nodeEnv = env.NODE_ENV || 'development';
+  const eventBusMode = oneOf(
+    'EVENT_BUS_MODE',
+    env.APPOINTMENT_EVENT_BUS_MODE ?? env.EVENT_BUS_MODE,
+    ['http'],
+    'http',
+    { async: 'the broker transport is deferred under OD-08; use the approved HTTP outbox' },
+  );
   const dbSchema = env.DB_SCHEMA || 'appointment_svc';
   if (!SCHEMA_NAME.test(dbSchema)) {
     throw new Error(`DB_SCHEMA "${dbSchema}" is not a valid lowercase identifier`);
   }
 
+  const services = {
+    patient: env.PATIENT_SVC_URL || '',
+    identity: env.IDENTITY_SVC_URL || '',
+    clinical: env.CLINICAL_SVC_URL || '',
+    notification: env.APPOINTMENT_NOTIFICATION_SVC_URL ?? env.NOTIFICATION_SVC_URL ?? '',
+    reporting: env.REPORTING_SVC_URL || '',
+  };
+  const internalServiceToken = env.INTERNAL_SERVICE_TOKEN || '';
+  if (nodeEnv === 'production' && services.notification && Buffer.byteLength(internalServiceToken) < 32) {
+    throw new Error('INTERNAL_SERVICE_TOKEN must be at least 32 bytes when notification event delivery is configured');
+  }
+
   return {
     port: int(env.PORT, 3001),
-    nodeEnv: env.NODE_ENV || 'development',
+    nodeEnv,
     logLevel: oneOf('LOG_LEVEL', env.LOG_LEVEL, ['debug', 'info', 'warn', 'error'], 'info'),
     // AGENTS.md §7.3: on by default except in production.
     apiDocsEnabled: bool('API_DOCS_ENABLED', env.API_DOCS_ENABLED, (env.NODE_ENV || 'development') !== 'production'),
@@ -81,14 +101,8 @@ export function loadConfig(env = process.env) {
     jwtIssuer: env.JWT_ISSUER || '',
     // identity-svc INTERNAL_SERVICE_TOKEN, sent as X-Internal-Token on GET /api/v1/users/{id}.
     identityInternalToken: env.IDENTITY_INTERNAL_TOKEN || '',
-    services: {
-      patient: env.PATIENT_SVC_URL || '',
-      identity: env.IDENTITY_SVC_URL || '',
-      clinical: env.CLINICAL_SVC_URL || '',
-      notification: env.NOTIFICATION_SVC_URL || '',
-      reporting: env.REPORTING_SVC_URL || '',
-    },
-    eventBusMode: env.EVENT_BUS_MODE === 'async' ? 'async' : 'http',
+    services,
+    eventBusMode,
     policies: loadPolicies(env),
     // Outbox delivery tuning (SRS-INT-25..29). Retry count/backoff are operational settings,
     // not approved targets — defaults are conservative and documented in configuration.md.
@@ -100,6 +114,8 @@ export function loadConfig(env = process.env) {
     },
     // Shared secret sibling services send on POST /internal/events (OD-08 HTTP mode)
     internalToken: env.INTERNAL_EVENT_TOKEN || '',
+    // Shared service credential used for outbound internal event requests.
+    internalServiceToken,
     // Clinic details allowed in SMS payloads (BR-APT-08)
     clinic: {
       name: env.CLINIC_NAME || 'Santé Plus Polyclinic',

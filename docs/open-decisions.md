@@ -4,9 +4,10 @@ This file records unresolved issues blocking safe integration or release of Bill
 
 ## Production EC2 database and migration ownership
 
-- **Source conflict:** the Reporting service documentation describes a dedicated Reporting database and requires an explicitly reviewed production migration (`REPORTING_MIGRATIONS_APPROVED=true`); the current production Compose additions point Reporting at the shared `clinic_care` database. Billing documentation labels its initial migration proposed and unexecuted, while the PostgreSQL first-run bootstrap currently applies it automatically.
-- **Decision required:** confirm whether Billing and Reporting use the shared `clinic_care` database or separate service databases, and explicitly approve or defer the Billing schema migration. Confirm how roles/schemas/migrations are provisioned on EC2's existing persistent PostgreSQL volume; Docker init scripts do not run again for an initialized volume.
-- **Current safe behavior:** do not deploy the new Billing/Reporting migration path or claim production parity until database ownership, migration approval, and existing-volume provisioning are confirmed. The new service blocks and CI migrator steps are unverified deployment changes.
+- **Approved 2026-12-11 — Billing migration hold:** keep `services/billing-service/migrations/001_billing_core.sql` proposed and do not apply it automatically in development or production until formal review and approval. The production PostgreSQL bootstrap no longer invokes or packages this migration. This does not approve any manual application.
+- **Approved 2026-12-11 — Reporting migration behavior:** the current Reporting migration path is approved, including the disposable local Compose database and the configured production bootstrap/migrator behavior. The current production configuration targets the shared `clinic_care` database; this approval does not establish long-term database ownership or prove production deployment readiness.
+- **Still unresolved:** confirm whether Reporting's long-term database is shared `clinic_care` or service-owned, and how roles/schemas/migrations are provisioned on EC2's existing persistent PostgreSQL volume. Docker init scripts do not run again for an initialized volume.
+- **Current status:** Billing remains unavailable until its migration is separately reviewed and approved. Reporting migration execution is approved as configured, but production runtime and the database ownership decision remain unverified/open.
 
 ## Existing decision references
 
@@ -88,7 +89,20 @@ This file records unresolved issues blocking safe integration or release of Bill
 
 Backend guidance references root `Agent.md`, `CONTRIBUTING.md`, `docs/api-standards.md`, service catalog, event catalog, and documentation standards, but these files are absent in this checkout. Referenced FRS/SRS originals are also absent; only the supplied consolidated Module 6, Module 7, and Module 8 specifications are available. The project owner should supply or approve the missing authority documents before platform-wide integration.
 
-The services therefore use clearly labelled implementation proposals for API envelopes, roles, routes, DB models, event payload fields, health/docs exposure, and OpenAPI examples. They have no Gateway wiring, approved migration tooling, production seed data, or real Identity/event contract test.
+Several services still label route, role, event, or integration behavior as a proposal. Gateway wiring and migration tooling exist for parts of the platform, but those mechanisms do not approve the underlying domain contracts or establish production readiness. An authoritative Identity/event contract test and source requirement baseline remain unavailable for some integrations.
+
+### OpenAPI actor, precondition, and requirement traceability
+
+- **Completed structural audit:** across 178 operations in the 10 service OpenAPI contracts, all operations have an operation ID, tag, summary, description, and response map; all templated path parameters resolve to documented path parameters. This does not certify that the content matches an authoritative source.
+- **Still open:** the endpoint-by-endpoint audit of actor/permission descriptions, preconditions, and requirement IDs is incomplete. Twenty non-proposal public business operations have no requirement traceability IDs, and some operations lack sufficiently explicit actor or precondition details.
+- Do not infer missing permissions or invent requirement IDs. Preserve IDs already present in service contracts; reconcile gaps against the authoritative FRS/SRS and approved API standards when supplied.
+- The Reporting operations now have summaries, and Gateway, PatientService, and Notification expose explicit liveness/readiness routes. Their health contracts describe actual readiness semantics; health probes do not receive invented business requirement IDs.
+
+### Staff UI path census
+
+- **Current source count (2026-12-12):** 97 of 114 unique public business path templates have a matching non-test frontend action/request reference; 17 do not. See the categorized list in `frontend/API_REFERENCE.md`. This is a path-level static census, not proof of method-level coverage or runtime success.
+- **Resolved 2026-12-12:** the user approved staff workflows for both previously unmatched PatientService paths. `/api/v1/PatientServices/offline-registrations` has a Nurse manual JSON batch submission flow using the existing `offlineSync` permission; this does not implement offline capture or a Sync Service queue. `/api/v1/PatientServices/{patientId}/deactivate` has an Admin-only correction workflow. The existing Identity `deactivate` permission is now granted to the ADMIN profile, while patient search/read permissions remain excluded. PatientService still enforces ADMIN role, permission, and a required reason.
+- **Contract result:** the unified Gateway contains 135 implemented service operations plus three Gateway health operations. The 135 service operations match 135 implemented Express route operations; internal and direct-only routes and proposal-only Notification operations are excluded from the unified contract.
 
 ## Release gate
 

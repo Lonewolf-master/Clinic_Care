@@ -11,6 +11,7 @@ Configuration is loaded by `src/config/env.js`. Copy `.env.example` for local de
 | `STAFF_JWT_SECRET` | Required | Staff token signing key, at least 32 bytes. |
 | `PATIENT_JWT_SECRET` | Required | Patient token signing key, distinct and at least 32 bytes. |
 | `OTP_HMAC_SECRET` | Required | OTP HMAC key, at least 32 bytes. |
+| `INTERNAL_SERVICE_TOKEN` | Required in production | Shared internal-service credential; used for internal Identity validation and any approved outbound event route. |
 | `JWT_PUBLIC_KEY` (`IDENTITY_JWT_PUBLIC_KEY` compatibility alias) | Required in production | Pinned IdentityService RS256 public key; the service does not fetch staff keys over the network. |
 | `STAFF_API_AUDIENCE` | `cliniccare-staff-apis` | Expected audience for IdentityService staff API tokens. |
 | `STAFF_JWT_AUDIENCE` | `cliniccare-staff-portal` | Expected audience for the local HS256 staff-token realm. |

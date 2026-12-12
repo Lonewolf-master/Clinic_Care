@@ -80,22 +80,31 @@ describe('POST /api/v1/users (FR-IDN-06)', () => {
     expect(res.body.data.temporaryPassword).toBeUndefined();
   });
 
-  it('the Admin token carries identity and system set-up actions, but no patient-level clinical access', async () => {
+  it('the Admin token carries identity, system set-up, and deactivation correction without patient-read access', async () => {
     const { permissions } = decodeJwt(adminToken);
     expect(permissions).toEqual(expect.arrayContaining([
       'IDENTITY_CREATE_USER', 'IDENTITY_VIEW_AUDIT', 'CONFIGURE_SCHEDULE', 'READ_SCHEDULE_CONFIG', 'VIEW_FORMULARY', 'MANAGE_FORMULARY',
       'VIEW_CATALOGUE', 'MANAGE_CATALOGUE', 'BILLING_VIEW_TARIFFS', 'BILLING_CREATE_TARIFF', 'BILLING_UPDATE_TARIFF',
-      'REPORT_DASHBOARD', 'REPORT_FINANCIAL_REVENUE', 'REPORT_WAIT_TIMES',
+      'REPORT_DASHBOARD', 'REPORT_FINANCIAL_REVENUE', 'REPORT_WAIT_TIMES', 'deactivate',
     ]));
     for (const clinical of ['VIEW_INVENTORY', 'VIEW_PRESCRIPTIONS', 'VIEW_LAB_REQUESTS', 'VIEW_QUEUE', 'BOOK_APPOINTMENT', 'get', 'search', 'BILLING_GET_INVOICE', 'RECORD_STOCK_MOVEMENT']) {
       expect(permissions).not.toContain(clinical);
     }
   });
 
-  it('every ADMIN-only action is grantable by some profile (except patient deactivation, OD-IDN-ADMIN-SCOPE)', () => {
+  it('every ADMIN-only action is grantable by its approved profile', () => {
     const adminOnly = PERMISSIONS.filter(({ roles }) => roles.length === 1 && roles[0] === 'ADMIN').map(({ code }) => code);
     const grantable = new Set(listRoleProfiles().flatMap(({ id }) => resolveProfiles([id]).permissions));
-    expect(adminOnly.filter((code) => !grantable.has(code))).toEqual(['deactivate']);
+    expect(adminOnly.filter((code) => !grantable.has(code))).toEqual([]);
+  });
+
+  it('preserves an explicit Admin denial of patient deactivation', async () => {
+    const res = await as(adminToken).post('/api/v1/users', {
+      username: 'admin_no_deactivate', fullName: 'Restricted Admin', profiles: ['ADMIN'],
+      deniedPermissions: ['deactivate'], email: 'admin.restricted@example.org', phone: '+237650000013', deliveryChannel: 'EMAIL',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.user.permissions).not.toContain('deactivate');
   });
 
   it('422 lists every invalid field', async () => {
@@ -224,13 +233,14 @@ describe('PUT /api/v1/users/{id}', () => {
     expect(row.permissions).not.toContain('REPORT_PHARMACY');
     expect(row.permissions).toEqual(expect.arrayContaining(['MANAGE_FORMULARY', 'CONFIGURE_SCHEDULE', 'VIEW_PRESCRIPTIONS']));
     expect(row.permissions.filter((c) => c === 'VIEW_FORMULARY')).toHaveLength(1);
-    // Later migrations run too in a real deploy (011 adds the clinical codes, 013 the high-risk grant
-    // authority): afterwards the stored set equals what the app computes, possibly in another order, which
-    // is not an access change.
+    // Later migrations run too in a real deploy (011 adds clinical codes, 013 the high-risk grant authority,
+    // and 018 the approved Admin deactivation correction): afterward the stored set equals the app's bundle.
     const sql011 = readFileSync(new URL('../migrations/011_clinical_permissions.sql', import.meta.url), 'utf8');
     await pool.query(sql011.slice(sql011.indexOf('UPDATE users u')));
     const sql013 = readFileSync(new URL('../migrations/013_grant_high_risk_permission.sql', import.meta.url), 'utf8');
     await pool.query(sql013.slice(sql013.indexOf('UPDATE users u')));
+    const sql018 = readFileSync(new URL('../migrations/018_admin_patient_deactivation_permission.sql', import.meta.url), 'utf8');
+    await pool.query(sql018.slice(sql018.indexOf('UPDATE users u')));
     const after = (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [multi.user_id])).rows[0].permissions;
     expect([...after].sort()).toEqual([...effectivePermissions(['ADMIN', 'PHARMACY'], ['REPORT_PHARMACY'])].sort());
 

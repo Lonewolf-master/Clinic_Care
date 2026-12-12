@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+- PatientService staff workflows for the previously unmatched paths: Nurses can manually submit ordered offline-registration batches as JSON; Admins can deactivate a patient by ID with a required reason. The Admin action is permission-gated, linked from the Administration workspace only when allowed, and does not grant record reads. The manual sync form does not implement offline capture or a local queue.
+
+### Changed
+- Updated the API/UI census to 97 of 114 public business paths attached and 17 intentionally absent or gated. Recorded the approved PatientService scope in the API reference and frontend architecture README.
+
+### Validation
+- Focused PatientService workflow and Admin-entry tests: 13 passed across `ActionWorkflow.test.tsx`, `PortalPages.test.tsx`, and `IdentityPortal.test.tsx`; frontend lint passed; production build passed with the existing Vite chunk-size warning.
+
+### Added
+- Staff endpoint coverage: patient detail with permission-gated photo read/upload and user-triggered barcode; appointment history/no-show; encounter detail, ICD-10 search and diagnosis removal; lab-request detail/status and test-catalogue detail/deactivation; pharmacy categories, drug detail/update, stock adjustment/movements, and prescription detail/cancellation; reporting exports and report actions; Admin user detail and confirmed password reset. Specialized patient/report flows remain typed; generic actions continue to use the Gateway OpenAPI schema.
+
+### Changed
+- Added the final path-level API/UI census to `API_REFERENCE.md`: 95 of 114 public business path templates have frontend action/request references; 19 have no reference, categorized by scope, machine use, gating, or pending owner decision. Counts also distinguish 178 service operations from the 138-operation unified Gateway contract.
+- Added a Gateway route-mount inventory to `API_REFERENCE.md`, including public prefixes, target variables, path rewrites, and the optional Maternity gate.
+- Patient detail now requires both the search and individual-record permission and a matching Gateway operation; photo and barcode controls also require their operation and dedicated permission. Admin password reset discloses its proposed contract status before confirmation.
+- Synchronized `API_REFERENCE.md`, `ClinicCare_Frontend_README_v1.0.md`, and root `todo.md` with staff-only UI scope, existing Billing/Maternity/Security/Backup coverage, and intentionally absent or decision-gated operations. Patient-authentication and patient-portal APIs remain out of scope for this P1 per the user's decision; notification delivery remains disabled.
+
+### Validation
+- Focused staff workflow tests: 18 passed across 5 files. Full frontend suite: 92 passed across 13 files with `npm test -- --maxWorkers=1`. The default parallel run timed out four tests at their existing 5-second limit; the single-worker full run passed.
+- `npm run lint` and `git diff --check` passed. `npm run build` passed with the Vite chunk-size warning (>500 kB).
+
 ### Fixed
 - Reconciled `ui_tabs` with `upstream/main` (PR #84): fixed the broken merge in `frontend/src/App.test.tsx` (restored the `IdentityUser`/`REFRESH_TOKEN_STORAGE_KEY` import, removed the unclosed obsolete `triage action reason` test block that caused an EOF parse error, and kept the profile-photo URL fallback assertions), removed the duplicate `unavailable('triage', ...)` placeholder in `frontend/src/portals.ts` so `Triage & vital signs` runs against `POST /api/v1/encounters/{id}/vitals`, and synchronized `frontend/API_REFERENCE.md`, `frontend/ClinicCare_Frontend_README_v1.0.md`, and `frontend/CHANGELOG.md` with the live portal behavior.
 - User settings: the profile photo feature actually works now. The deployed frontend never received the Cloudinary configuration (the deploy env only shipped it server-side, and the upload preset was hardcoded), so every upload failed with a configuration error and the panel rendered without styles. Fixes: the frontend image is built with `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` (from the `PROD_CLOUDINARY_*` Actions variables), the preset is read from the build env, and when no cloud is configured the panel offers a **Profile photo URL** form (https-only, `PATCH /api/v1/users/me/avatar`) instead of failing — covered by tests (76/76). New styles for the photo panel (drop zone, previews, progress) and the create-account sub-permissions/activation panels.
@@ -62,9 +84,10 @@
   Maternity / ANC are registered modules with operations in the unified OpenAPI
   document, and the documentation no longer reports them as unregistered. Recorded
   that Synchronization has no service implementation, and that PatientService's
-  patient-auth and patient-portal operations remain absent from the unified document.
+  patient-auth and patient-portal operations are published in the unified document
+  but have no patient-facing frontend in the staff application.
 - Preserved the original registration submission through duplicate resolution, confirmed existing-record results by HTTP 200 and matching patient ID, treated HTTP 201 as a new record, and surfaced stale-selection conflicts.
-- Documented the Gateway rewrite from `/api/v1/PatientServices` to `/api/v1/patients`; patient-auth and patient-portal prefixes remain separate.
+- Documented the Gateway rewrite from `/api/v1/PatientServices` to `/api/v1/patients`; patient-auth and patient-portal remain distinct published prefixes.
 - Preserved incoming `X-Forwarded-Proto` in `frontend/nginx.conf` when proxying `/api/`, `/health`, `/api-docs`, and `/docs/` to `api-gateway:8000` behind Caddy (`sslip.io`) or a Cloudflare Tunnel.
 
 ## 2026-12-05

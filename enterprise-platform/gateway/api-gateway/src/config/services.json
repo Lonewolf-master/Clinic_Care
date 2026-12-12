@@ -82,6 +82,8 @@
     "routePrefixes": [
       "/api/v1/auth",
       "/api/v1/users",
+      "/api/v1/security",
+      "/api/v1/backup",
       "/api/v1/audit-logs"
     ]
   },
@@ -93,7 +95,7 @@
     "targetEnv": "PATIENT_SERVICE_URL",
     "openApiPath": "/docs/openapi.json",
     "openApiFile": "../../../../services/PatientService/openapi/openapi.yaml",
-    "swaggerServerUrl": "/",
+    "swaggerServerUrl": "/api/v1",
     "routePrefixes": [
       "/api/v1/PatientServices",
       "/api/v1/patient-auth",

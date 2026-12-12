@@ -127,7 +127,7 @@ services:
     volumes:
       - patient_photos:/app/data/photos
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8002/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8002/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -459,7 +459,7 @@ services:
       identity-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3008/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3008/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -489,7 +489,7 @@ services:
       identity-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5

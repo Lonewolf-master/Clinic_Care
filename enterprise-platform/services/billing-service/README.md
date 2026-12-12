@@ -8,7 +8,7 @@ Billing Service is an ESM/Express microservice for the Module 6 billing capabili
 - npm and the `enterprise-platform` workspace dependencies
 - An isolated PostgreSQL/Neon database and a valid connection string retaining `sslmode=require`
 - A trusted Identity JWT issuer, audience, JWKS endpoint, and role claim
-- An approved database/migration deployment process before applying the migration outside a disposable development database
+- Formal review and explicit approval before applying the proposed migration in any environment
 
 ## Local setup (PowerShell)
 
@@ -21,15 +21,7 @@ Set-Location services/billing-service
 Copy-Item .env.example .env
 ```
 
-Edit `.env` with local/test values. Never commit it or use production credentials for development. The service fails closed if required configuration is missing, the database URL is not PostgreSQL with `sslmode=require`, or the Identity settings are invalid.
-
-Apply the proposed schema to an isolated database only after reviewing it:
-
-```powershell
-psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_billing_core.sql
-```
-
-The shell variable must be supplied separately; `psql` does not load the service's `.env` file. Do not copy a production database URL into terminal history or logs.
+Edit `.env` with local/test values. Never commit it or use production credentials for development. The service fails closed if required configuration is missing, the database URL is not PostgreSQL with `sslmode=require`, or the Identity settings are invalid. The migration remains proposed and must not be applied automatically or manually before formal review and approval. Local Compose does not run Billing migrations; readiness stays unavailable until an approved schema is applied through a controlled process.
 
 Start and test:
 

@@ -1,48 +1,8 @@
-paths:
-  /health:
-    get:
-      operationId: getNotificationHealth
-      summary: Notification service health check
-      tags: [Notifications]
-      responses:
-        '200':
-          description: Notification service is running
-  /api/v1/notifications:
-    get:
-      operationId: listNotifications
-      summary: List notifications
-      tags: [Notifications]
-      responses:
-        '200':
-          description: List of notifications retrieved successfully
-    post:
-      operationId: createNotification
-      summary: Queue a notification
-      tags: [Notifications]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateNotificationInput'
-      responses:
-        '201':
-          description: Notification queued successfully
-
-components:
-  schemas:
-    CreateNotificationInput:
-      type: object
-      required:
-        - channel
-        - message
-      properties:
-        channel:
-          type: string
-          example: SMS
-        recipientId:
-          type: string
-          example: pat-001
-        message:
-          type: string
-          example: Appointment reminder for tomorrow at 09:00.
+openapi: 3.0.3
+info:
+  title: ClinicCare Notification Service API
+  version: 1.0.0
+  description: >-
+    Legacy Swagger fragment; runtime documentation is loaded from
+    ../../openapi/openapi.yaml so it matches implemented routes.
+paths: {}

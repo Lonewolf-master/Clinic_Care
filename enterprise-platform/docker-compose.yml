@@ -61,7 +61,7 @@ services:
     build: ./services/identity-service
     environment:
       PORT: 3002
-      NODE_ENV: production
+      NODE_ENV: ${IDENTITY_NODE_ENV:-production}
       DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: identity_svc
       RUN_MIGRATIONS: "true"
@@ -109,17 +109,18 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: appointment_svc
       RUN_MIGRATIONS: "true"
-      # Tokens come from identity-service (RS256); verified locally against its public keys.
-      IDENTITY_JWT_PUBLIC_KEY: ${APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY:?Set APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY}
+      # Identity publishes RS256 verification keys; appointment-service caches its JWKS.
+      JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc
       STAFF_API_AUDIENCE: ${APPOINTMENT_STAFF_API_AUDIENCE:-cliniccare-staff-apis}
       PATIENT_SVC_URL: ${PATIENT_SVC_URL:-}
       IDENTITY_SVC_URL: http://identity-service:3002
       IDENTITY_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       CLINICAL_SVC_URL: ${CLINICAL_SVC_URL:-}
-      NOTIFICATION_SVC_URL: ${NOTIFICATION_SVC_URL:-}
+      NOTIFICATION_SVC_URL: ${APPOINTMENT_NOTIFICATION_SVC_URL:-http://notification-service:3008}
       REPORTING_SVC_URL: ${REPORTING_SVC_URL:-}
-      EVENT_BUS_MODE: http
+      EVENT_BUS_MODE: ${APPOINTMENT_EVENT_BUS_MODE:-http}
       INTERNAL_EVENT_TOKEN: ${INTERNAL_EVENT_TOKEN:-dev-internal-token-change-me}
       CLINIC_NAME: Santé Plus Polyclinic
       CLINIC_PHONE: ${CLINIC_PHONE:-}
@@ -167,7 +168,6 @@ services:
       # Production Neon URLs require sslmode=require. This is the approved local-compose exception.
       DATABASE_URL: ${DATABASE_URL:-postgres://clinic:clinic@postgres:5432/clinic_care}
       DB_SCHEMA: billing_svc
-      RUN_MIGRATIONS: "true"
       API_DOCS_ENABLED: ${BILLING_API_DOCS_ENABLED:-false}
       JWT_JWKS_URL: http://identity-service:3002/api/v1/auth/jwks
       JWT_ISSUER: identity-svc

@@ -11,6 +11,12 @@ This service owns patient identity and the patient portal login. It listens on p
 5. Start with `npm run dev`. The service listens at `http://localhost:8002`.
 6. `npm test` runs deterministic in-memory unit, API, view, and security tests; these do not require PostgreSQL.
 
+## Health probes
+
+`GET /health/live` reports process liveness. `GET /health/ready` runs a database
+connectivity query and returns 503 when PostgreSQL is unavailable. Both are
+unauthenticated; `/health` remains a backward-compatible liveness alias.
+
 The database role used by a deployed service should have only the permissions it needs. Per-service roles must be configured by the database/Neon operator, not by these migrations.
 
 ## Request flow
@@ -56,4 +62,4 @@ Versions are exact-pinned in `package.json`:
 
 ## Open operational items
 
-Views are intentionally inside this service per the requested MVC design. Downstream history is an empty stub, notifications are not sent by an actual SMS provider, event delivery currently uses an in-process emitter, and Neon/on-premises deployment decisions remain external. See `ASSUMPTIONS.md` and `OPEN_DECISIONS.md`.
+Views are intentionally inside this service per the requested MVC design. History categories without a configured downstream provider are explicitly reported as unavailable; OTP delivery is disabled until provider/content approval; and outbox events without an approved consumer are marked `UNROUTED`. The interim event transport is HTTP, while asynchronous broker selection and Neon/on-premises deployment decisions remain external. See `docs/06-decisions/open-decisions.md`.

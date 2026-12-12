@@ -7,7 +7,7 @@
 **Client:** Santé Plus Polyclinic, Bamenda, Cameroon\
 **Document:** Frontend Interface and Backend Service Mapping\
 **Version:** 1.0\
-**Status:** Architecture proposal for implementation planning\
+**Status:** Implementation snapshot\
 **Date:** December 2026
 
 ------------------------------------------------------------------------
@@ -29,19 +29,36 @@ profile/permission catalogue.
 Portal actions are matched against the current unified Gateway OpenAPI
 contract. Actions absent from that contract (or lacking a backend service,
 such as Synchronization) are shown as coming soon. Operations marked Proposed
-in the contract carry the "Needs confirmation" label and open for system
-testing while final approval is confirmed. Clinical / EMR, Laboratory, and
-Maternity / ANC are registered in the Gateway contract; Clinical and
-Laboratory operations currently carry Proposed contract metadata while wired
-to their built endpoints, and Maternity operations are available when
-`MATERNITY_SVC_URL` is set (with several workflows conditional on open
-maternity decisions or feature flags). Synchronization has no service
-implementation and is not registered. Gateway-backed Swagger documentation
+in the contract carry the "Needs confirmation" label in the generic
+schema-driven action workflow and open for system testing while final approval
+is confirmed; specialized workflows disclose their own decision/feature gates.
+Clinical / EMR, Laboratory, and Maternity / ANC are registered in the Gateway
+contract; Clinical and Laboratory operations currently carry Proposed contract
+metadata while wired to their built endpoints, and Maternity operations are
+available when `MATERNITY_SVC_URL` is set (with several workflows conditional
+on open maternity decisions or feature flags). Synchronization has no service
+implementation and is not registered. The Nurse patient-registration area
+does provide a permission-gated manual JSON form for PatientService's existing
+offline-registration batch endpoint; it does not capture offline data or
+maintain a local queue. The Admin area provides the approved Admin-only patient
+deactivation correction without granting patient-record read access.
+Gateway-backed Swagger documentation
 and Developer API tools (`/developer/api`) are restricted to Administrators
 only. Real Identity sign-in and permission-driven navigation are active.
 
 This is an implementation snapshot, not an approval of unresolved FRS/SRS
 workflows, permissions, or service contracts.
+
+The current frontend scope is staff-only. Patient search links to an authorized
+patient detail workflow, with photo and barcode actions gated by the signed-in
+user's permissions. Staff workspaces expose the implemented appointment,
+clinical, laboratory, pharmacy, billing, identity, and reporting workflows;
+specialized workflows handle patient media, reports, billing, and maternity,
+while other supported actions use the contract-schema-driven workflow.
+Patient-authentication and patient-portal APIs do not imply patient-facing
+screens in this application. Proposal-only or decision-gated capabilities
+remain flagged or unavailable rather than being presented as approved
+production workflows.
 
 ClinicCare should use one responsive web application with role-based
 workspaces. After authentication, users see only the navigation,

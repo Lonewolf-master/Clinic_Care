@@ -44,7 +44,8 @@ export async function buildTestApp(options = {}) {
   });
   const deps = {
     config, models, tokens, patientService, offlineService, historyService, photoStorage, notifications, portalService, logger, clock,
-    identityTokenValidator: options.identityTokenValidator
+    identityTokenValidator: options.identityTokenValidator,
+    readinessCheck: options.readinessCheck ?? (async () => {})
   };
   return { app: createApp(deps), deps };
 }

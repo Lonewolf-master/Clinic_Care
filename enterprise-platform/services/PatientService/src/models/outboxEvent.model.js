@@ -8,6 +8,7 @@ export function createOutboxEventModel(db, transactionDb = db) {
     async pending(limit = 50) { return (await db.query(`SELECT event_id AS "eventId",event_name AS "eventName",payload,attempts
       FROM patient_svc.outbox_events WHERE status='PENDING' ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit])).rows; },
     async markPublished(id, at) { return db.query(`UPDATE patient_svc.outbox_events SET status='PUBLISHED',published_at=$2 WHERE event_id=$1`, [id,at]); },
+    async markUnrouted(id, reason) { return db.query(`UPDATE patient_svc.outbox_events SET status='UNROUTED',last_error=$2 WHERE event_id=$1`, [id,reason]); },
     async markFailed(id, attempts, message, dead) { return db.query(`UPDATE patient_svc.outbox_events SET attempts=$2,last_error=$3,status=$4 WHERE event_id=$1`,
       [id,attempts,message,dead ? 'DEAD' : 'PENDING']); },
     async processPending(handler, limit, maxAttempts) {
@@ -15,19 +16,27 @@ export function createOutboxEventModel(db, transactionDb = db) {
         const rows = (await tx.query(`SELECT event_id AS "eventId",event_name AS "eventName",payload,attempts
           FROM patient_svc.outbox_events WHERE status='PENDING' ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit])).rows;
         const deadEvents = [];
+        const failedEvents = [];
+        const unroutedEvents = [];
         for (const row of rows) {
           try {
-            await handler(row);
-            await tx.query(`UPDATE patient_svc.outbox_events SET status='PUBLISHED',published_at=now() WHERE event_id=$1`, [row.eventId]);
+            const result = await handler(row);
+            if (result?.unrouted) {
+              await tx.query(`UPDATE patient_svc.outbox_events SET status='UNROUTED',last_error=$2 WHERE event_id=$1`, [row.eventId,result.reason]);
+              unroutedEvents.push(row.eventId);
+            } else {
+              await tx.query(`UPDATE patient_svc.outbox_events SET status='PUBLISHED',published_at=now() WHERE event_id=$1`, [row.eventId]);
+            }
           } catch (error) {
             const attempts = (row.attempts ?? 0) + 1;
             const dead = attempts >= maxAttempts;
             await tx.query(`UPDATE patient_svc.outbox_events SET attempts=$2,last_error=$3,status=$4 WHERE event_id=$1`,
               [row.eventId,attempts,String(error.name ?? 'Error').slice(0,300),dead ? 'DEAD' : 'PENDING']);
             if (dead) deadEvents.push(row.eventId);
+            else failedEvents.push(row.eventId);
           }
         }
-        return { count: rows.length, deadEvents };
+        return { count: rows.length, deadEvents, failedEvents, unroutedEvents };
       });
     }
   };

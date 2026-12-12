@@ -11,7 +11,7 @@ This register summarizes the consolidated Patient Management requirements and th
 | CMP-PAT-005/006 | Search by ClinicCare ID, permitted UUID, name, phone, and DOB; return paginated matches. | Implemented, with role-limited UUID search and a configurable page-size maximum. |
 | CMP-PAT-007/008/018 | Detect possible duplicate registrations and record an explicit override decision. | Implemented as advisory duplicate detection; merge/link are not implemented. |
 | CMP-PAT-009 | Update permitted non-clinical fields and retain before/after audit history. | Implemented for staff and portal self-service; DOB and sex are not editable. |
-| CMP-PAT-010/019 | Display patient identity and visit/history information according to role. | Patient detail and downstream history lookup exist; history provider is a stub. |
+| CMP-PAT-010/019 | Display patient identity and visit/history information according to role. | Patient detail exists; history categories without a configured downstream provider are explicitly reported in `unavailableCategories`. |
 | CMP-PAT-011 | Prevent physical deletion of patient records. | Implemented: DELETE always returns `ERR_DELETION_NOT_ALLOWED`. |
 | CMP-PAT-012 | Support offline registration synchronization. | Server-side batch endpoint supports up to 100 operations, idempotency, and per-item outcomes; client storage is out of scope. |
 | CMP-PAT-013/014 | Generate IDs and persist validated patient demographics. | Implemented in domain/service and database layers. |

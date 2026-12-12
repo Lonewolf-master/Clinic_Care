@@ -13,10 +13,10 @@ import { createOfflineRegistrationService } from './services/offlineRegistration
 import { createHistoryService } from './services/history.service.js';
 import { createPatientPortalService } from './services/patientPortal.service.js';
 import { createOutboxPublisher } from './events/outbox-publisher.js';
-import { createEventBus } from './events/event-bus.emitter.js';
-import { historyProvider } from './adapters/history-provider.stub.js';
+import { createHttpEventBus } from './events/event-bus.http.js';
+import { historyProvider } from './adapters/history-provider.unavailable.js';
 import { createDiskPhotoStorage } from './adapters/photo-storage.disk.js';
-import { createNotificationSender } from './adapters/notification-sender.stub.js';
+import { createDegradedNotificationSender } from './adapters/notification-sender.degraded.js';
 import { createIdentityTokenValidator } from './adapters/identity-token-validator.js';
 import { hashPassword } from './lib/password.js';
 
@@ -30,15 +30,19 @@ const tokens = createTokenService(config);
 const patientService = createPatientService({ models, config, clock: systemClock, logger });
 const offlineService = createOfflineRegistrationService({ patientService, models, clock: systemClock });
 const historyService = createHistoryService({ historyProvider, patientService });
-const notifications = createNotificationSender({ nodeEnv: config.nodeEnv, logger });
+const notifications = createDegradedNotificationSender({ logger });
 const portalService = createPatientPortalService({
   models, patientService, tokens, config, notifications, clock: systemClock,
   dummyPasswordHash: await hashPassword('ClinicCare-dummy-password-42', Math.max(4, config.bcryptCost))
 });
-const eventBus = createEventBus();
+const eventBus = createHttpEventBus({ internalServiceToken: config.internalServiceToken, logger });
 const outbox = createOutboxPublisher({ outboxEvent: models.outboxEvent, eventPublisher: eventBus, config, logger });
 const photoStorage = createDiskPhotoStorage(config.photoStorageDir);
-const app = createApp({ config, models, tokens, patientService, offlineService, historyService, portalService, photoStorage, logger, identityTokenValidator });
+const app = createApp({
+  config, models, tokens, patientService, offlineService, historyService, portalService,
+  photoStorage, logger, identityTokenValidator,
+  readinessCheck: () => database.query('SELECT 1')
+});
 const server = app.listen(config.port, () => {
   outbox.start();
   logger.info({ port: config.port }, 'PatientService started');

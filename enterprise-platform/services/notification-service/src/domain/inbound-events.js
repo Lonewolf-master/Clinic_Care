@@ -3,14 +3,18 @@ import { AppError } from '../utils/errors.js';
 const validationError = (message) => new AppError(422, 'ERR_VALIDATION', message);
 
 /**
- * Events notification-service consumes, in the envelope the producers' outbox dispatchers send
- * ({ eventId, eventType, timestamp, source, correlationId, data }):
- *   laboratory-service src/events/dispatcher.js, pharmacy-service src/events/dispatcher.js.
+ * Event names accepted in the producers' outbox envelope. Acceptance alone does
+ * not imply the producer is configured or that a notification is dispatched.
  */
 export const SUPPORTED_EVENT_TYPES = Object.freeze([
   'lab.result.validated.v1',
   'pharmacy.drug.dispensed.v1',
   'pharmacy.stock.low.v1',
+  'appointment.booked',
+  'appointment.rescheduled',
+  'appointment.cancelled',
+  'appointment.reminder_due',
+  'queue.called',
 ]);
 
 const SAFE_ID = /^[A-Za-z0-9._:@+-]{1,128}$/;

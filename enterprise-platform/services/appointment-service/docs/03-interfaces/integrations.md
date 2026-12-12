@@ -22,16 +22,16 @@
 ---
 
 ## 3. Downstream Service Handoffs
-- **Clinical Service (`M3`):** Receives `appointment.checked_in` and `appointment.started` (`queue.consultation_started`), and sends `encounter.finalised` back when the doctor finishes the clinical encounter.
-- **Notification Service (`M10`):** Receives `appointment.booked`, `appointment.rescheduled`, `appointment.cancelled`, `appointment.reminder_due`, and optional `queue.called`. Owns SMS gateway integration (`OD-05`).
-- **Reporting Service (`M8`):** Receives `appointment.completed` (wait time, consult duration) and consumes/queries aggregated no-show metrics (`FR-RPT-01`).
+- **Clinical Service (`M3`):** No compatible event consumer contract is approved for `appointment.checked_in` or `appointment.started`; these outbox events remain `UNROUTED`. `encounter.finalised` ingress is not implemented here.
+- **Notification Service (`M10`):** The HTTP adapter routes only `appointment.booked`, `appointment.rescheduled`, `appointment.cancelled`, `appointment.reminder_due`, and optional `queue.called` to `/internal/events`. It sends a metadata-only envelope; dispatch remains disabled pending provider/content decisions (`OD-05`).
+- **Reporting Service (`M8`):** No compatible `appointment.completed` consumer contract is approved; those outbox events remain `UNROUTED`. Reporting integration remains deferred.
 - **Offline Sync Service (`M10 SYN`):** Syncs SQLite outbox batches from Android tablets (`SRS-INT-31`, `SRS-INT-40`, `SRS-PERF-02`).
 
 ---
 
 ## Identity Service (M9, identity-svc) — implemented contract
 
-- **Tokens:** RS256 JWTs from `POST /api/v1/auth/login` on identity-svc. Claims used here: `sub` (user UUID = doctorId for doctors), `role`, `username` (shown as name), `iss = identity-svc`, and `aud`. The verifier checks `aud` against `STAFF_API_AUDIENCE`, which must match Identity's `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Compose supplies pinned `IDENTITY_JWT_PUBLIC_KEY` material; `JWKS_URL` is an alternative. No per-request Identity call is made.
+- **Tokens:** RS256 JWTs from `POST /api/v1/auth/login` on identity-svc. Claims used here: `sub` (user UUID = doctorId for doctors), `role`, `username` (shown as name), `iss = identity-svc`, and `aud`. The verifier checks `aud` against `STAFF_API_AUDIENCE`, which must match Identity's `ACCESS_TOKEN_AUDIENCE` (`cliniccare-staff-apis` by default). Compose configures `JWKS_URL` to Identity's `/api/v1/auth/jwks`; Appointment Service caches the published keys and does not call Identity for per-request token introspection. A pinned `IDENTITY_JWT_PUBLIC_KEY` remains an optional alternative.
 - **Role names** are identity-svc's: `DOCTOR`, `NURSE`, `LABORATORY`, `PHARMACY`, `CASHIER`, `ADMIN`. A password-change token has no `role` and is refused (401).
 - **Doctor lookup:** `GET /api/v1/users/{id}` (operationId `getUser`) with `X-Internal-Token: <IDENTITY_INTERNAL_TOKEN>` and `X-Service-Name: appointment-svc`. 404, a non-DOCTOR role or `isActive: false` → `404 DOCTOR_NOT_FOUND`; unreachable / 5xx → `503`.
 - **Known limit:** a role change or deactivation in identity-svc takes effect here when the access token expires (≤ 15 min), because tokens are verified locally. identity-svc offers `POST /api/v1/internal/auth/validate` if immediate revocation becomes a requirement.

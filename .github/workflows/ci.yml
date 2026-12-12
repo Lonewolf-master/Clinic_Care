@@ -514,6 +514,10 @@ jobs:
             printf 'CLOUDINARY_UPLOAD_PRESET=%s\n' "$cloudinary_upload_preset"
           } > "$RUNNER_TEMP/clinic-care.env"
           chmod 600 "$RUNNER_TEMP/clinic-care.env"
+          docker compose --profile migrations \
+            --env-file "$RUNNER_TEMP/clinic-care.env" \
+            -f docker-compose.prod.yml config --quiet
+          echo "Production Compose configuration validated."
 
       - name: Confirm this run owns the interrupted release
         if: steps.freshness.outputs.stale_rerun == 'true'

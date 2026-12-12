@@ -1,25 +1,10 @@
-import swaggerJsdoc from 'swagger-jsdoc';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const openApiPath = path.resolve(currentDir, '../../openapi/openapi.yaml');
+const openApiSpec = parse(readFileSync(openApiPath, 'utf8'));
 
-const options = {
-  definition: {
-    openapi: '3.0.3',
-    info: {
-      title: 'ClinicCare Notification Service API',
-      version: '1.0.0',
-      description: 'API documentation for notification-service (routed via API Gateway)',
-    },
-    servers: [
-      {
-        url: 'http://localhost:8000',
-        description: 'API Gateway',
-      },
-    ],
-  },
-  apis: [path.join(currentDir, '../docs/*.yaml')],
-};
-
-export default swaggerJsdoc(options);
+export default openApiSpec;

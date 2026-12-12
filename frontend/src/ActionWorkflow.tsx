@@ -116,6 +116,27 @@ interface WorkflowResponse {
   status: number;
   body: string;
   correlationId?: string;
+  isError: boolean;
+  downloadName?: string;
+}
+
+function responseFileName(disposition: string | null, actionId: string, contentType: string): string {
+  const declared = disposition?.match(/filename="?([^";]+)"?/i)?.[1];
+  const extension = contentType.includes('pdf')
+    ? 'pdf'
+    : contentType.includes('csv')
+      ? 'csv'
+      : contentType.includes('spreadsheet')
+        ? 'xlsx'
+        : 'bin';
+  return (declared ?? `${actionId}.${extension}`).replace(/[\\/:*?"<>|]/g, '_');
+}
+
+function isDownloadResponse(contentType: string): boolean {
+  return contentType.includes('application/pdf')
+    || contentType.includes('text/csv')
+    || contentType.includes('spreadsheet')
+    || contentType.includes('application/octet-stream');
 }
 
 export function ActionWorkflowPage({
@@ -225,6 +246,25 @@ export function ActionWorkflowPage({
         headers,
         body: bodyResult.body,
       });
+      const contentType = result.headers.get('content-type')?.toLowerCase() ?? '';
+      if (result.ok && isDownloadResponse(contentType)) {
+        const downloadName = responseFileName(result.headers.get('content-disposition'), action.id, contentType);
+        const objectUrl = URL.createObjectURL(await result.blob());
+        const anchor = window.document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = downloadName;
+        anchor.click();
+        URL.revokeObjectURL(objectUrl);
+        setResponse({
+          status: result.status,
+          body: downloadName,
+          correlationId: result.headers.get('x-correlation-id') ?? undefined,
+          isError: false,
+          downloadName,
+        });
+        return;
+      }
+
       const rawBody = await result.text();
       let formattedBody = rawBody || text.responseEmpty;
       if (rawBody) {
@@ -238,9 +278,12 @@ export function ActionWorkflowPage({
         status: result.status,
         body: formattedBody,
         correlationId: result.headers.get('x-correlation-id') ?? undefined,
+        isError: !result.ok,
       });
-    } catch {
-      setRequestError(text.networkError);
+    } catch (requestError) {
+      setRequestError(requestError instanceof Error && requestError.message
+        ? requestError.message
+        : text.networkError);
     } finally {
       setRequestState('idle');
     }
@@ -367,10 +410,13 @@ export function ActionWorkflowPage({
           <section className="workflow-response" aria-label={text.response}>
             <h2>
               {text.response} · {response.status}
-              {response.status < 400 ? ` · ${text.success}` : ''}
+              {!response.isError ? ` · ${text.success}` : ''}
             </h2>
+            {response.isError && <p className="identity-alert identity-alert-error" role="alert">{text.error} (HTTP {response.status})</p>}
             {response.correlationId && <p className="workflow-correlation">x-correlation-id: {response.correlationId}</p>}
-            <pre>{response.body}</pre>
+            {response.downloadName
+              ? <p role="status">{response.downloadName}</p>
+              : <pre>{response.body}</pre>}
           </section>
         )}
       </section>

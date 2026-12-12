@@ -57,18 +57,34 @@ describe('PostgreSQL integration (dedicated test database only)', () => {
     if (!databaseUrl) expect(() => requireTestDatabase(undefined)).toThrow(/dedicated test database/);
     else expect(() => requireTestDatabase(databaseUrl)).not.toThrow();
   });
-  it('applies all five numbered migrations and exposes tables in isolated service schemas', async () => {
+  it('applies all six numbered migrations and exposes tables in isolated service schemas', async () => {
     if (!databaseUrl) return;
     const migrations = await db.query('SELECT name FROM public.schema_migrations ORDER BY name');
-    expect(migrations.rows.map((row) => row.name)).toHaveLength(5);
+    expect(migrations.rows.map((row) => row.name)).toHaveLength(6);
     const tables = await db.query(`SELECT table_schema,table_name FROM information_schema.tables
       WHERE table_schema IN ('patient_svc','patient_auth_svc')`);
     expect(tables.rows.map((row) => `${row.table_schema}.${row.table_name}`)).toContain('patient_auth_svc.patient_otp_codes');
     const patientTables = tables.rows.map((row) => `${row.table_schema}.${row.table_name}`);
     expect(patientTables).toContain('patient_svc.patients');
     expect(patientTables).toContain('patient_svc.outbox_events');
+    const statusConstraint = await db.query(`SELECT pg_get_constraintdef(oid) AS definition
+      FROM pg_constraint WHERE conrelid='patient_svc.outbox_events'::regclass AND contype='c'`);
+    expect(statusConstraint.rows.map((row) => row.definition).join(' ')).toContain('UNROUTED');
     const preserved = await db.query('SELECT last_value FROM patient_svc.clinic_id_counters WHERE year=2025');
     expect(preserved.rows[0].last_value).toBe(7);
+  });
+  it('persists events without an approved consumer as UNROUTED', async () => {
+    if (!databaseUrl) return;
+    const eventId = '00000000-0000-4000-8000-000000000033';
+    await models.outboxEvent.insert({ eventId, eventName: 'patient.registered', payload: { eventId } });
+    const result = await models.outboxEvent.processPending(
+      async () => ({ unrouted: true, reason: 'NO_CONSUMER' }),
+      10,
+      5,
+    );
+    expect(result.unroutedEvents).toContain(eventId);
+    const saved = await db.query('SELECT status,last_error FROM patient_svc.outbox_events WHERE event_id=$1', [eventId]);
+    expect(saved.rows[0]).toEqual({ status: 'UNROUTED', last_error: 'NO_CONSUMER' });
   });
   it('keeps audit history append-only', async () => {
     if (!databaseUrl) return;

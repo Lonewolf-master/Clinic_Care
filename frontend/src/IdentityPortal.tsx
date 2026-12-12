@@ -526,6 +526,8 @@ export function AdminWorkspace({
   const [error, setError] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>('');
+  const [passwordResetTarget, setPasswordResetTarget] = useState<IdentityUser | null>(null);
+  const [issuedTemporaryPassword, setIssuedTemporaryPassword] = useState<{ fullName: string; password: string } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -590,12 +592,22 @@ export function AdminWorkspace({
     }
   };
 
-  const startEdit = (selectedUser: IdentityUser) => {
-    setEditingUser(selectedUser);
-    setForm({ username: selectedUser.username, fullName: selectedUser.fullName, email: selectedUser.email ?? undefined, phone: selectedUser.phone ?? undefined });
-    setSelectedProfiles(selectedUser.profiles);
-    setDeniedPermissions(selectedUser.deniedPermissions);
-    setActiveTab('settings');
+  const startEdit = async (selectedUser: IdentityUser) => {
+    setError('');
+    setLoading(true);
+    try {
+      const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+      const latest = await identityRequest<IdentityUser>(`/api/v1/users/${selectedUser.userId}`, token);
+      setEditingUser(latest);
+      setForm({ username: latest.username, fullName: latest.fullName, email: latest.email ?? undefined, phone: latest.phone ?? undefined });
+      setSelectedProfiles(latest.profiles);
+      setDeniedPermissions(latest.deniedPermissions);
+      setActiveTab('settings');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load user details.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const resend = async (selectedUser: IdentityUser) => {
@@ -624,6 +636,37 @@ export function AdminWorkspace({
       await loadUsers(userPagination.page);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to update account status.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetPassword = async () => {
+    if (!passwordResetTarget) return;
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setIssuedTemporaryPassword(null);
+    try {
+      const result = await identityRequest<{ temporaryPassword?: string }>(
+        `/api/v1/users/${passwordResetTarget.userId}/reset-password`,
+        token,
+        undefined,
+        undefined,
+        'POST',
+      );
+      if (!result || typeof result.temporaryPassword !== 'string' || !result.temporaryPassword) {
+        throw new Error('The identity service did not return the one-time temporary password.');
+      }
+      setIssuedTemporaryPassword({ fullName: passwordResetTarget.fullName, password: result.temporaryPassword });
+      setPasswordResetTarget(null);
+      setNotice(language === 'fr'
+        ? 'Le mot de passe temporaire est affiché une seule fois ci-dessous.'
+        : 'The temporary password is shown once below.');
+      await loadUsers(userPagination.page);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to reset the password.');
     } finally {
       setBusy(false);
     }
@@ -842,6 +885,18 @@ export function AdminWorkspace({
 
       {error && <p className="identity-alert identity-alert-error" role="alert">{error}</p>}
       {notice && <p className="identity-alert identity-alert-success" role="status">{notice}</p>}
+      {issuedTemporaryPassword && (
+        <section className="identity-reset-result admin-panel" aria-label={language === 'fr' ? 'Mot de passe temporaire' : 'Temporary password'}>
+          <div>
+            <h2>{language === 'fr' ? `Mot de passe temporaire pour ${issuedTemporaryPassword.fullName}` : `Temporary password for ${issuedTemporaryPassword.fullName}`}</h2>
+            <p>{language === 'fr' ? 'Transmettez-le par un canal sécurisé. Il ne sera plus affiché après fermeture.' : 'Share it through a secure channel. It will not be shown again after dismissal.'}</p>
+            <code>{issuedTemporaryPassword.password}</code>
+          </div>
+          <button type="button" className="button button-secondary" onClick={() => setIssuedTemporaryPassword(null)}>
+            {language === 'fr' ? 'Fermer' : 'Dismiss'}
+          </button>
+        </section>
+      )}
 
       <nav className="admin-tabs" aria-label="Administration sections">
         <button type="button" className={activeTab === 'users' ? 'active' : ''} onClick={() => setActiveTab('users')}>People & access</button>
@@ -850,6 +905,11 @@ export function AdminWorkspace({
           loadAudit().catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : 'Unable to load audit history.'));
         }}>Audit history</button>
         <button type="button" className={activeTab === 'settings' ? 'active' : ''} onClick={() => setActiveTab('settings')}>User Settings</button>
+        {user.permissions.includes('deactivate') && !user.deniedPermissions.includes('deactivate') && (
+          <Link className="button button-secondary" to="/portals/admin/work/patient-administration">
+            {language === 'fr' ? 'Corrections des dossiers patients' : 'Patient record corrections'}
+          </Link>
+        )}
         {activeTab === 'users' && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
       </nav>
 
@@ -878,8 +938,20 @@ export function AdminWorkspace({
                     <td data-label="Activation"><span className={`status-pill status-${item.activationStatus.toLowerCase()}`}>{item.activationStatus}</span></td>
                     <td data-label="Account"><span className={`status-pill ${item.isActive ? 'status-active' : 'status-inactive'}`}>{item.isActive ? 'Active' : 'Inactive'}</span></td>
                     <td data-label="Actions"><div className="admin-row-actions">
-                      <button type="button" className="text-button" onClick={() => startEdit(item)}>Edit access</button>
+                      <button type="button" className="text-button" disabled={busy} onClick={() => { void startEdit(item); }}>
+                        {language === 'fr' ? 'Modifier les accès' : 'Edit access'}
+                      </button>
                       {!item.isActive && <button type="button" className="text-button" disabled={busy} onClick={() => resend(item)}>Resend invite</button>}
+                      {item.userId !== user.userId && user.permissions.includes('IDENTITY_RESET_PASSWORD') && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => { setPasswordResetTarget(item); setIssuedTemporaryPassword(null); }}
+                        >
+                          {language === 'fr' ? 'Réinitialiser le mot de passe' : 'Reset password'}
+                        </button>
+                      )}
                       {item.userId !== user.userId && <button type="button" className="text-button" disabled={busy} onClick={() => toggleActive(item)}>{item.isActive ? 'Deactivate' : 'Activate'}</button>}
                     </div></td>
                   </tr>
@@ -888,6 +960,27 @@ export function AdminWorkspace({
               </tbody>
             </table>
           </div>
+          {passwordResetTarget && (
+            <section className="identity-reset-confirm" role="group" aria-label={language === 'fr' ? 'Confirmer la réinitialisation du mot de passe' : 'Confirm password reset'}>
+              <h3>{language === 'fr' ? `Réinitialiser le mot de passe de ${passwordResetTarget.fullName} ?` : `Reset ${passwordResetTarget.fullName}’s password?`}</h3>
+              <p>{language === 'fr'
+                ? 'Un mot de passe temporaire à usage unique sera affiché et toutes les sessions de ce compte seront révoquées.'
+                : 'A one-time temporary password will be shown, and all sessions for this account will be revoked.'}</p>
+              <div className="attention-banner attention-banner-warning">
+                <p>{language === 'fr'
+                  ? 'Cette opération est encore marquée « À confirmer » dans le contrat API. Utilisez-la uniquement pour les tests système approuvés.'
+                  : 'This operation is still marked “Needs confirmation” in the API contract. Use it only for approved system testing.'}</p>
+              </div>
+              <div className="patient-registration-actions">
+                <button type="button" className="button button-primary" disabled={busy} onClick={() => { void resetPassword(); }}>
+                  {busy ? (language === 'fr' ? 'Réinitialisation…' : 'Resetting…') : (language === 'fr' ? 'Confirmer' : 'Confirm reset')}
+                </button>
+                <button type="button" className="button button-secondary" disabled={busy} onClick={() => setPasswordResetTarget(null)}>
+                  {language === 'fr' ? 'Annuler' : 'Cancel'}
+                </button>
+              </div>
+            </section>
+          )}
           <div className="admin-pagination" aria-label="User pages">
             <span>{userPagination.total} accounts · page {userPagination.page} of {userPagination.totalPages}</span>
             <button type="button" className="button button-secondary" disabled={userPagination.page <= 1} onClick={() => loadUsers(userPagination.page - 1)}>Previous</button>

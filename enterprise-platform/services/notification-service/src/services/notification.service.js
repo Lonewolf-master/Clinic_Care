@@ -9,11 +9,7 @@ export class NotificationService {
     return [...notificationsStore];
   }
 
-  /**
-   * Records an inbound event as a notification, once per eventId. Delivery (recipients, templates,
-   * provider) is not implemented, so the record stays RECEIVED. The event's `data` is not stored.
-   * Returns { notification, duplicate }.
-   */
+  /** Records inbound event metadata once per eventId; provider delivery is explicitly disabled. */
   static async recordEvent(event) {
     const existing = byEventId.get(event.eventId);
     if (existing) return { notification: existing, duplicate: true };
@@ -25,6 +21,8 @@ export class NotificationService {
       correlationId: event.correlationId,
       occurredAt: event.occurredAt,
       status: 'RECEIVED',
+      deliveryStatus: 'DISABLED',
+      deliveryReason: 'PROVIDER_NOT_CONFIGURED',
       createdAt: new Date().toISOString(),
     };
     notificationsStore.push(record);

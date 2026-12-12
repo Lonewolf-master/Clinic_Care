@@ -11,11 +11,11 @@ import { AppError } from '../../src/domain/errors.js';
 import { validatePassword } from '../../src/domain/password-policy.js';
 import { readConfig, readDatabaseConfig } from '../../src/config/env.js';
 import { createMemoryModels } from '../../src/models/memory/memory-models.js';
-import { createNotificationSender } from '../../src/adapters/notification-sender.stub.js';
+import { createDegradedNotificationSender } from '../../src/adapters/notification-sender.degraded.js';
 import { createDiskPhotoStorage } from '../../src/adapters/photo-storage.disk.js';
-import { historyProvider } from '../../src/adapters/history-provider.stub.js';
+import { historyProvider } from '../../src/adapters/history-provider.unavailable.js';
 import { createOutboxPublisher } from '../../src/events/outbox-publisher.js';
-import { createEventBus } from '../../src/events/event-bus.emitter.js';
+import { createHttpEventBus } from '../../src/events/event-bus.http.js';
 import { makeValidRegistration, makeStoredPatient } from '../helpers/factories.js';
 
 const validEnv = () => ({
@@ -243,19 +243,39 @@ describe('outbox and notification ports', () => {
       config: { outboxMaxAttempts: 5, outboxPollMs: 10000 }
     });
     expect(await ordinary.drain()).toBe(1);
-    expect(createEventBus()).toBeDefined();
-    expect(await historyProvider.getHistory('synthetic', 'ENCOUNTER')).toEqual([]);
+    const fetchImpl = vi.fn();
+    const noRouteBus = createHttpEventBus({ fetchImpl, logger: { warn: vi.fn() } });
+    await expect(noRouteBus.publish({ eventName: 'patient.registered' }))
+      .resolves.toMatchObject({ delivered: false, reason: 'NO_CONSUMER' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await historyProvider.getHistory('synthetic', 'ENCOUNTER')).toBeNull();
   });
 
-  it('keeps notification logging private outside development and redacts paths', async () => {
-    const logger = { info: vi.fn() };
-    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    await createNotificationSender({ nodeEnv: 'production', logger }).send('671234567', 'OTP', '123456');
-    expect(logger.info).toHaveBeenCalledWith('notification sender not configured');
-    await createNotificationSender({ nodeEnv: 'development', logger }).send('671234567', 'OTP', '123456');
-    expect(info).toHaveBeenCalledWith(expect.stringContaining('***567'));
-    info.mockRestore();
+  it('keeps OTP delivery explicitly disabled and redacts storage paths', async () => {
+    const logger = { warn: vi.fn() };
+    const sender = createDegradedNotificationSender({ logger });
+    expect(sender.isConfigured).toBe(false);
+    expect(logger.warn).toHaveBeenCalled();
+    await expect(sender.send('671234567', 'OTP', '123456')).rejects.toMatchObject({ code: 'ERR_SERVICE_UNAVAILABLE' });
     const storage = createDiskPhotoStorage('unused-test-storage');
     await expect(storage.get('not-a-patient-id')).rejects.toThrow(TypeError);
+  });
+
+  it('sends only metadata over an explicitly approved HTTP event route', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 202 }));
+    const bus = createHttpEventBus({
+      routes: { 'patient.registered': 'http://notification-service/internal/events' },
+      internalServiceToken: 'internal-token',
+      fetchImpl,
+    });
+    await expect(bus.publish({
+      eventId: 'event-1', eventName: 'patient.registered', occurredAt: '2026-01-01T00:00:00Z',
+      patientId: 'private-patient-id', clinicId: 'private-clinic-id',
+    })).resolves.toEqual({ delivered: true });
+    const [url, options] = fetchImpl.mock.calls[0];
+    expect(url).toBe('http://notification-service/internal/events');
+    expect(options.headers['x-internal-token']).toBe('internal-token');
+    expect(JSON.parse(options.body)).toMatchObject({ eventId: 'event-1', eventType: 'patient.registered', data: {} });
+    expect(options.body).not.toContain('private-patient-id');
   });
 });

@@ -11,16 +11,70 @@
       "description": "Local API Gateway"
     }
   ],
+  "tags": [
+    {
+      "name": "API Gateway",
+      "description": "Edge health and gateway endpoints"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
         "operationId": "getGatewayHealth",
-        "tags": ["Gateway"],
+        "tags": ["API Gateway"],
         "summary": "API Gateway liveness check",
         "description": "Returns liveness status for the ClinicCare API Gateway and attaches an x-correlation-id response header.",
         "responses": {
           "200": {
             "description": "API Gateway is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "OK" },
+                    "service": { "type": "string", "example": "api-gateway" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "operationId": "getGatewayLiveness",
+        "tags": ["API Gateway"],
+        "summary": "Check API Gateway liveness",
+        "description": "Returns process liveness. It does not check upstream service availability.",
+        "responses": {
+          "200": {
+            "description": "API Gateway process is responding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "OK" },
+                    "service": { "type": "string", "example": "api-gateway" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "getGatewayReadiness",
+        "tags": ["API Gateway"],
+        "summary": "Check API Gateway readiness",
+        "description": "Returns Gateway process readiness. Upstream service health is checked independently by each service.",
+        "responses": {
+          "200": {
+            "description": "API Gateway can accept requests",
             "content": {
               "application/json": {
                 "schema": {

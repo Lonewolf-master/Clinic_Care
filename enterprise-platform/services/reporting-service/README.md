@@ -7,7 +7,7 @@ This is a **proposed partial implementation**, not a complete production analyti
 ## Requirements
 
 - Node.js 18 or later, npm, and the `enterprise-platform` workspace
-- A dedicated isolated PostgreSQL/Neon Reporting database with `sslmode=require`
+- PostgreSQL; the current production Compose configuration points Reporting at the shared `clinic_care` database. Long-term shared-versus-dedicated ownership remains open.
 - Identity JWT issuer/audience/JWKS URL and configured role claim
 - A reviewed, approved migration process before applying the proposed schema outside disposable development
 
@@ -22,7 +22,7 @@ Set-Location services/reporting-service
 Copy-Item .env.example .env
 ```
 
-Set the required values in `.env` using approved development services; never commit or paste secrets. Apply the migration only to an isolated database after review:
+Set the required values in `.env` using approved development services; never commit or paste secrets. The one-shot runner records applied checksums and verifies the required append-only triggers. The local Compose stack runs it only against its own `postgres` service. Production Compose currently enables the migration path under the approval recorded in the platform decision register; this does not mean a production deployment has been validated.
 
 ```powershell
 node src/db/migrate-cli.js
@@ -37,11 +37,9 @@ ordinary sessions, BEFORE UPDATE OR DELETE per row, calling the raising guard fu
 check runs at the end of every run, so a later dropped or disabled trigger fails the job. SQL files run with
 `search_path` pinned to `public`.
 
-It changes the database by itself only when `DATABASE_URL` points at `REPORTING_AUTO_MIGRATE_HOST` (docker-compose sets
-it to its own `postgres`; it is separate from the TLS exemption `DATABASE_TLS_DISABLED_HOST`).
-For any other database it skips unless `REPORTING_MIGRATIONS_APPROVED=true` is set, which belongs only in the
-reviewed migration step. Under the root docker-compose stack, the one-shot `reporting-service-migrate` job runs it
-before reporting-service starts; with an external `REPORTING_DATABASE_URL` that job skips. Then run:
+For the local Compose stack, the one-shot `reporting-service-migrate` job runs before reporting-service starts and is
+restricted to that stack's own `postgres` host. For other databases, the runner requires
+`REPORTING_MIGRATIONS_APPROVED=true`; production Compose currently sets this for its one-shot migration job. Then run:
 
 ```powershell
 npm test

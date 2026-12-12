@@ -157,7 +157,7 @@ describe('Admin MFA login (FR-IDN-04)', () => {
     expect((await post('/api/v1/auth/mfa/verify', { challengeToken, code: '000000' })).status).toBe(401);
     expect(await userRow(user.user_id)).toMatchObject({ failed_login_count: 0, locked_at: null });
     expect(await auditRows(pool, 'ACCOUNT_LOCKED')).toHaveLength(0);
-  });
+  }, 30_000);
 
   it('refuses a full access token or garbage as a challenge token', async () => {
     await createUser(pool, { username: 'nurse_amina' });

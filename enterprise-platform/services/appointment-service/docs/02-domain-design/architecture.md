@@ -14,11 +14,10 @@ flowchart LR
     APT -->|"Sync REST: GET /api/users/{id}"| IDN["Identity Service"]
     APT -->|"Private Schema: appointment_svc"| PG[("Shared PostgreSQL Instance")]
 
-    APT -->|"Events: appointment.booked/cancelled, queue.called"| BUS["Event Bus / HTTP Prototype Adapter (OD-08)"]
-    BUS --> NOTIF["Notification Service (M10 - SMS)"]
-    BUS --> CLIN["Clinical Service (M3 - Encounters)"]
-    BUS --> RPT["Reporting Service (M8 - Metrics)"]
-    CLIN -->|"Event: encounter.finalised"| BUS
+    APT --> OUTBOX["Transactional Outbox"]
+    OUTBOX -->|"HTTP metadata-only: approved notification topics"| NOTIF["Notification Service (M10 - delivery disabled)"]
+    OUTBOX -->|"No approved consumer mapping"| UNROUTED["UNROUTED events"]
+    CLIN["Clinical Service (M3)"] -->|"encounter.finalised HTTP intake (when integrated)"| APT
 ```
 
 ---
@@ -31,7 +30,7 @@ flowchart LR
   - **Strict `SRS-INT-23` isolation:** No cross-schema SQL queries, no cross-schema views, and no cross-schema SQL foreign keys. `patientId` and `doctorId` are stored as plain `UUID` columns and resolved via REST APIs.
 - **Synchronous vs. Asynchronous Split (`SRS-INT-21`, `SRS-INT-22`, `OD-08`):**
   - **Synchronous REST:** Booking, rescheduling, checking in, walk-ins, calling next patient, patient validation (`M1`), doctor validation (`Identity`), and schedule queries—because the user needs immediate confirmation/rejection.
-  - **Asynchronous Events (HTTP adapter allowed in prototype per `OD-08`):** Notification triggers (`appointment.booked`, `appointment.cancelled`, `queue.called`, 24h reminders), clinical handoffs (`appointment.checked_in`, `appointment.started` / `queue.consultation_started`, `encounter.finalised`), and reporting metrics (`appointment.completed`).
+  - **Interim HTTP outbox (`OD-08`):** Only `appointment.booked`, `appointment.rescheduled`, `appointment.cancelled`, `appointment.reminder_due`, and optional `queue.called` route to Notification, and only metadata is sent. Notification records disabled delivery. Clinical and Reporting mappings are not approved; related events remain `UNROUTED`. Async broker selection remains open.
 
 ---
 

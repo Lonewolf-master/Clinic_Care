@@ -32,11 +32,25 @@ describe('staff patient API', () => {
     expect(response.body.error.code).toBe('ERR_VALIDATION');
     expect(JSON.stringify(response.body)).not.toContain('Test Patient');
   });
-  it('returns health without authentication and protects no-store headers', async () => {
+  it('returns liveness and readiness without authentication and protects no-store headers', async () => {
     const { app } = await buildTestApp();
-    const response = await request(app).get('/health');
-    expect(response.status).toBe(200);
-    expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.body.data).not.toHaveProperty('patients');
+    const live = await request(app).get('/health/live');
+    expect(live.status).toBe(200);
+    expect(live.headers['cache-control']).toBe('no-store');
+    expect(live.body.data).toEqual({ service: 'PatientService', status: 'ok' });
+
+    const ready = await request(app).get('/health/ready');
+    expect(ready.status).toBe(200);
+    expect(ready.body.data).toEqual({ service: 'PatientService', status: 'ready' });
+
+    expect((await request(app).get('/health')).status).toBe(200);
+  });
+
+  it('reports database readiness failures without exposing dependency details', async () => {
+    const { app } = await buildTestApp({ readinessCheck: async () => { throw new Error('database connection detail'); } });
+    const response = await request(app).get('/health/ready');
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ status: 'unavailable', service: 'PatientService' });
+    expect(JSON.stringify(response.body)).not.toContain('database connection detail');
   });
 });

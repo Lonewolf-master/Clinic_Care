@@ -3,6 +3,10 @@
 All notable changes to this service. Format: Keep a Changelog.
 
 ## [Unreleased]
+### Changed
+- User-approved PatientService scope: ADMIN now receives the `deactivate` action code only, enabling the separate Admin correction workflow without patient search/read access. Migration 018 updates the legacy default-profile trigger and existing Admin grants while preserving explicit denials; affected tokens must be renewed. Resolved the matching Identity open decision and documented the permission boundary. Validation: Identity `users.test.js` 29/29 passed, including profile grants, explicit denial, and migration backfill.
+- Identity MFA test reliability: the wrong-code/no-account-lock test now has a 30-second per-test timeout because it performs repeated bcrypt cost-12 logins and consistently takes about 20 seconds on this runner. Functional assertions are unchanged. Validation: Identity suite 122/122 passed; the full workspace suite passed with 822 tests and one unrelated Maternity migration integration test skipped. That Maternity test subsequently passed separately against a disposable database.
+
 ### Added
 - Backup & recovery monitor APIs (FR-ADM-08/11, NFR-REL-04): `GET /api/v1/backup/status` summarizes the posture — last successful/failed runs, RPO summary (target 60 min, `breached` past target or with no success), last verified backup and the most recent restore drill (RTO target 120 min). `GET /api/v1/backup/runs` and `GET /api/v1/backup/drills` page the histories; `POST /api/v1/backup/drills` (Admin, audited `RESTORE_DRILL_RECORDED`) records a Backup & Restore Drill with a **server-derived** `rtoMet` (`durationMinutes` ≤ 120). The backup agent reports each run via `POST /api/v1/internal/backups` (X-Internal-Token, audited `BACKUP_RECORDED`); destinations are validated labels only — never URIs, paths or credentials (AGENTS.md 5.1). Migration 017 adds `backup_runs` and `restore_drills`; the OpenAPI contract documents all five operations. Tests: new `test/backup.test.js` (7 cases); suite 122/122 green.
 ### Security / Fixed

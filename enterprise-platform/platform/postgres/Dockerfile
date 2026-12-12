@@ -10,7 +10,6 @@ RUN apk add --no-cache openssl bash \
   && chmod 600 /etc/postgresql/certs/server.key \
   && chmod 644 /etc/postgresql/certs/server.crt
 
-COPY services/billing-service/migrations/001_billing_core.sql /opt/migrations/billing/001_billing_core.sql
 COPY services/reporting-service/migrations/001_reporting_read_model.sql /opt/migrations/reporting/001_reporting_read_model.sql
 COPY platform/postgres/init-db.sh /docker-entrypoint-initdb.d/01-init-databases.sh
 RUN chmod +x /docker-entrypoint-initdb.d/01-init-databases.sh

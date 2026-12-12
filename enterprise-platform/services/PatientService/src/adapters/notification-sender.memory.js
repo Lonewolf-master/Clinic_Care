@@ -3,5 +3,5 @@
 // USES: no external modules
 export function createMemoryNotificationSender() {
   const messages = [];
-  return { messages, async send(phone, purpose, code) { messages.push({ phone, purpose, code }); } };
+  return { isConfigured: true, messages, async send(phone, purpose, code) { messages.push({ phone, purpose, code }); } };
 }

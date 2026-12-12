@@ -1,66 +1,33 @@
 # ClinicCare — Enterprise Clinic Management Platform
 
-**ClinicCare** is an enterprise-grade, on-premises clinic management platform built around a network of autonomous microservices. It digitises and connects the operations of healthcare facilities, from patient registration and clinical consultations to pharmacy dispensing, laboratory processing, and billing, through a unified API Gateway.
+**ClinicCare** is a clinic-management platform repository containing a React staff frontend, an API Gateway, and Node.js services for identity, patient management, appointments, clinical workflows, laboratory, maternity, pharmacy, billing, reporting, and notifications. The services expose varying levels of implemented functionality; check their OpenAPI contracts, service READMEs, and the open-decision register before treating a capability as ready for use.
 
-The platform runs entirely on clinic-owned infrastructure, with no cloud dependency. It also provides an offline-first Android application that enables doctors and nurses to continue essential clinical workflows without network connectivity and synchronise their data when connectivity is restored.
+The repository does not contain an Android application or a complete offline-first client. The platform can run locally with Docker Compose, while optional integrations such as email, SMS/WhatsApp, and profile-image uploads may use external providers when configured.
 
 ---
 
 ## Architecture
 
-ClinicCare follows a microservices architecture with independently structured services, centralised API access, shared internal packages, and infrastructure-level observability.
+ClinicCare follows a microservices architecture with independently structured services and centralised API access.
 
 ```text
-enterprise-platform/
+ClinicCare/
 │
-├── gateway/
-│   └── api-gateway/
-│       ├── config/                   # Proxy targets & unified Swagger UI config
-│       ├── middlewares/              # JWT verification, rate-limiting & trace IDs
-│       ├── routes/                   # Proxy rules & GET /api-docs
-│       ├── app.js                    # Express gateway initialisation
-│       ├── server.js                 # Gateway server startup
-│       ├── .env.example
-│       ├── Dockerfile
-│       └── package.json              # Includes swagger-ui-express
-│
-├── services/
-│   ├── identity-service/             # Users, authentication & roles
-│   │
-│   ├── order-service/                 # Orders & Saga workflow orchestration
-│   │   └── src/
-│   │       ├── config/               # Environment, DB, Redis, Broker & Swagger
-│   │       ├── controllers/          # Request/response handling
-│   │       ├── models/               # Database schemas & queries
-│   │       ├── views/                # JSON serializers & response formatters
-│   │       ├── services/             # Business logic & workflows
-│   │       ├── events/               # Message broker publishers & subscribers
-│   │       ├── routes/               # Express routers & OpenAPI JSON endpoint
-│   │       ├── docs/                 # OpenAPI YAML specifications
-│   │       ├── middlewares/          # Validation & error handling
-│   │       ├── utils/                # APIError, asyncHandler & helpers
-│   │       ├── app.js
-│   │       └── server.js             # Startup & graceful shutdown
-│   │
-│   └── payment-service/               # Billing & payment gateways
-│       └── ...                       # Follows the standard service structure
-│
-├── shared/
-│   ├── events-schema/                 # Shared event schemas & validators
-│   └── logger/                        # Standardised Pino/Winston logging
-│
-├── platform/
-│   ├── kubernetes/                    # Kubernetes manifests / Helm charts
-│   └── observability/                 # Prometheus, Grafana & Jaeger configs
-│
-├── docker-compose.yml                 # Local development orchestration
-├── package.json                       # Root npm workspace configuration
-├── CHANGELOG.md                       # Platform-wide release history
-├── .gitignore
+├── enterprise-platform/
+│   ├── gateway/api-gateway/            # Gateway routes and unified OpenAPI
+│   ├── services/                       # Identity, Patient, Appointment, Clinical,
+│   │                                   # Laboratory, Maternity, Pharmacy, Billing,
+│   │                                   # Reporting, and Notification services
+│   ├── shared/                         # Shared packages and test database bootstrap
+│   └── docker-compose.yml              # Local backend services and PostgreSQL
+├── frontend/                           # React/Vite staff frontend and API reference
+├── scripts/                            # Compose validation and deployment helpers
+├── docker-compose.yml                  # Separate frontend + Gateway development shell
+├── CHANGELOG.md
 └── README.md
 ```
 
-> **Note:** Each microservice follows the same internal MVC-inspired structure, making the codebase consistent and easier to navigate across services.
+> **Note:** Service structures vary. Use each service's own README, source, and OpenAPI contract rather than assuming every service follows an identical MVC layout.
 
 ---
 
@@ -80,11 +47,12 @@ The gateway is responsible for:
 
 Individual services are not exposed directly to external clients.
 
-### 2. Uniform Microservice Structure
+### 2. Shared Service Conventions
 
-Every microservice follows a standardised MVC-inspired folder structure.
+Services reuse some platform conventions, but their internal folder structures
+vary and are not uniformly MVC-based.
 
-| Layer | Responsibility |
+| Common layer | Responsibility when present |
 |---|---|
 | Controllers | Handle incoming HTTP requests and responses. |
 | Services | Implement business logic and workflows. |
@@ -97,16 +65,15 @@ Every microservice follows a standardised MVC-inspired folder structure.
 | Docs | Maintain OpenAPI specifications. |
 | Utils | Provide reusable helpers and utilities. |
 
-This consistency allows developers to move between services without having to learn a different project structure each time.
+The services use shared conventions and workspace tooling, but their internal structures are service-specific.
 
 ### 3. Centralised API Documentation
 
 API documentation is managed through OpenAPI 3.
 
-- Each microservice exposes a raw OpenAPI JSON specification through `/api-docs.json`.
-- The API Gateway aggregates these specifications.
-- A single Swagger UI is served through the gateway at `/api-docs`.
-- Individual microservices do not host their own Swagger UI.
+- Each microservice exposes its raw OpenAPI specification at the service-specific location registered in `enterprise-platform/gateway/api-gateway/src/config/services.json`.
+- The API Gateway publishes implemented operations under configured public route prefixes in `/docs/all.json`; operations marked `x-implementation-status: proposed` remain in their service specification but are not advertised as available through the gateway.
+- The unified Swagger UI is served through the gateway at `/api-docs`.
 
 This provides a unified API documentation interface for the entire platform.
 
@@ -118,64 +85,68 @@ Common functionality is maintained in reusable internal npm workspace packages.
 |---|---|
 | `events-schema` | Shared event payload schemas, types and validators. |
 | `logger` | Standardised structured logging, including trace IDs. |
+| `test-db` | Shared PostgreSQL bootstrap for database-backed test suites. |
 
 Services consume these packages instead of maintaining duplicated implementations.
 
 ### 5. Event-Driven Integration
 
-Microservices communicate through a message broker using asynchronous domain events.
+Event integration is limited and transport-specific. Appointment uses an HTTP outbox for its approved Notification event topics; unsupported event topics remain `UNROUTED`. Notification records accepted events in memory with delivery disabled. No RabbitMQ or Redis broker is configured as a platform runtime dependency.
 
-This approach supports:
+### 6. Offline and mobile scope
 
-- Loose coupling between services.
-- Independent service development and deployment.
-- Asynchronous business workflows.
-- Event-driven communication.
-- Saga-based distributed transaction orchestration where required.
-
-### 6. Offline-First Android Application
-
-ClinicCare includes an Android application designed for environments where network connectivity is unreliable.
-
-The application supports:
-
-- Local clinical data capture.
-- Encrypted SQLite storage using SQLCipher.
-- Offline access to supported clinical workflows.
-- Synchronisation with backend services when connectivity is restored.
+There is no Android Gradle project or Android manifest in this repository. PatientService has limited offline-registration API support, but a complete offline client, encrypted mobile database, and general-purpose synchronization workflow are not delivered here.
 
 ### 7. On-Premises Deployment
 
-The platform is designed to operate entirely on clinic-owned infrastructure.
-
-- No mandatory cloud services.
-- Local database and message broker infrastructure.
-- Containerised microservices.
-- Centralised infrastructure monitoring.
-- Clinic-controlled deployment and data storage.
+The repository includes local Docker Compose configurations, but this alone does not establish a production on-premises deployment. Optional external integrations include Brevo, WhatsSMS, and Cloudinary; review the enterprise-platform integration status before enabling them.
 
 ---
 
 ## Technology Stack
 
-| Layer | Technology |
+| Layer | Technology currently present |
 |---|---|
-| Runtime | Node.js ≥ 18 LTS |
-| Backend Framework | Express.js |
-| Database | PostgreSQL / MongoDB (per service) |
-| Validation | Zod / Joi |
-| API Documentation | OpenAPI 3 + swagger-jsdoc |
-| API Documentation UI | swagger-ui-express (Gateway only) |
-| Message Broker | RabbitMQ / Redis |
-| Mobile Application | Android |
-| Local Mobile Database | SQLite + SQLCipher |
-| Logging | Pino / Winston |
-| Metrics | Prometheus |
-| Monitoring & Dashboards | Grafana |
-| Distributed Tracing | Jaeger |
-| Containerisation | Docker |
-| Local Orchestration | Docker Compose |
-| Production Orchestration | Kubernetes |
+| Backend runtime | Node.js and Express.js services |
+| Frontend | React, TypeScript, and Vite |
+| Database | PostgreSQL for the documented local backend stack |
+| API contracts | OpenAPI 3; Gateway serves the unified contract and Swagger UI |
+| Integration | HTTP APIs and selected HTTP outbox/event adapters; no configured message broker |
+| Containerisation | Docker and Docker Compose |
+| Optional providers | Brevo, WhatsSMS, and Cloudinary when configured |
+
+## Compose Configuration Validation
+
+From the repository root, run `bash scripts/check-compose-config.sh` to validate
+the local, enterprise-platform, and production Compose configurations without
+starting containers or printing resolved environment values. The root
+`docker-compose.yml` starts a separate frontend and standalone Gateway shell; it
+does not start the backend services or PostgreSQL. For the full local backend,
+follow the non-destructive setup and commands in the
+[enterprise platform quick start](enterprise-platform/README.md), then start
+the frontend with its Gateway URL:
+
+```bash
+# From the repository root
+cd enterprise-platform
+cp -n .env.example .env
+# Set non-placeholder INTERNAL_SERVICE_TOKEN and IDENTITY_INVITATION_BASE_URL
+# values in .env; keep that file local and untracked.
+docker compose --env-file .env config --quiet
+docker compose --env-file .env up --build
+
+# In a second terminal, from the repository root
+cd frontend
+npm ci
+VITE_API_GATEWAY_URL=http://localhost:8000 npm run dev -- --host 127.0.0.1
+```
+
+The full backend Compose file requires `INTERNAL_SERVICE_TOKEN` and
+`IDENTITY_INVITATION_BASE_URL` to be set. The example uses
+`http://localhost:8080/` for the invitation base URL; replace it if the staff
+frontend is served elsewhere. PostgreSQL uses loopback port 5433, the Gateway
+uses port 8000, and the Vite frontend normally uses port 5173. This configuration
+is a local startup path, not evidence of production deployment or readiness.
 
 ---
 
@@ -185,12 +156,11 @@ The platform is designed to operate entirely on clinic-owned infrastructure.
 |---|---|
 | Identity & Access Management | User authentication, authorisation and role management. |
 | Patient Management | Patient registration and demographic information. |
-| Clinical Management | Consultations, clinical notes and patient records. |
+| Clinical Management | Clinical service and frontend workflows are present; review its contract and decisions before use. |
 | Laboratory Management | Laboratory requests, processing and results. |
 | Pharmacy Management | Prescriptions, dispensing and medication management. |
-| Order Management | Order processing and Saga workflow orchestration. |
-| Billing & Payments | Financial transactions and payment gateway integration. |
-| Offline Synchronisation | Offline clinical operations and data synchronisation. |
+| Billing & Payments | Billing endpoints exist, but the initial Billing schema remains unapproved and unapplied. No payment gateway integration is claimed. |
+| Offline Synchronisation | Limited PatientService offline-registration API support; no complete offline mobile client. |
 | API Management | Centralised routing, security and API documentation. |
 
 ---
@@ -201,10 +171,10 @@ ClinicCare is developed around the following engineering principles:
 
 - **Modularity:** Each service owns a distinct business capability.
 - **Loose coupling:** Services interact through well-defined integration contracts.
-- **Consistency:** Standardised project structure and shared packages.
-- **Security:** Centralised authentication, service-level authorisation and encrypted data storage.
-- **Resilience:** Offline-first operations and asynchronous communication.
-- **Observability:** Centralised logging, metrics and distributed tracing.
+- **Consistency:** Shared tooling and conventions with service-specific structure.
+- **Security:** Gateway and service-level controls vary by API; consult each service's security documentation.
+- **Resilience:** Service health and integration behavior are documented per service; no platform-wide offline-first or message-broker guarantee is made.
+- **Observability:** Services provide varying logs and correlation support; no centralized metrics or distributed tracing stack is configured.
 - **Maintainability:** Independently testable and deployable services.
 - **Scalability:** Infrastructure designed to accommodate additional services and growing workloads.
 
@@ -213,39 +183,11 @@ ClinicCare is developed around the following engineering principles:
 ## Deployment Overview
 
 ```text
-                 ┌─────────────────────────┐
-                 │     Android Client      │
-                 │   (Offline-first App)   │
-                 └────────────┬────────────┘
-                              │
-                              ▼
-                 ┌─────────────────────────┐
-                 │       API Gateway       │
-                 │  JWT · Routing · Trace  │
-                 │     Unified Swagger     │
-                 └────────────┬────────────┘
-                              │
-             ┌────────────────┼────────────────┐
-             ▼                ▼                ▼
-      ┌─────────────┐ ┌─────────────┐ ┌─────────────┐
-      │  Identity   │ │   Clinical  │ │   Pharmacy  │
-      │   Service   │ │   Service   │ │   Service   │
-      └──────┬──────┘ └──────┬──────┘ └──────┬──────┘
-             │               │                │
-             └───────────────┼────────────────┘
-                             │
-                             ▼
-                  ┌────────────────────┐
-                  │   Message Broker   │
-                  │  RabbitMQ / Redis  │
-                  └────────────────────┘
+Browser -> React frontend -> API Gateway -> configured backend services -> PostgreSQL
 
-       ┌───────────────────────────────────────────┐
-       │       On-Premises Infrastructure          │
-       │                                           │
-       │  Databases · Docker · Kubernetes         │
-       │  Prometheus · Grafana · Jaeger           │
-       └───────────────────────────────────────────┘
+Selected Identity flows can call optional external messaging providers. The
+frontend can use Cloudinary for configured profile-image uploads. Event delivery
+is limited to the HTTP integrations documented by the relevant services.
 ```
 
 ---
@@ -253,12 +195,12 @@ ClinicCare is developed around the following engineering principles:
 ## Project Status
 
 **Architecture:** Microservices  
-**Deployment Model:** On-Premises  
+**Deployment Model:** Local Compose configuration is provided; production topology and optional provider dependencies are deployment-specific.
 **Backend:** Node.js + Express.js  
-**Mobile:** Offline-first Android  
+**Mobile:** No Android project; limited offline-registration API support
 **API Documentation:** Centralised Swagger UI
 
-> ClinicCare is designed to provide a unified, reliable and maintainable digital infrastructure for modern healthcare facilities, while keeping clinical operations functional even when network connectivity is unavailable.
+> This repository documents the current implementation and its open decisions; it does not claim that every described clinic workflow or integration is production-ready.
 
 ---
 
