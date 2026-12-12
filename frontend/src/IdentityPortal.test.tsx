@@ -46,6 +46,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost');
     const page = Number(url.searchParams.get('page') ?? '1');
     if (url.pathname === '/api/v1/users/permissions') {
+      if (url.searchParams.has('profiles')) return response({ permissions: [] });
       return response({ availableProfiles: [{ id: 'ADMIN', name: 'Admin', roles: ['ADMIN'], permissions: [] }] });
     }
     if (url.pathname === '/api/v1/users') {
@@ -256,6 +257,10 @@ describe('Admin workspace', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining(`/api/v1/users/${admin.userId}`),
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-access-token' }) }),
+    ));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/users/permissions?profiles=ADMIN'),
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-access-token' }) }),
     ));
     expect(await screen.findByRole('heading', { name: 'Edit staff access' })).toBeTruthy();
