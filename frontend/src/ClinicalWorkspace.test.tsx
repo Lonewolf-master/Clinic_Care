@@ -203,8 +203,8 @@ describe('encounter record', () => {
       fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } });
     }
     fireEvent.click(screen.getByRole('button', { name: 'Create prescription' }));
-    await screen.findByText(/Prescription saved and queued for the pharmacy/);
-    expect(screen.queryByText(/sent to the pharmacy/)).toBeNull();
+    await screen.findByText('Prescription saved and queued for the pharmacy.');
+    expect(screen.queryByText(/sent to the pharmacy|until the pharmacy/)).toBeNull();
     expect(call(3)).toMatchObject({
       method: 'POST',
       body: { items: [{ drugId: DRUG_ID, drugName: 'Amoxicillin 500mg', dosage: '1 capsule', frequency: '3x daily', duration: '7 days', route: 'oral', notes: null }] },
@@ -265,6 +265,22 @@ describe('admin unlock by encounter ID', () => {
   });
 });
 
+describe('prescription status', () => {
+  it('labels the status as the clinical record copy, not pharmacy dispensing', async () => {
+    const withPrescription = encounter({
+      prescriptions: [{
+        prescriptionId: 'p1', prescribedAt: '2026-12-12T09:20:00.000Z', status: 'PENDING',
+        items: [{ drugId: DRUG_ID, drugName: 'Amoxicillin 500mg', dosage: '1 capsule', frequency: '3x daily', duration: '7 days', route: 'oral' }],
+      }],
+    });
+    await openRecord(withPrescription, DOCTOR, 'prescriptions');
+    const order = screen.getByText('Amoxicillin 500mg').closest('article') as HTMLElement;
+    expect(within(order).getByText('Clinical record status')).toBeTruthy();
+    expect(within(order).getByText('Pending')).toBeTruthy();
+    expect(screen.getByText(/Dispensing is tracked by the pharmacy and is not shown here/)).toBeTruthy();
+  });
+});
+
 describe('encounter creation while the clinician moves on', () => {
   it('keeps the newer patient selection and offers the encounter that was created', async () => {
     let resolveCreate: (response: Response) => void = () => {};
@@ -285,6 +301,27 @@ describe('encounter creation while the clinician moves on', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open that encounter' }));
     await screen.findByRole('tablist');
     expect(call(1).url.pathname).toBe(`/api/v1/encounters/${ENCOUNTER_ID}`);
+  });
+
+  it('does not let a late creation take over a newer form for the same patient', async () => {
+    let resolveCreate: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveCreate = resolve; }));
+    renderPage('open');
+    fireEvent.change(screen.getByLabelText('Or enter the patient ID'), { target: { value: PATIENT_ID } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this ID' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start encounter' }));
+    // Leave the pending form and start a new one for the same patient, with a different type.
+    fireEvent.click(screen.getByRole('button', { name: 'Change patient' }));
+    fireEvent.change(screen.getByLabelText('Or enter the patient ID'), { target: { value: PATIENT_ID } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this ID' }));
+    fireEvent.change(screen.getByLabelText(/Encounter type/), { target: { value: 'FOLLOW_UP' } });
+
+    resolveCreate(ok(summary, 201));
+    expect(await screen.findByText(/An encounter was opened for/)).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.getByLabelText(/Encounter type/)).toHaveProperty('value', 'FOLLOW_UP');
+    expect(screen.getByRole('button', { name: 'Start encounter' })).toHaveProperty('disabled', false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

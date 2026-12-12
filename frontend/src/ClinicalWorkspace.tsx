@@ -173,7 +173,8 @@ const copy = {
     findDrug: 'Find a drug in the formulary', drugPlaceholder: 'Generic or brand name',
     noDrugs: 'No drug matched.',
     formularyLocked: 'Your account cannot browse the pharmacy formulary, so enter the formulary drug ID and name as the pharmacy gives them.',
-    prescribe: 'Create prescription', prescribed201: 'Prescription saved and queued for the pharmacy. It stays Pending until the pharmacy acts on it.',
+    prescribe: 'Create prescription', prescribed201: 'Prescription saved and queued for the pharmacy.',
+    recordStatus: 'Clinical record status', dispensingNote: 'This is the status stored in the clinical record when the prescription was written. Dispensing is tracked by the pharmacy and is not shown here.',
     prescriptionFinal: 'Prescriptions cannot be edited once created; a correction is a new prescription.',
     duplicateDrug: 'Each drug can appear only once in a prescription.',
     prescriptionStatus: { PENDING: 'Pending', DISPENSED: 'Dispensed', PARTIALLY_DISPENSED: 'Partly dispensed', CANCELLED: 'Cancelled' } as Record<string, string>,
@@ -295,7 +296,8 @@ const copy = {
     findDrug: 'Rechercher un médicament au formulaire', drugPlaceholder: 'Nom générique ou commercial',
     noDrugs: 'Aucun médicament trouvé.',
     formularyLocked: 'Votre compte ne peut pas consulter le formulaire de la pharmacie ; saisissez l’identifiant et le nom fournis par la pharmacie.',
-    prescribe: 'Créer la prescription', prescribed201: 'Prescription enregistrée et mise en file pour la pharmacie. Elle reste En attente jusqu’à son traitement par la pharmacie.',
+    prescribe: 'Créer la prescription', prescribed201: 'Prescription enregistrée et mise en file pour la pharmacie.',
+    recordStatus: 'Statut du dossier clinique', dispensingNote: 'Il s’agit du statut enregistré dans le dossier clinique lors de la prescription. La délivrance est suivie par la pharmacie et n’apparaît pas ici.',
     prescriptionFinal: 'Une prescription ne peut plus être modifiée ; une correction est une nouvelle prescription.',
     duplicateDrug: 'Chaque médicament ne peut figurer qu’une fois par prescription.',
     prescriptionStatus: { PENDING: 'En attente', DISPENSED: 'Délivrée', PARTIALLY_DISPENSED: 'Partiellement délivrée', CANCELLED: 'Annulée' } as Record<string, string>,
@@ -695,9 +697,21 @@ function EncounterList({ text, language, canSearchPatients, canReadPatients, can
 
 /* ───────────────────────── Open an encounter ───────────────────────── */
 
-function OpenEncounterForm({ text, language, patient, onCreated }: {
-  text: Copy; language: Language; patient: Patient; onCreated: (encounter: EncounterSummary, forPatient: Patient) => void;
+/**
+ * `onCreated` opens the new record; `onCreatedAfterLeaving` only announces it. Which one runs depends on whether this
+ * form instance is still on screen when the request completes: leaving it (another patient, the list, or a new form
+ * for the same patient) unmounts it, so a late completion can never take over the form the clinician moved on to.
+ */
+function OpenEncounterForm({ text, language, patient, onCreated, onCreatedAfterLeaving }: {
+  text: Copy; language: Language; patient: Patient;
+  onCreated: (encounter: EncounterSummary, forPatient: Patient) => void;
+  onCreatedAfterLeaving: (encounter: EncounterSummary, forPatient: Patient) => void;
 }) {
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
   const [encounterType, setEncounterType] = useState<EncounterType>('OPD');
   const [appointmentId, setAppointmentId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -716,11 +730,12 @@ function OpenEncounterForm({ text, language, patient, onCreated }: {
         method: 'POST',
         body: { patientId: patient.patientId, encounterType, appointmentId: appointment || null },
       });
-      onCreated(created, patient);
+      if (onScreen.current) onCreated(created, patient);
+      else onCreatedAfterLeaving(created, patient);
     } catch (error) {
-      setFailure(failureOf(error, text));
+      if (onScreen.current) setFailure(failureOf(error, text));
     } finally {
-      setSaving(false);
+      if (onScreen.current) setSaving(false);
     }
   }
 
@@ -1340,11 +1355,15 @@ function PrescriptionsPanel({ text, language, encounter, editable, canBrowse, on
       <section className="patient-registration-section">
         <h2>{text.sections.prescriptions}</h2>
         {!rows.length && <p className="admin-empty">{text.noPrescriptions}</p>}
+        {rows.length > 0 && <p className="patient-search-hint">{text.dispensingNote}</p>}
         {rows.map((prescription) => (
           <article key={prescription.prescriptionId} className="clinical-order">
             <header>
               <span>{text.prescribed}: {formatDateTime(prescription.prescribedAt, language)}</span>
-              <span className="status-pill status-inactive">{text.prescriptionStatus[prescription.status] ?? prescription.status}</span>
+              <span className="clinical-record-status">
+                <small>{text.recordStatus}</small>
+                <span className="status-pill status-inactive">{text.prescriptionStatus[prescription.status] ?? prescription.status}</span>
+              </span>
             </header>
             <ul>
               {prescription.items.map((item) => (
@@ -1850,26 +1869,20 @@ export function ClinicalPage({ language, backTo, mode, section = 'soap', permiss
   const [encounterId, setEncounterId] = useState<string | null>(null);
   const [recordSection, setRecordSection] = useState<ClinicalSection>(section);
   const [createdElsewhere, setCreatedElsewhere] = useState<{ encounterId: string; patient: Patient } | null>(null);
-  // The latest selection, read when a pending creation completes: its callback was captured with an older render.
-  const selection = useRef({ view, patientId: patient?.patientId ?? null });
-  useEffect(() => { selection.current = { view, patientId: patient?.patientId ?? null }; }, [view, patient]);
   const pageKind = mode === 'icd10' || mode === 'unlock' ? mode : view === 'open' ? 'open' : 'encounters';
   const title = text.titles[pageKind];
   const intro = text.intros[pageKind];
   const workspace = mode === 'encounters' || mode === 'open';
 
-  /**
-   * A creation that completes after the clinician changed patient or left the form must not replace the newer
-   * selection: the encounter exists, so it is announced with a way to open it instead.
-   */
+  /** The form that sent the request is still on screen: show the new record (or announce it without read access). */
   function created(encounter: EncounterSummary, forPatient: Patient) {
-    const current = selection.current;
-    if (current.view === 'open' && current.patientId === forPatient.patientId && can.view) {
-      openRecord(encounter.encounterId, forPatient, 'soap');
-    } else {
-      setCreatedElsewhere({ encounterId: encounter.encounterId, patient: forPatient });
-      if (current.view === 'open' && current.patientId === forPatient.patientId) setPatient(null);
-    }
+    if (can.view) openRecord(encounter.encounterId, forPatient, 'soap');
+    else announce(encounter, forPatient);
+  }
+
+  /** The clinician left that form: keep whatever they moved on to and only announce the encounter that now exists. */
+  function announce(encounter: EncounterSummary, forPatient: Patient) {
+    setCreatedElsewhere({ encounterId: encounter.encounterId, patient: forPatient });
   }
 
   function openRecord(id: string, selected: Patient | null, initial: ClinicalSection) {
@@ -1929,7 +1942,7 @@ export function ClinicalPage({ language, backTo, mode, section = 'soap', permiss
               <>
                 <SelectedPatient text={text} patient={patient} actionLabel={text.change} onChange={() => setPatient(null)} />
                 <OpenEncounterForm text={text} language={language} patient={patient}
-                  onCreated={created} />
+                  onCreated={created} onCreatedAfterLeaving={announce} />
               </>
             )}
           </>
