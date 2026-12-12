@@ -68,6 +68,7 @@ const ACCOUNT_FORM_COPY = {
     bundledPermissions: 'bundled permissions',
     restrictPermissions: 'Restrict individual permissions',
     permissionsHelp: 'Checked permissions are denied even when an assigned profile normally grants them.',
+    permissionsLoadError: 'Unable to load permissions for the selected profiles.',
     noPermissions: 'No individual permissions were returned for these profiles.',
     selectProfileHelp: 'Select an access profile to review its permissions.',
     activationTitle: 'Account activation',
@@ -118,6 +119,7 @@ const ACCOUNT_FORM_COPY = {
     bundledPermissions: 'autorisations incluses',
     restrictPermissions: 'Restreindre des autorisations individuelles',
     permissionsHelp: 'Les autorisations cochées sont refusées même si un profil les accorde normalement.',
+    permissionsLoadError: 'Impossible de charger les autorisations des profils sélectionnés.',
     noPermissions: 'Aucune autorisation individuelle n’a été renvoyée pour ces profils.',
     selectProfileHelp: 'Sélectionnez un profil pour consulter ses autorisations.',
     activationTitle: 'Activation du compte',
@@ -612,6 +614,7 @@ export function AdminWorkspace({
   const [users, setUsers] = useState<Array<IdentityUser>>([]);
   const [profiles, setProfiles] = useState<Array<Profile>>([]);
   const [permissions, setPermissions] = useState<Array<Permission>>([]);
+  const [permissionsError, setPermissionsError] = useState('');
   const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string }>({ username: '', fullName: '' });
   const [editingUser, setEditingUser] = useState<IdentityUser | null>(null);
   const [accountFormOpen, setAccountFormOpen] = useState(false);
@@ -652,18 +655,25 @@ export function AdminWorkspace({
   useEffect(() => {
     if (!selectedProfiles.length) {
       setPermissions([]);
+      setPermissionsError('');
       return;
     }
     setPermissions([]);
+    setPermissionsError('');
     const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
     const controller = new AbortController();
-    identityRequest<{ permissions: Array<Permission> }>(`/api/v1/users/permissions?profiles=${encodeURIComponent(selectedProfiles.join(','))}`, token, undefined, controller.signal)
+    identityRequest<{ items: Array<Permission> }>(`/api/v1/users/permissions?profiles=${encodeURIComponent(selectedProfiles.join(','))}`, token, undefined, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setPermissions(result.permissions);
+        if (!result || !Array.isArray(result.items)) throw new Error(accountCopy.permissionsLoadError);
+        if (!controller.signal.aborted) setPermissions(result.items);
       })
-      .catch(() => undefined);
+      .catch((requestError: unknown) => {
+        if (!controller.signal.aborted) {
+          setPermissionsError(requestError instanceof Error ? requestError.message : accountCopy.permissionsLoadError);
+        }
+      });
     return () => controller.abort();
-  }, [selectedProfiles]);
+  }, [selectedProfiles, accountCopy]);
 
   const filteredUsers = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -1186,6 +1196,8 @@ export function AdminWorkspace({
                     <p className="admin-account-empty" role="status">{accountCopy.profileEmpty}</p>
                   )}
                 </fieldset>
+
+                {permissionsError && <p className="identity-alert identity-alert-error" role="alert">{permissionsError}</p>}
 
                 <details className="admin-account-advanced">
                   <summary>{accountCopy.restrictPermissions} <span>{accountCopy.optional}</span></summary>

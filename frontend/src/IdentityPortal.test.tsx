@@ -46,7 +46,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost');
     const page = Number(url.searchParams.get('page') ?? '1');
     if (url.pathname === '/api/v1/users/permissions') {
-      if (url.searchParams.has('profiles')) return response({ permissions: [] });
+      if (url.searchParams.has('profiles')) return response({ items: [] });
       return response({ availableProfiles: [{ id: 'ADMIN', name: 'Admin', roles: ['ADMIN'], permissions: [] }] });
     }
     if (url.pathname === '/api/v1/users') {
@@ -177,7 +177,7 @@ describe('Admin workspace', () => {
       const url = new URL(String(input), 'http://localhost');
       if (url.pathname === '/api/v1/users/permissions') {
         return response(url.searchParams.has('profiles')
-          ? { permissions: [{ code: 'PATIENT_READ', portal: 'patients', roles: ['NURSE'] }] }
+          ? { items: [{ code: 'PATIENT_READ', portal: 'patients', roles: ['NURSE'] }] }
           : { availableProfiles: [{ id: 'NURSE', name: 'Nurse', roles: ['NURSE'], permissions: ['PATIENT_READ'] }] });
       }
       if (url.pathname === '/api/v1/users' && init?.method === 'POST') {
@@ -231,6 +231,25 @@ describe('Admin workspace', () => {
     });
     expect(screen.getByText('https://clinic.example.test/activate?token=one-time-token')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy activation link' })).toBeTruthy();
+  });
+
+  it('keeps account creation available and reports an invalid profile-permissions response', async () => {
+    const originalHandler = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/users/permissions' && url.searchParams.has('profiles')) {
+        return response({ items: null });
+      }
+      return originalHandler ? originalHandler(input, init) : response({});
+    });
+
+    render(<AdminWorkspace user={admin} onLogout={vi.fn()} />);
+    expect(await screen.findByText('Admin One')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Admin/ }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Unable to load permissions for the selected profiles.');
+    expect(screen.getByRole('heading', { name: 'Create a staff account' })).toBeTruthy();
   });
 
   it('localizes the account creation form in French', async () => {
