@@ -4203,6 +4203,51 @@ a.portal-card:hover {
 .maternity-fieldset{min-width:0;margin:0;padding:0;border:0}
 .maternity-fieldset:disabled{opacity:.72}
 
+/* Clinical / EMR workspace (reuses the maternity and patient-registration layout) */
+.clinical-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;margin:0 0 16px}
+.clinical-filters label,.clinical-filter-patient{display:grid;gap:7px;color:#3a4b52;font-size:13px;font-weight:700}
+.clinical-filters select{min-height:40px;padding:0 12px;border:1px solid #dce5e4;border-radius:9px;background:#fff;color:var(--ink);font:inherit}
+.clinical-filter-chip{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;border:1px solid #dce5e4;border-radius:9px;background:#f8fbf9}
+.clinical-filter-chip strong{color:#30493f;font-size:14px}
+.clinical-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:14px 22px 0;border-bottom:1px solid #e1eae4}
+.clinical-tab{display:inline-flex;align-items:center;gap:7px;padding:10px 14px;border:1px solid transparent;border-bottom:0;border-radius:10px 10px 0 0;background:transparent;color:#5d6f76;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.clinical-tab:hover{color:#30493f;background:#f4f8f6}
+.clinical-tab-active{border-color:#e1eae4;background:#fff;color:var(--teal);margin-bottom:-1px}
+.clinical-tab-count{min-width:20px;padding:1px 6px;border-radius:999px;background:#e6f2ee;color:#30493f;font-size:11px;text-align:center}
+.clinical-soap-read{display:grid;gap:12px;margin:0}
+.clinical-soap-read>div{padding:13px 14px;border:1px solid #e1eae4;border-radius:10px}
+.clinical-soap-read dt{margin-bottom:6px;color:#728188;font-size:11px;font-weight:750;text-transform:uppercase}
+.clinical-soap-read dd{margin:0;color:#30493f;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.clinical-workspace .maternity-wide>label>span{color:#3a4b52;font-size:13px;font-weight:700}
+.clinical-counter{color:#728188;font-size:12px;font-weight:500}
+.clinical-inline-hint{display:flex;flex-wrap:wrap;align-items:center;gap:10px;color:#68777e;font-size:12px;font-weight:500}
+.clinical-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.clinical-row-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.clinical-pick-list{margin:10px 0 14px}
+.clinical-check{margin-top:14px}
+.clinical-order{margin:0 0 12px;padding:13px 14px;border:1px solid #e1eae4;border-radius:10px}
+.clinical-order header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;color:#68777e;font-size:12px}
+.clinical-order ul{display:grid;gap:6px;margin:0;padding-left:18px;color:#30493f;font-size:14px}
+.clinical-record-status{display:inline-flex;align-items:center;gap:8px}
+.clinical-record-status small{color:#728188;font-size:11px;font-weight:750;text-transform:uppercase}
+.clinical-order small{color:#728188}
+.clinical-item{display:grid;gap:12px;margin:0 0 16px;padding:14px;border:1px solid #e1eae4;border-radius:10px;min-width:0}
+.clinical-item legend{padding:0 6px;color:#30493f;font-size:13px;font-weight:750}
+.clinical-item .text-button{justify-self:start}
+.clinical-chosen{margin:4px 0 12px;color:#30493f;font-size:14px}
+.clinical-chosen small{color:#728188;font-size:11px;font-weight:750;text-transform:uppercase}
+.clinical-cell-note{display:block;margin-top:4px;color:#728188;font-size:12px}
+.clinical-status-block{display:grid;gap:10px;margin-bottom:18px}
+.clinical-status-block h2,.clinical-status-block p{margin:0}
+.clinical-check-ok{color:#2f7d5b;font-size:13px;font-weight:700}
+.clinical-actions-left{justify-content:flex-start;padding-left:0}
+@media(max-width:860px){.clinical-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){
+  .clinical-grid-4{grid-template-columns:1fr}
+  .clinical-tabs{padding:12px 18px 0}
+  .clinical-tab{flex:1 1 45%;justify-content:center}
+}
+
 /* Unified dynamic portal home dashboard (PNG reference design) */
 .portal-home{min-height:100%;display:flex;flex-direction:column;background:linear-gradient(180deg,#eef4f2 0%,#f4f9f8 42%,#fbfdfc 100%)}
 .portal-home-main{width:min(100%,1240px);margin:0 auto;padding:44px 28px 20px;flex:1}
