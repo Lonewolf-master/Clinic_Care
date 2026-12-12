@@ -110,6 +110,7 @@ deployment preflight are implemented and validated. No production deployment
 or container startup was performed as part of this task.
 
 - [x] Add a CI/script check that runs `docker compose config` with complete synthetic values and rejects a missing required production token.
+- [x] Isolate production Compose interpolation from empty GitHub secret variables so generated deployment values (including the derived internal service token) are not shadowed.
 - [x] Validate the enterprise development Compose file against its checked-in environment template.
 - [x] Validate the production Compose file with synthetic values.
 - [x] Verify every configured healthcheck targets an implemented route; checks use `/`, `/health`, or `/health/ready` as appropriate.

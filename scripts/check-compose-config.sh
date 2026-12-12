@@ -6,6 +6,11 @@ synthetic_env="$(mktemp)"
 incomplete_env="$(mktemp)"
 trap 'rm -f "$synthetic_env" "$incomplete_env"' EXIT
 
+compose_with_isolated_env() {
+  env -i PATH="$PATH" HOME="$HOME" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
+    docker compose "$@"
+}
+
 cat > "$synthetic_env" <<'ENV'
 IMAGE_OWNER=cliniccare
 IMAGE_TAG=compose-config-check
@@ -32,22 +37,21 @@ LAB_PHI_ENCRYPTION_KEY=synthetic-laboratory-phi-key-for-config-check
 ENV
 
 printf 'Validating root local Compose configuration...\n'
-docker compose --env-file "$synthetic_env" -f "$repo_root/docker-compose.yml" config --quiet
+compose_with_isolated_env --env-file "$synthetic_env" -f "$repo_root/docker-compose.yml" config --quiet
 
 printf 'Validating enterprise-platform Compose against its checked-in environment template...\n'
 (
   cd "$repo_root/enterprise-platform"
-  env -u INTERNAL_SERVICE_TOKEN -u IDENTITY_INVITATION_BASE_URL \
-    docker compose --env-file .env.example -f docker-compose.yml config --quiet
+  compose_with_isolated_env --env-file .env.example -f docker-compose.yml config --quiet
 )
 
-printf 'Validating production Compose with synthetic required values...\n'
-docker compose --profile migrations --env-file "$synthetic_env" \
+printf 'Validating production Compose with synthetic values and an empty inherited token...\n'
+INTERNAL_SERVICE_TOKEN= compose_with_isolated_env --profile migrations --env-file "$synthetic_env" \
   -f "$repo_root/docker-compose.prod.yml" config --quiet
 
 sed '/^INTERNAL_SERVICE_TOKEN=/d' "$synthetic_env" > "$incomplete_env"
 printf 'Verifying production Compose rejects a missing required token...\n'
-if output="$(env -u INTERNAL_SERVICE_TOKEN docker compose --profile migrations \
+if output="$(compose_with_isolated_env --profile migrations \
   --env-file "$incomplete_env" -f "$repo_root/docker-compose.prod.yml" config --quiet 2>&1)"; then
   echo "Production Compose unexpectedly accepted a missing INTERNAL_SERVICE_TOKEN." >&2
   exit 1
