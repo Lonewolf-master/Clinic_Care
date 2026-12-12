@@ -158,6 +158,9 @@ async function buildUnifiedGatewaySpec(gatewayOpenApi, services, loadSpec = load
         if (HTTP_METHODS.has(key) && value && typeof value === 'object') {
           if (value['x-implementation-status'] === 'proposed') continue;
           const op = { ...value, tags: [moduleTag] };
+          if (!Object.hasOwn(op, 'security') && Array.isArray(spec.security)) {
+            op.security = spec.security;
+          }
           delete op.servers;
           normalizedItem[key] = op;
         } else if (key !== 'servers') {

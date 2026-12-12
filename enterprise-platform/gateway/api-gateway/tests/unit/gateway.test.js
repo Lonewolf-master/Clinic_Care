@@ -2,6 +2,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
+process.env.APPOINTMENT_SERVICE_URL = 'http://127.0.0.1:1';
 const app = require('../../src/app');
 const routes = require('../../src/routes');
 const patientServiceConfig = require('../../src/config/services.json')
@@ -12,7 +13,7 @@ const appointmentServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'appointment-service');
 const identityServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'identity-service');
-const { exclusionReason } = require('../../src/config/swagger.config');
+const { exclusionReason, loadRegisteredServices } = require('../../src/config/swagger.config');
 const createAuthFailureThrottle = require('../../src/middlewares/auth-failure-throttle.middleware');
 
 describe('API Gateway unit tests', () => {
@@ -204,6 +205,15 @@ describe('API Gateway unit tests', () => {
     assert.ok(allSpec.paths['/api/v1/appointments/{id}/checkin']?.put);
     assert.ok(allSpec.paths['/api/v1/queue/walk-in']?.post);
     assert.ok(allSpec.paths['/api/v1/queue']?.get);
+    for (const [path, method] of [
+      ['/api/v1/appointments', 'get'],
+      ['/api/v1/appointments', 'post'],
+      ['/api/v1/appointments/{id}/checkin', 'put'],
+      ['/api/v1/queue/walk-in', 'post'],
+      ['/api/v1/queue', 'get'],
+    ]) {
+      assert.deepEqual(allSpec.paths[path][method].security, [{ bearerAuth: [] }]);
+    }
     assert.ok(allSpec.paths['/api/v1/auth/login']);
     assert.ok(allSpec.paths['/api/v1/security/sessions']?.get);
     assert.ok(allSpec.paths['/api/v1/backup/status']?.get);
@@ -224,6 +234,39 @@ describe('API Gateway unit tests', () => {
     const html = await uiRes.text();
     assert.equal(uiRes.status, 200);
     assert.match(html, /swagger-ui/i);
+  });
+
+  it('only registers AppointmentService when its API target is configured', () => {
+    assert.equal(appointmentServiceConfig.requireTargetEnv, true);
+    assert.equal(exclusionReason(appointmentServiceConfig, {}), 'APPOINTMENT_SERVICE_URL is not set');
+    assert.equal(exclusionReason(appointmentServiceConfig, {
+      APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
+    }), null);
+    assert.equal(loadRegisteredServices({}).some((service) => service.slug === 'appointment-service'), false);
+    assert.equal(loadRegisteredServices({
+      APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
+    }).some((service) => service.slug === 'appointment-service'), true);
+  });
+
+  it('inherits service-level security while preserving operation-level overrides', async () => {
+    const { buildUnifiedGatewaySpec } = require('../../src/config/openapi.aggregator');
+    const spec = await buildUnifiedGatewaySpec({ paths: {} }, [{
+      slug: 'security-test',
+      module: 'Security Test',
+      swaggerServerUrl: '/',
+      routePrefixes: ['/items'],
+    }], async () => ({
+      security: [{ bearerAuth: [] }],
+      paths: {
+        '/items': {
+          get: { operationId: 'inheritsSecurity' },
+          post: { operationId: 'overridesSecurity', security: [] },
+        },
+      },
+    }));
+
+    assert.deepEqual(spec.paths['/items'].get.security, [{ bearerAuth: [] }]);
+    assert.deepEqual(spec.paths['/items'].post.security, []);
   });
 
   it('fetches live service OpenAPI spec, normalizes servers, and proxies rewritten routes', async () => {

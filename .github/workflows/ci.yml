@@ -66,6 +66,10 @@ jobs:
         working-directory: enterprise-platform
         run: npm test
 
+      - name: Test Gateway image fallback contract
+        working-directory: enterprise-platform
+        run: bash gateway/api-gateway/tests/gateway-image-contract.sh
+
   deploy:
     name: Build and Deploy to EC2
     # A run for main may be superseded while it waits for the concurrency lock
