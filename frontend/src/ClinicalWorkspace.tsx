@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ACCESS_TOKEN_KEY, API_BASE_URL } from './api';
 
@@ -9,7 +9,7 @@ import { ACCESS_TOKEN_KEY, API_BASE_URL } from './api';
  */
 
 type Language = 'en' | 'fr';
-export type ClinicalMode = 'encounters' | 'open' | 'icd10';
+export type ClinicalMode = 'encounters' | 'open' | 'icd10' | 'unlock';
 export type ClinicalSection = 'soap' | 'vitals' | 'diagnoses' | 'prescriptions' | 'labs' | 'referrals' | 'status';
 
 /** Action codes signed into the identity token; clinical-service enforces the same codes on every request. */
@@ -79,11 +79,12 @@ interface ApiFailure { status: number; code: string; reason: string; message: st
 const copy = {
   en: {
     eyebrow: 'Clinical management',
-    titles: { encounters: 'Encounters', open: 'Open an encounter', icd10: 'Search ICD-10' },
+    titles: { encounters: 'Encounters', open: 'Open an encounter', icd10: 'Search ICD-10', unlock: 'Unlock a finalised encounter' },
     intros: {
       encounters: 'Find an encounter, then review or update its notes, vital signs, diagnoses and orders.',
       open: 'Find the registered patient, then start a consultation encounter.',
       icd10: 'Look up an ICD-10 code by code or by words in its title.',
+      unlock: 'Reopen a finalised encounter for correction by its ID. The clinical record is not opened.',
     },
     back: 'Back to clinical management',
     privacy: 'Encounters hold confidential clinical information. Open only the records your current care requires.',
@@ -172,7 +173,7 @@ const copy = {
     findDrug: 'Find a drug in the formulary', drugPlaceholder: 'Generic or brand name',
     noDrugs: 'No drug matched.',
     formularyLocked: 'Your account cannot browse the pharmacy formulary, so enter the formulary drug ID and name as the pharmacy gives them.',
-    prescribe: 'Create prescription', prescribed201: 'Prescription sent to the pharmacy.',
+    prescribe: 'Create prescription', prescribed201: 'Prescription saved and queued for the pharmacy. It stays Pending until the pharmacy acts on it.',
     prescriptionFinal: 'Prescriptions cannot be edited once created; a correction is a new prescription.',
     duplicateDrug: 'Each drug can appear only once in a prescription.',
     prescriptionStatus: { PENDING: 'Pending', DISPENSED: 'Dispensed', PARTIALLY_DISPENSED: 'Partly dispensed', CANCELLED: 'Cancelled' } as Record<string, string>,
@@ -183,7 +184,7 @@ const copy = {
     newLab: 'Request a laboratory test', findTest: 'Find a test in the catalogue', testPlaceholder: 'Test name or code',
     noTests: 'No active test matched.', testId: 'Laboratory test ID',
     catalogueLocked: 'Your account cannot browse the laboratory catalogue, so enter the test ID.',
-    chosen: 'Chosen', requestLab: 'Request test', labSaved: 'Lab test requested.',
+    chosen: 'Chosen', requestLab: 'Request test', labSaved: 'Lab request saved and queued for the laboratory. The result shows Pending until the laboratory validates it.',
     urgencyLabels: { ROUTINE: 'Routine', URGENT: 'Urgent', STAT: 'STAT', EMERGENCY: 'Emergency' } as Record<string, string>,
     // referrals
     referredTo: 'Referred to (facility or specialist)', reason: 'Reason', noReferrals: 'No referral yet.',
@@ -202,14 +203,18 @@ const copy = {
     notFinal: 'This encounter is open.',
     // icd10 page
     icdResults: (query: string, total: number) => `${total} match(es) for “${query}”`,
+    encounterId: 'Encounter ID', unlockByIdHint: 'Ask the clinician for the encounter ID. Only a finalised encounter can be unlocked.',
+    createdElsewhere: (name: string) => `An encounter was opened for ${name} while you moved on. It is saved; open it when you are ready.`,
+    openIt: 'Open that encounter', dismiss: 'Dismiss',
   },
   fr: {
     eyebrow: 'Gestion clinique',
-    titles: { encounters: 'Rencontres', open: 'Ouvrir une rencontre', icd10: 'Rechercher dans la CIM-10' },
+    titles: { encounters: 'Rencontres', open: 'Ouvrir une rencontre', icd10: 'Rechercher dans la CIM-10', unlock: 'Déverrouiller une rencontre clôturée' },
     intros: {
       encounters: 'Trouvez une rencontre, puis consultez ou complétez ses notes, constantes, diagnostics et prescriptions.',
       open: 'Recherchez le patient enregistré, puis démarrez une rencontre de consultation.',
       icd10: 'Recherchez un code CIM-10 par code ou par mots de son libellé.',
+      unlock: 'Rouvrez une rencontre clôturée pour correction à partir de son identifiant. Le dossier clinique n’est pas ouvert.',
     },
     back: 'Retour à la gestion clinique',
     privacy: 'Les rencontres contiennent des informations cliniques confidentielles. N’ouvrez que les dossiers nécessaires aux soins en cours.',
@@ -290,7 +295,7 @@ const copy = {
     findDrug: 'Rechercher un médicament au formulaire', drugPlaceholder: 'Nom générique ou commercial',
     noDrugs: 'Aucun médicament trouvé.',
     formularyLocked: 'Votre compte ne peut pas consulter le formulaire de la pharmacie ; saisissez l’identifiant et le nom fournis par la pharmacie.',
-    prescribe: 'Créer la prescription', prescribed201: 'Prescription envoyée à la pharmacie.',
+    prescribe: 'Créer la prescription', prescribed201: 'Prescription enregistrée et mise en file pour la pharmacie. Elle reste En attente jusqu’à son traitement par la pharmacie.',
     prescriptionFinal: 'Une prescription ne peut plus être modifiée ; une correction est une nouvelle prescription.',
     duplicateDrug: 'Chaque médicament ne peut figurer qu’une fois par prescription.',
     prescriptionStatus: { PENDING: 'En attente', DISPENSED: 'Délivrée', PARTIALLY_DISPENSED: 'Partiellement délivrée', CANCELLED: 'Annulée' } as Record<string, string>,
@@ -300,7 +305,7 @@ const copy = {
     newLab: 'Demander une analyse', findTest: 'Rechercher une analyse au catalogue', testPlaceholder: 'Nom ou code de l’analyse',
     noTests: 'Aucune analyse active trouvée.', testId: 'Identifiant de l’analyse',
     catalogueLocked: 'Votre compte ne peut pas consulter le catalogue du laboratoire ; saisissez l’identifiant de l’analyse.',
-    chosen: 'Choisie', requestLab: 'Demander l’analyse', labSaved: 'Analyse demandée.',
+    chosen: 'Choisie', requestLab: 'Demander l’analyse', labSaved: 'Demande d’analyse enregistrée et mise en file pour le laboratoire. Le résultat reste En attente jusqu’à sa validation.',
     urgencyLabels: { ROUTINE: 'Routine', URGENT: 'Urgente', STAT: 'Immédiate', EMERGENCY: 'Urgence vitale' } as Record<string, string>,
     referredTo: 'Orienté vers (établissement ou spécialiste)', reason: 'Motif', noReferrals: 'Aucune orientation.',
     newReferral: 'Orienter le patient', refer: 'Créer l’orientation', referralSaved: 'Orientation enregistrée.',
@@ -316,6 +321,9 @@ const copy = {
     alreadyFinal: 'Cette rencontre est déjà clôturée.',
     notFinal: 'Cette rencontre est ouverte.',
     icdResults: (query: string, total: number) => `${total} résultat(s) pour « ${query} »`,
+    encounterId: 'Identifiant de la rencontre', unlockByIdHint: 'Demandez l’identifiant de la rencontre au clinicien. Seule une rencontre clôturée peut être déverrouillée.',
+    createdElsewhere: (name: string) => `Une rencontre a été ouverte pour ${name} pendant que vous passiez à autre chose. Elle est enregistrée ; ouvrez-la quand vous le souhaitez.`,
+    openIt: 'Ouvrir cette rencontre', dismiss: 'Fermer',
   },
 };
 type Copy = (typeof copy)['en'];
@@ -688,7 +696,7 @@ function EncounterList({ text, language, canSearchPatients, canReadPatients, can
 /* ───────────────────────── Open an encounter ───────────────────────── */
 
 function OpenEncounterForm({ text, language, patient, onCreated }: {
-  text: Copy; language: Language; patient: Patient; onCreated: (encounter: EncounterSummary) => void;
+  text: Copy; language: Language; patient: Patient; onCreated: (encounter: EncounterSummary, forPatient: Patient) => void;
 }) {
   const [encounterType, setEncounterType] = useState<EncounterType>('OPD');
   const [appointmentId, setAppointmentId] = useState('');
@@ -708,7 +716,7 @@ function OpenEncounterForm({ text, language, patient, onCreated }: {
         method: 'POST',
         body: { patientId: patient.patientId, encounterType, appointmentId: appointment || null },
       });
-      onCreated(created);
+      onCreated(created, patient);
     } catch (error) {
       setFailure(failureOf(error, text));
     } finally {
@@ -1712,6 +1720,74 @@ function StatusPanel({ text, language, encounter, can, onChanged }: {
   );
 }
 
+/* ───────────────────────── Unlock by ID (Admin) ───────────────────────── */
+
+/**
+ * The default Admin profile holds UNLOCK_ENCOUNTER without VIEW_ENCOUNTER (OD-CLN-008): an administrator corrects the
+ * lock by encounter ID and an audited reason, without reading the clinical record. Nothing here loads the encounter.
+ */
+function UnlockById({ text, language }: { text: Copy; language: Language }) {
+  const [encounterId, setEncounterId] = useState('');
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<{ encounterId?: string; reason?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [done, setDone] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const id = encounterId.trim();
+    const next: typeof errors = {};
+    if (!UUID.test(id)) next.encounterId = text.invalidId;
+    if (!reason.trim()) next.reason = text.required;
+    setErrors(next);
+    if (Object.keys(next).length) return;
+    setSaving(true);
+    setFailure(null);
+    setDone(false);
+    try {
+      await callClinicalApi(`/api/v1/encounters/${encodeURIComponent(id)}/unlock`, text, language, { method: 'POST', body: { unlockReason: reason.trim() } });
+      setEncounterId('');
+      setReason('');
+      setDone(true);
+    } catch (error) {
+      setFailure(failureOf(error, text));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="patient-registration-form" onSubmit={submit} noValidate>
+      {failure && <div className="maternity-form-alert"><Alert kind="error">{failure.message}</Alert></div>}
+      {done && <div className="maternity-form-alert"><Alert kind="success">{text.unlocked}</Alert></div>}
+      <fieldset className="maternity-fieldset" disabled={saving}>
+        <section className="patient-registration-section">
+          <h2>{text.unlockTitle}</h2>
+          <p className="patient-search-hint">{text.unlockBody} {text.unlockByIdHint}</p>
+          <div className="identity-form-grid patient-registration-grid">
+            <label>
+              <span>{text.encounterId} · {text.required}</span>
+              <input autoComplete="off" placeholder="00000000-0000-4000-8000-000000000000" value={encounterId}
+                aria-invalid={Boolean(errors.encounterId)} onChange={(event) => setEncounterId(event.target.value)} />
+              <FieldError message={errors.encounterId} />
+            </label>
+          </div>
+          <label className="maternity-wide">
+            <span>{text.unlockReason} · {text.required}</span>
+            <textarea rows={3} maxLength={1000} value={reason} aria-invalid={Boolean(errors.reason || failure?.fields.unlockReason)}
+              onChange={(event) => setReason(event.target.value)} />
+            <FieldError message={errors.reason ?? failure?.fields.unlockReason} />
+          </label>
+        </section>
+        <div className="patient-registration-actions">
+          <button type="submit" className="button button-primary">{saving ? text.saving : text.unlock}</button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
 /* ───────────────────────── ICD-10 lookup page ───────────────────────── */
 
 function Icd10Lookup({ text, language }: { text: Copy; language: Language }) {
@@ -1773,10 +1849,31 @@ export function ClinicalPage({ language, backTo, mode, section = 'soap', permiss
   const [patient, setPatient] = useState<Patient | null>(null);
   const [encounterId, setEncounterId] = useState<string | null>(null);
   const [recordSection, setRecordSection] = useState<ClinicalSection>(section);
-  const title = mode === 'icd10' ? text.titles.icd10 : view === 'open' ? text.titles.open : text.titles.encounters;
-  const intro = mode === 'icd10' ? text.intros.icd10 : view === 'open' ? text.intros.open : text.intros.encounters;
+  const [createdElsewhere, setCreatedElsewhere] = useState<{ encounterId: string; patient: Patient } | null>(null);
+  // The latest selection, read when a pending creation completes: its callback was captured with an older render.
+  const selection = useRef({ view, patientId: patient?.patientId ?? null });
+  useEffect(() => { selection.current = { view, patientId: patient?.patientId ?? null }; }, [view, patient]);
+  const pageKind = mode === 'icd10' || mode === 'unlock' ? mode : view === 'open' ? 'open' : 'encounters';
+  const title = text.titles[pageKind];
+  const intro = text.intros[pageKind];
+  const workspace = mode === 'encounters' || mode === 'open';
+
+  /**
+   * A creation that completes after the clinician changed patient or left the form must not replace the newer
+   * selection: the encounter exists, so it is announced with a way to open it instead.
+   */
+  function created(encounter: EncounterSummary, forPatient: Patient) {
+    const current = selection.current;
+    if (current.view === 'open' && current.patientId === forPatient.patientId && can.view) {
+      openRecord(encounter.encounterId, forPatient, 'soap');
+    } else {
+      setCreatedElsewhere({ encounterId: encounter.encounterId, patient: forPatient });
+      if (current.view === 'open' && current.patientId === forPatient.patientId) setPatient(null);
+    }
+  }
 
   function openRecord(id: string, selected: Patient | null, initial: ClinicalSection) {
+    setCreatedElsewhere(null);
     setEncounterId(id);
     setPatient(selected);
     setRecordSection(initial);
@@ -1795,17 +1892,31 @@ export function ClinicalPage({ language, backTo, mode, section = 'soap', permiss
       </header>
 
       <section className="patient-registration-panel admin-panel" aria-label={title}>
-        {mode !== 'icd10' && <p className="patient-search-privacy maternity-privacy">{text.privacy}</p>}
+        {workspace && <p className="patient-search-privacy maternity-privacy">{text.privacy}</p>}
 
         {mode === 'icd10' && <Icd10Lookup text={text} language={language} />}
+        {mode === 'unlock' && can.unlock && <UnlockById text={text} language={language} />}
 
-        {mode !== 'icd10' && view === 'list' && can.view && (
+        {workspace && createdElsewhere && view !== 'record' && (
+          <section className="patient-registration-section clinical-created-elsewhere">
+            <Alert kind="success">{text.createdElsewhere(createdElsewhere.patient.name)}</Alert>
+            <div className="clinical-row-actions clinical-actions-left">
+              {can.view && (
+                <button type="button" className="button button-primary"
+                  onClick={() => openRecord(createdElsewhere.encounterId, createdElsewhere.patient, 'soap')}>{text.openIt}</button>
+              )}
+              <button type="button" className="button button-secondary" onClick={() => setCreatedElsewhere(null)}>{text.dismiss}</button>
+            </div>
+          </section>
+        )}
+
+        {workspace && view === 'list' && can.view && (
           <EncounterList text={text} language={language} canSearchPatients={can.searchPatients} canReadPatients={can.readPatients}
             canCreate={can.create} onOpen={(encounter, selected) => openRecord(encounter.encounterId, selected, section)}
             onCreate={() => { setPatient(null); setView('open'); }} />
         )}
 
-        {mode !== 'icd10' && view === 'open' && can.create && (
+        {workspace && view === 'open' && can.create && (
           <>
             {can.view && (
               <nav className="maternity-crumbs">
@@ -1818,13 +1929,13 @@ export function ClinicalPage({ language, backTo, mode, section = 'soap', permiss
               <>
                 <SelectedPatient text={text} patient={patient} actionLabel={text.change} onChange={() => setPatient(null)} />
                 <OpenEncounterForm text={text} language={language} patient={patient}
-                  onCreated={(created) => (can.view ? openRecord(created.encounterId, patient, 'soap') : setView('open'))} />
+                  onCreated={created} />
               </>
             )}
           </>
         )}
 
-        {mode !== 'icd10' && view === 'record' && encounterId && can.view && (
+        {workspace && view === 'record' && encounterId && can.view && (
           <>
             <nav className="maternity-crumbs">
               <button type="button" className="text-button" onClick={() => { setEncounterId(null); setView('list'); }}>← {text.allEncounters}</button>

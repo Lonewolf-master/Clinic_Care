@@ -119,7 +119,8 @@ const CLINICAL_TABS: Record<string, { mode: ClinicalMode; section?: ClinicalSect
   'lab-request': { mode: 'encounters', section: 'labs' },
   'encounter-referral': { mode: 'encounters', section: 'referrals' },
   'encounter-finalise': { mode: 'encounters', section: 'status' },
-  'encounter-unlock': { mode: 'encounters', section: 'status' },
+  // Admin unlock works by encounter ID and never opens the record (the Admin profile has no VIEW_ENCOUNTER).
+  'encounter-unlock': { mode: 'unlock' },
 };
 
 function requiredPermission(action: PortalAction): string | string[] | null {
@@ -202,7 +203,7 @@ function requiredPermission(action: PortalAction): string | string[] | null {
   }
   if (moduleId === 'clinical') {
     // Same codes clinical-service enforces from the signed token. Actions on one encounter start from the encounter
-    // list, so they also need VIEW_ENCOUNTER; opening an encounter and the ICD-10 lookup do not.
+    // list, so they also need VIEW_ENCOUNTER; opening an encounter, the ICD-10 lookup and the Admin unlock (by ID) do not.
     const onEncounter = (code: string) => [code, CLINICAL_PERMISSIONS.view];
     if (path.includes('/icd10')) return CLINICAL_PERMISSIONS.icd10;
     if (path.includes('/soap')) return onEncounter(CLINICAL_PERMISSIONS.soap);
@@ -212,7 +213,7 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     if (path.includes('/lab-requests')) return onEncounter(CLINICAL_PERMISSIONS.lab);
     if (path.includes('/referrals')) return onEncounter(CLINICAL_PERMISSIONS.referral);
     if (path.includes('/finalise')) return onEncounter(CLINICAL_PERMISSIONS.finalise);
-    if (path.includes('/unlock')) return onEncounter(CLINICAL_PERMISSIONS.unlock);
+    if (path.includes('/unlock')) return CLINICAL_PERMISSIONS.unlock;
     if (method === 'post') return CLINICAL_PERMISSIONS.create;
     return CLINICAL_PERMISSIONS.view;
   }

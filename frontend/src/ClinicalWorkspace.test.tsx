@@ -15,7 +15,8 @@ const DIAGNOSIS_ID = '44444444-4444-4444-8444-444444444444';
 const DOCTOR = ['get', 'search', 'VIEW_ENCOUNTER', 'CREATE_ENCOUNTER', 'WRITE_SOAP', 'RECORD_VITALS', 'MANAGE_DIAGNOSES',
   'SEARCH_ICD10', 'CREATE_PRESCRIPTION', 'CREATE_LAB_REQUEST', 'CREATE_REFERRAL', 'FINALISE_ENCOUNTER', 'VIEW_CATALOGUE'];
 const NURSE = ['get', 'search', 'VIEW_ENCOUNTER', 'RECORD_VITALS', 'SEARCH_ICD10'];
-const ADMIN = ['get', 'search', 'VIEW_ENCOUNTER', 'UNLOCK_ENCOUNTER'];
+// Admin holds UNLOCK_ENCOUNTER without VIEW_ENCOUNTER (OD-CLN-008): it unlocks by ID and never reads the record.
+const ADMIN = ['get', 'search', 'UNLOCK_ENCOUNTER'];
 
 const summary = {
   encounterId: ENCOUNTER_ID, patientId: PATIENT_ID, doctorId: '55555555-5555-4555-8555-555555555555', appointmentId: null,
@@ -202,7 +203,8 @@ describe('encounter record', () => {
       fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } });
     }
     fireEvent.click(screen.getByRole('button', { name: 'Create prescription' }));
-    await screen.findByText('Prescription sent to the pharmacy.');
+    await screen.findByText(/Prescription saved and queued for the pharmacy/);
+    expect(screen.queryByText(/sent to the pharmacy/)).toBeNull();
     expect(call(3)).toMatchObject({
       method: 'POST',
       body: { items: [{ drugId: DRUG_ID, drugName: 'Amoxicillin 500mg', dosage: '1 capsule', frequency: '3x daily', duration: '7 days', route: 'oral', notes: null }] },
@@ -222,21 +224,67 @@ describe('encounter record', () => {
     expect(call(3).url.pathname).toBe(`/api/v1/encounters/${ENCOUNTER_ID}/finalise`);
   });
 
-  it('shows a finalised encounter read-only and lets an administrator unlock it with a reason', async () => {
+  it('shows a finalised encounter read-only to the doctor, without an unlock form', async () => {
     const finalised = encounter({ status: 'FINALIZED', finalizedAt: '2026-12-12T10:00:00.000Z', soap: { soapAssessment: 'J18.9' } });
-    await openRecord(finalised, ADMIN, 'soap');
+    await openRecord(finalised, DOCTOR, 'soap');
     expect(screen.getByText('This encounter is finalised and read-only.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save notes' })).toBeNull();
     expect(screen.getByText('J18.9')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Finalise' }));
+    expect(screen.getByText('This encounter is already finalised.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unlock encounter' })).toBeNull();
+  });
+});
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Unlock' }));
+describe('admin unlock by encounter ID', () => {
+  it('unlocks with an ID and a reason without ever loading the clinical record', async () => {
+    renderPage('unlock', ADMIN);
+    expect(screen.queryByText(/confidential clinical information/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Unlock encounter' }));
+    expect(screen.getByText('Enter a valid ID (UUID).')).toBeTruthy();
     expect(screen.getByText('Required')).toBeTruthy();
-    fetchMock.mockResolvedValueOnce(ok({ encounterId: ENCOUNTER_ID, status: 'OPEN' })).mockResolvedValueOnce(ok(encounter()));
-    fireEvent.change(screen.getByLabelText(/Reason for unlocking/), { target: { value: 'Wrong drug recorded' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(ok({ encounterId: ENCOUNTER_ID, status: 'OPEN' }));
+    fireEvent.change(screen.getByLabelText(/^Encounter ID/), { target: { value: ENCOUNTER_ID } });
+    fireEvent.change(screen.getByLabelText(/^Reason for unlocking/), { target: { value: 'Wrong drug recorded' } });
     fireEvent.click(screen.getByRole('button', { name: 'Unlock encounter' }));
     await screen.findByText('Encounter unlocked.');
-    expect(call(3)).toMatchObject({ method: 'POST', body: { unlockReason: 'Wrong drug recorded' } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(call(0)).toMatchObject({ method: 'POST', body: { unlockReason: 'Wrong drug recorded' } });
+    expect(call(0).url.pathname).toBe(`/api/v1/encounters/${ENCOUNTER_ID}/unlock`);
+  });
+
+  it('shows the service message when the encounter is not finalised', async () => {
+    fetchMock.mockResolvedValueOnce(fail(409, 'ERR_CONFLICT', 'The encounter is not finalized.'));
+    renderPage('unlock', ADMIN);
+    fireEvent.change(screen.getByLabelText(/^Encounter ID/), { target: { value: ENCOUNTER_ID } });
+    fireEvent.change(screen.getByLabelText(/^Reason for unlocking/), { target: { value: 'Correction' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock encounter' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('not finalized');
+  });
+});
+
+describe('encounter creation while the clinician moves on', () => {
+  it('keeps the newer patient selection and offers the encounter that was created', async () => {
+    let resolveCreate: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { resolveCreate = resolve; }));
+    renderPage('open');
+    fireEvent.change(screen.getByLabelText('Or enter the patient ID'), { target: { value: PATIENT_ID } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this ID' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start encounter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change patient' }));
+
+    resolveCreate(ok(summary, 201));
+    expect(await screen.findByText(/An encounter was opened for/)).toBeTruthy();
+    expect(screen.getByLabelText('Or enter the patient ID')).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockResolvedValueOnce(ok(encounter()));
+    fireEvent.click(screen.getByRole('button', { name: 'Open that encounter' }));
+    await screen.findByRole('tablist');
+    expect(call(1).url.pathname).toBe(`/api/v1/encounters/${ENCOUNTER_ID}`);
   });
 });
 
@@ -273,6 +321,17 @@ describe('clinical portal access', () => {
       expect(card(title).querySelector('a.action-open')?.getAttribute('href')).toBe(`/portals/doctor/work/consultation?tab=${tab}`);
     }
     expect(screen.queryByRole('heading', { name: 'Unlock a finalised encounter' })).toBeNull();
+  });
+
+  it('gives the Admin profile the unlock action without encounter read access', async () => {
+    renderWorkspace(ADMIN);
+    expect(card('Unlock a finalised encounter').querySelector('a.action-open')?.getAttribute('href'))
+      .toBe('/portals/doctor/work/consultation?tab=encounter-unlock');
+    expect(screen.queryByRole('heading', { name: 'Encounter list' })).toBeNull();
+    cleanup();
+    renderWorkspace(ADMIN, '/portals/doctor/work/consultation?tab=encounter-unlock');
+    expect(screen.getByRole('heading', { name: 'Unlock a finalised encounter', level: 1 })).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('still shows Coming soon when the gateway does not publish the clinical contract', () => {
