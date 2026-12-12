@@ -346,6 +346,12 @@ lock fields; the current user model has no active lock state, so there is no
 unlock control. JWKS is machine-facing key discovery, and role switching is
 not part of the current permission-aggregated dashboard.
 
+Admin account creation and access editing stay in **People & access**, separate
+from the administrator's own profile settings. Creation collects staff details,
+profile bundles, optional per-portal permission denials, and an explicit
+email/SMS activation choice. If delivery is unavailable, the response's
+one-time activation link is shown for secure handoff.
+
 ## Current Gateway documentation gaps
 
 This reference intentionally follows `/docs/all.json`. That unified document

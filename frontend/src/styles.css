@@ -4563,31 +4563,6 @@ a.portal-card:hover {
   font-size: 12px;
   line-height: 1.55;
 }
-.identity-create-form {
-  margin-top: 20px;
-  padding: 20px;
-  border: 1px solid #e3eae9;
-  border-radius: 14px;
-  background: #f8fbfa;
-}
-.permission-group {
-  display: grid;
-  gap: 7px 15px;
-  margin: 0 0 14px;
-}
-.permission-group strong {
-  color: var(--deep);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-}
-.permission-group label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #44565c;
-  font-size: 11.5px;
-}
 .invite-panel {
   display: grid;
   gap: 10px;
@@ -4610,4 +4585,329 @@ a.portal-card:hover {
   color: var(--ink);
   font-size: 11.5px;
   overflow-wrap: anywhere;
+}
+.admin-account-panel {
+  margin-bottom: 16px;
+}
+.admin-account-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px;
+  border-bottom: 1px solid #edf1f1;
+  background: linear-gradient(110deg, #fff, #f7fbf9);
+}
+.admin-account-heading .eyebrow {
+  margin: 0 0 6px;
+  color: var(--teal);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+.admin-account-heading h2 {
+  margin: 0;
+  color: var(--deep);
+  font-size: 23px;
+  letter-spacing: -0.5px;
+}
+.admin-account-heading p:last-child {
+  margin: 7px 0 0;
+  color: #728188;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.admin-account-form {
+  display: grid;
+}
+.admin-account-section {
+  display: grid;
+  gap: 18px;
+  padding: 22px 24px;
+  border-bottom: 1px solid #edf1f1;
+}
+.admin-account-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.admin-account-step {
+  display: grid;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8f4ef;
+  color: #28644c;
+  font-size: 11px;
+  font-weight: 800;
+}
+.admin-account-section-heading h3 {
+  margin: 0 0 4px;
+  color: var(--deep);
+  font-size: 16px;
+}
+.admin-account-section-heading p {
+  margin: 0;
+  color: #728188;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.admin-account-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px 18px;
+}
+.admin-account-fields label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.admin-account-fields label > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #3a4b52;
+  font-size: 12px;
+  font-weight: 750;
+}
+.admin-account-fields input {
+  width: 100%;
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid #dce5e4;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+.admin-account-fields input:focus-visible {
+  outline: 2px solid #9ed5c4;
+  outline-offset: 1px;
+}
+.admin-account-fields small {
+  color: #728188;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.admin-required {
+  color: #728188;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+}
+.admin-account-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.admin-profile-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+.admin-profile-option,
+.admin-delivery-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #dfe8e5;
+  border-radius: 11px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.admin-profile-option:hover,
+.admin-delivery-option:hover {
+  border-color: #9dc8b6;
+  background: #fbfdfb;
+}
+.admin-profile-option.selected,
+.admin-delivery-option.selected {
+  border-color: #479776;
+  background: #f0f8f3;
+  box-shadow: inset 0 0 0 1px #479776;
+}
+.admin-profile-option input,
+.admin-delivery-option input,
+.admin-permission-option input {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--teal);
+}
+.admin-profile-option-copy,
+.admin-delivery-option > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.admin-profile-option-copy strong,
+.admin-delivery-option strong {
+  color: var(--deep);
+  font-size: 13px;
+}
+.admin-profile-option-copy small,
+.admin-delivery-option small {
+  color: #728188;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.admin-account-empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed #cbd9d5;
+  border-radius: 10px;
+  color: #728188;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.admin-account-advanced {
+  padding: 14px 16px;
+  border: 1px solid #e3eae8;
+  border-radius: 11px;
+  background: #fafcfb;
+}
+.admin-account-advanced summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--deep);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 750;
+}
+.admin-account-advanced summary span {
+  color: #728188;
+  font-size: 10px;
+  font-weight: 600;
+}
+.admin-account-advanced > p {
+  margin: 10px 0 14px;
+  color: #728188;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.admin-permission-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.admin-permission-group legend {
+  margin-bottom: 8px;
+  color: #50665e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.admin-permission-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #e3eae8;
+  border-radius: 8px;
+  background: #fff;
+  color: #46575c;
+  cursor: pointer;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.admin-delivery-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.admin-account-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px;
+  background: #fbfcfc;
+}
+.admin-invitation-panel {
+  margin-bottom: 16px;
+  padding: 20px 22px;
+}
+.admin-invitation-panel .eyebrow {
+  margin: 0 0 5px;
+  color: #28644c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+.admin-invitation-panel h2 {
+  margin: 0 0 6px;
+  color: var(--deep);
+  font-size: 18px;
+}
+.admin-invitation-panel > div:first-child > p:last-child {
+  color: #53675f;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.admin-invitation-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #dbe9e2;
+}
+.admin-invitation-link > div {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.admin-invitation-link strong {
+  color: var(--deep);
+  font-size: 12px;
+}
+.admin-invitation-link code {
+  overflow-wrap: anywhere;
+}
+.admin-invitation-link small {
+  color: #728188;
+  font-size: 10px;
+}
+@media (max-width: 600px) {
+  .admin-account-heading {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 19px;
+  }
+  .admin-account-heading > .button {
+    align-self: flex-start;
+  }
+  .admin-account-section {
+    padding: 18px;
+  }
+  .admin-account-fields,
+  .admin-delivery-options {
+    grid-template-columns: 1fr;
+  }
+  .admin-account-actions {
+    flex-direction: column-reverse;
+    padding: 16px 18px;
+  }
+  .admin-account-actions .button {
+    width: 100%;
+  }
+  .admin-invitation-link {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }

@@ -45,6 +45,109 @@ interface InviteResult {
   };
 }
 
+const ACCOUNT_FORM_COPY = {
+  en: {
+    eyebrow: 'PEOPLE & ACCESS',
+    createTitle: 'Create a staff account',
+    editTitle: 'Edit staff access',
+    createDescription: 'Add staff details, choose access profiles and prepare an activation invitation.',
+    detailsTitle: 'Staff details',
+    detailsHelp: "Use the staff member's real contact details so they can activate their account.",
+    username: 'Username',
+    usernameHelp: 'Used to sign in to ClinicCare.',
+    fullName: 'Full name',
+    phone: 'Phone number',
+    required: 'Required',
+    optional: 'Optional',
+    phoneHelp: 'Required for every new staff account.',
+    email: 'Email address',
+    emailHelp: 'Required only when sending the invitation by email.',
+    profileTitle: 'Access profiles',
+    profileHelp: 'Choose the approved role bundles this staff member needs. You can select more than one.',
+    profileEmpty: 'No access profiles are available. Refresh or contact your Identity administrator.',
+    bundledPermissions: 'bundled permissions',
+    restrictPermissions: 'Restrict individual permissions',
+    permissionsHelp: 'Checked permissions are denied even when an assigned profile normally grants them.',
+    noPermissions: 'No individual permissions were returned for these profiles.',
+    selectProfileHelp: 'Select an access profile to review its permissions.',
+    activationTitle: 'Account activation',
+    activationHelp: 'Choose where to send the one-time link the staff member will use to set their password.',
+    sendTo: 'Send to',
+    phonePrompt: 'the required phone number',
+    smsLabel: 'Text message',
+    emailDeliveryLabel: 'Email',
+    emailPrompt: 'Enter an email address above',
+    cancel: 'Cancel',
+    wait: 'Please wait…',
+    saveAccess: 'Save access',
+    createAccount: 'Create account',
+    selectProfileError: 'Select at least one access profile.',
+    phoneError: 'A phone number is required for every staff account.',
+    emailError: 'Enter an email address to send the invitation by email.',
+    updatedNotice: 'Staff access updated successfully.',
+    createdNotice: 'Staff account created. Review the invitation status below.',
+    copySuccess: 'Activation link copied to clipboard.',
+    copyError: 'Unable to copy the activation link. Select and copy the link manually.',
+    invitationAccepted: 'Invitation accepted for delivery',
+    invitationHandoff: 'Invitation needs a handoff',
+    invitationAcceptedHelp: 'The delivery provider accepted the activation invitation.',
+    invitationHandoffHelp: 'The invitation was not accepted for delivery. Share the one-time activation link with the staff member through a secure channel.',
+    activationLink: 'One-time activation link',
+    linkExpiry: 'The link expires 24 hours after it is issued.',
+    copyLink: 'Copy activation link',
+  },
+  fr: {
+    eyebrow: 'PERSONNEL ET ACCÈS',
+    createTitle: 'Créer un compte du personnel',
+    editTitle: 'Modifier les accès du personnel',
+    createDescription: 'Ajoutez les coordonnées, choisissez les profils d’accès et préparez l’invitation d’activation.',
+    detailsTitle: 'Coordonnées du personnel',
+    detailsHelp: 'Utilisez les coordonnées réelles afin que la personne puisse activer son compte.',
+    username: 'Nom d’utilisateur',
+    usernameHelp: 'Utilisé pour se connecter à ClinicCare.',
+    fullName: 'Nom complet',
+    phone: 'Numéro de téléphone',
+    required: 'Obligatoire',
+    optional: 'Facultatif',
+    phoneHelp: 'Obligatoire pour chaque nouveau compte du personnel.',
+    email: 'Adresse e-mail',
+    emailHelp: 'Obligatoire uniquement pour envoyer l’invitation par e-mail.',
+    profileTitle: 'Profils d’accès',
+    profileHelp: 'Choisissez les profils de rôle approuvés. Vous pouvez en sélectionner plusieurs.',
+    profileEmpty: 'Aucun profil disponible. Actualisez la page ou contactez l’administrateur Identity.',
+    bundledPermissions: 'autorisations incluses',
+    restrictPermissions: 'Restreindre des autorisations individuelles',
+    permissionsHelp: 'Les autorisations cochées sont refusées même si un profil les accorde normalement.',
+    noPermissions: 'Aucune autorisation individuelle n’a été renvoyée pour ces profils.',
+    selectProfileHelp: 'Sélectionnez un profil pour consulter ses autorisations.',
+    activationTitle: 'Activation du compte',
+    activationHelp: 'Choisissez où envoyer le lien à usage unique permettant de définir le mot de passe.',
+    sendTo: 'Envoyer à',
+    phonePrompt: 'le numéro de téléphone obligatoire',
+    smsLabel: 'SMS',
+    emailDeliveryLabel: 'E-mail',
+    emailPrompt: 'Saisissez une adresse e-mail ci-dessus',
+    cancel: 'Annuler',
+    wait: 'Veuillez patienter…',
+    saveAccess: 'Enregistrer les accès',
+    createAccount: 'Créer le compte',
+    selectProfileError: 'Sélectionnez au moins un profil d’accès.',
+    phoneError: 'Un numéro de téléphone est obligatoire pour chaque compte du personnel.',
+    emailError: 'Saisissez une adresse e-mail pour envoyer l’invitation par e-mail.',
+    updatedNotice: 'Les accès du personnel ont été mis à jour.',
+    createdNotice: 'Compte créé. Consultez ci-dessous le statut de l’invitation.',
+    copySuccess: 'Le lien d’activation a été copié.',
+    copyError: 'Impossible de copier le lien. Sélectionnez-le et copiez-le manuellement.',
+    invitationAccepted: 'Invitation acceptée pour envoi',
+    invitationHandoff: 'Une remise manuelle est nécessaire',
+    invitationAcceptedHelp: 'Le fournisseur a accepté l’invitation d’activation.',
+    invitationHandoffHelp: 'L’invitation n’a pas été remise. Transmettez le lien d’activation à usage unique par un canal sécurisé.',
+    activationLink: 'Lien d’activation à usage unique',
+    linkExpiry: 'Le lien expire 24 heures après son émission.',
+    copyLink: 'Copier le lien d’activation',
+  },
+} as const;
+
 interface ApiEnvelope<T> {
   data?: T;
   error?: {
@@ -504,13 +607,16 @@ export function AdminWorkspace({
   onUserUpdate?: (user: IdentityUser) => void;
   language?: 'en' | 'fr';
 }) {
+  const accountCopy = ACCOUNT_FORM_COPY[language];
   const [activeTab, setActiveTab] = useState<'users' | 'audit' | 'settings'>('users');
   const [users, setUsers] = useState<Array<IdentityUser>>([]);
   const [profiles, setProfiles] = useState<Array<Profile>>([]);
-  const [permissions, setPermissions] = useState<string[]>([]);
+  const [permissions, setPermissions] = useState<Array<Permission>>([]);
   const [form, setForm] = useState<{ username: string; fullName: string; email?: string; phone?: string }>({ username: '', fullName: '' });
   const [editingUser, setEditingUser] = useState<IdentityUser | null>(null);
-  const [invite, setInvite] = useState<{ invitation?: { activationUrl?: string } }>({});
+  const [accountFormOpen, setAccountFormOpen] = useState(false);
+  const [deliveryChannel, setDeliveryChannel] = useState<'EMAIL' | 'SMS'>('SMS');
+  const [invite, setInvite] = useState<InviteResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<string>('');
   const [filter, setFilter] = useState<string>('');
@@ -548,11 +654,12 @@ export function AdminWorkspace({
       setPermissions([]);
       return;
     }
+    setPermissions([]);
     const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
     const controller = new AbortController();
     identityRequest<{ permissions: Array<Permission> }>(`/api/v1/users/permissions?profiles=${encodeURIComponent(selectedProfiles.join(','))}`, token, undefined, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setPermissions(result.permissions.map((permission) => permission.code));
+        if (!controller.signal.aborted) setPermissions(result.permissions);
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -563,6 +670,15 @@ export function AdminWorkspace({
     if (!needle) return users;
     return users.filter((item) => `${item.fullName} ${item.username} ${item.email ?? ''} ${item.phone ?? ''}`.toLowerCase().includes(needle));
   }, [filter, users]);
+
+  const permissionsByPortal = useMemo(() => {
+    const groups = new Map<string, Array<Permission>>();
+    for (const permission of permissions) {
+      const portal = permission.portal || 'Other';
+      groups.set(portal, [...(groups.get(portal) ?? []), permission]);
+    }
+    return [...groups.entries()];
+  }, [permissions]);
 
   const loadUsers = async (page: number, signal?: AbortSignal) => {
     setLoading(true);
@@ -594,6 +710,7 @@ export function AdminWorkspace({
 
   const startEdit = async (selectedUser: IdentityUser) => {
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
@@ -602,7 +719,9 @@ export function AdminWorkspace({
       setForm({ username: latest.username, fullName: latest.fullName, email: latest.email ?? undefined, phone: latest.phone ?? undefined });
       setSelectedProfiles(latest.profiles);
       setDeniedPermissions(latest.deniedPermissions);
-      setActiveTab('settings');
+      setInvite(null);
+      setAccountFormOpen(true);
+      setActiveTab('users');
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to load user details.');
     } finally {
@@ -673,17 +792,46 @@ export function AdminWorkspace({
   };
 
   const startCreate = () => {
+    setError('');
+    setNotice('');
+    setInvite(null);
     setEditingUser(null);
     setForm({ username: '', fullName: '', email: '', phone: '' });
     setSelectedProfiles([]);
     setDeniedPermissions([]);
-    setActiveTab('settings');
+    setDeliveryChannel('SMS');
+    setAccountFormOpen(true);
+    setActiveTab('users');
+  };
+
+  const closeAccountForm = () => {
+    setAccountFormOpen(false);
+    setEditingUser(null);
+    setForm({ username: '', fullName: '', email: '', phone: '' });
+    setSelectedProfiles([]);
+    setDeniedPermissions([]);
+    setInvite(null);
+    setError('');
   };
 
   const submitUser = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
     setNotice('');
+    if (!editingUser) {
+      if (!selectedProfiles.length) {
+        setError(accountCopy.selectProfileError);
+        return;
+      }
+      if (!form.phone?.trim()) {
+        setError(accountCopy.phoneError);
+        return;
+      }
+      if (deliveryChannel === 'EMAIL' && !form.email?.trim()) {
+        setError(accountCopy.emailError);
+        return;
+      }
+    }
     setBusy(true);
     try {
       const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? '';
@@ -696,23 +844,30 @@ export function AdminWorkspace({
           profiles: selectedProfiles,
           deniedPermissions,
         }, undefined, 'PUT');
-        setNotice('Staff access updated successfully.');
+        setNotice(accountCopy.updatedNotice);
         setEditingUser(null);
+        setAccountFormOpen(false);
         setForm({ username: '', fullName: '', email: '', phone: '' });
-        loadUsers(userPagination.page);
+        setSelectedProfiles([]);
+        setDeniedPermissions([]);
+        await loadUsers(userPagination.page);
       } else {
-        await identityRequest<IdentityUser>('/api/v1/users', token, {
+        const result = await identityRequest<InviteResult>('/api/v1/users', token, {
           username: form.username,
           fullName: form.fullName,
           email: form.email,
           phone: form.phone,
-          deliveryChannel: form.email ? 'EMAIL' : 'SMS',
+          deliveryChannel,
           profiles: selectedProfiles,
           deniedPermissions,
         }, undefined, 'POST');
-        setNotice('Staff account created successfully.');
+        setInvite(result);
+        setNotice(accountCopy.createdNotice);
+        setAccountFormOpen(false);
         setForm({ username: '', fullName: '', email: '', phone: '' });
-        loadUsers(userPagination.page);
+        setSelectedProfiles([]);
+        setDeniedPermissions([]);
+        await loadUsers(userPagination.page);
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to complete the request.');
@@ -729,9 +884,13 @@ export function AdminWorkspace({
     setDeniedPermissions(prev => prev.includes(permissionCode) ? prev.filter(code => code !== permissionCode) : [...prev, permissionCode]);
   };
 
-  const copyInvitationLink = (activationUrl: string) => {
-    navigator.clipboard.writeText(activationUrl);
-    setMessage('Activation link copied to clipboard.');
+  const copyInvitationLink = async (activationUrl: string) => {
+    try {
+      await navigator.clipboard.writeText(activationUrl);
+      setNotice(accountCopy.copySuccess);
+    } catch {
+      setError(accountCopy.copyError);
+    }
   };
 
   const exportAudit = async () => {
@@ -853,6 +1012,8 @@ export function AdminWorkspace({
     if (file) handleAvatarFileSelect(file);
   };
 
+  const invitationDetails = invite?.invitation;
+  const activationUrl = invitationDetails?.activationUrl;
 
   return (
     <section className="admin-workspace">
@@ -910,10 +1071,223 @@ export function AdminWorkspace({
             {language === 'fr' ? 'Corrections des dossiers patients' : 'Patient record corrections'}
           </Link>
         )}
-        {activeTab === 'users' && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
+        {activeTab === 'users' && !accountFormOpen && <button className="button button-primary admin-add-button" type="button" onClick={startCreate}>Create account</button>}
       </nav>
 
       {loading ? <p className="admin-loading" role="status">Loading administration data…</p> : activeTab === 'users' ? (
+        <>
+        {accountFormOpen && (
+          <section className="admin-panel admin-account-panel" aria-labelledby="admin-account-title">
+            <header className="admin-account-heading">
+              <div>
+                <p className="eyebrow">{accountCopy.eyebrow}</p>
+                <h2 id="admin-account-title">{editingUser ? accountCopy.editTitle : accountCopy.createTitle}</h2>
+                <p>{editingUser
+                  ? (language === 'fr'
+                    ? `Modifiez les profils d’accès de ${editingUser.fullName}. Les changements sont consignés dans l’historique d’audit.`
+                    : `Update profile access for ${editingUser.fullName}. Changes are recorded in the audit history.`)
+                  : accountCopy.createDescription}</p>
+              </div>
+              <button type="button" className="button button-secondary" disabled={busy} onClick={closeAccountForm}>
+                {accountCopy.cancel}
+              </button>
+            </header>
+
+            <form
+              className="admin-account-form"
+              aria-label={editingUser ? 'Edit staff access' : 'Create staff account'}
+              onSubmit={submitUser}
+            >
+              <section className="admin-account-section" aria-labelledby="admin-account-details-title">
+                <div className="admin-account-section-heading">
+                  <span className="admin-account-step" aria-hidden="true">01</span>
+                  <div>
+                    <h3 id="admin-account-details-title">{accountCopy.detailsTitle}</h3>
+                    <p>{accountCopy.detailsHelp}</p>
+                  </div>
+                </div>
+                <div className="identity-form-grid admin-account-fields">
+                  <label htmlFor="admin-account-username">
+                    <span>{accountCopy.username}</span>
+                    <input
+                      id="admin-account-username"
+                      autoComplete="username"
+                      required
+                      value={form.username}
+                      onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))}
+                    />
+                    <small>{accountCopy.usernameHelp}</small>
+                  </label>
+                  <label htmlFor="admin-account-full-name">
+                    <span>{accountCopy.fullName}</span>
+                    <input
+                      id="admin-account-full-name"
+                      autoComplete="name"
+                      required
+                      value={form.fullName}
+                      onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))}
+                    />
+                  </label>
+                  <label htmlFor="admin-account-phone">
+                    <span>{accountCopy.phone} <em className="admin-required">{editingUser ? accountCopy.optional : accountCopy.required}</em></span>
+                    <input
+                      id="admin-account-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      required={!editingUser}
+                      aria-describedby="admin-account-phone-help"
+                      value={form.phone ?? ''}
+                      onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
+                    />
+                    <small id="admin-account-phone-help">{accountCopy.phoneHelp}</small>
+                  </label>
+                  <label htmlFor="admin-account-email">
+                    <span>{accountCopy.email} <em className="admin-required">{accountCopy.optional}</em></span>
+                    <input
+                      id="admin-account-email"
+                      type="email"
+                      autoComplete="email"
+                      aria-describedby="admin-account-email-help"
+                      value={form.email ?? ''}
+                      onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+                    />
+                    <small id="admin-account-email-help">{accountCopy.emailHelp}</small>
+                  </label>
+                </div>
+              </section>
+
+              <section className="admin-account-section" aria-labelledby="admin-account-profiles-title">
+                <div className="admin-account-section-heading">
+                  <span className="admin-account-step" aria-hidden="true">02</span>
+                  <div>
+                    <h3 id="admin-account-profiles-title">{accountCopy.profileTitle}</h3>
+                    <p>{accountCopy.profileHelp}</p>
+                  </div>
+                </div>
+                <fieldset className="admin-account-fieldset">
+                  <legend className="sr-only">Access profiles</legend>
+                  {profiles.length ? (
+                    <div className="admin-profile-picker">
+                      {profiles.map((profile) => {
+                        const selected = selectedProfiles.includes(profile.id);
+                        return (
+                          <label key={profile.id} className={`admin-profile-option${selected ? ' selected' : ''}`}>
+                            <input type="checkbox" checked={selected} onChange={() => toggleProfile(profile.id)} />
+                            <span className="admin-profile-option-copy">
+                              <strong>{profile.name}</strong>
+                              <small>{profile.roles.join(' · ') || profile.id}</small>
+                              <small>{profile.permissions.length} {accountCopy.bundledPermissions}</small>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="admin-account-empty" role="status">{accountCopy.profileEmpty}</p>
+                  )}
+                </fieldset>
+
+                <details className="admin-account-advanced">
+                  <summary>{accountCopy.restrictPermissions} <span>{accountCopy.optional}</span></summary>
+                  <p>{accountCopy.permissionsHelp}</p>
+                  {permissionsByPortal.length ? permissionsByPortal.map(([portal, group]) => (
+                    <fieldset className="admin-permission-group" key={portal}>
+                      <legend>{portal}</legend>
+                      {group.map((permission) => (
+                        <label className="admin-permission-option" key={permission.code}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Deny ${permission.code}`}
+                            checked={deniedPermissions.includes(permission.code)}
+                            onChange={() => toggleDenied(permission.code)}
+                          />
+                          <span>{permission.code}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )) : (
+                    <p className="admin-account-empty">
+                      {selectedProfiles.length ? accountCopy.noPermissions : accountCopy.selectProfileHelp}
+                    </p>
+                  )}
+                </details>
+              </section>
+
+              {!editingUser && (
+                <section className="admin-account-section" aria-labelledby="admin-account-activation-title">
+                  <div className="admin-account-section-heading">
+                    <span className="admin-account-step" aria-hidden="true">03</span>
+                    <div>
+                      <h3 id="admin-account-activation-title">{accountCopy.activationTitle}</h3>
+                      <p>{accountCopy.activationHelp}</p>
+                    </div>
+                  </div>
+                  <fieldset className="admin-account-fieldset">
+                    <legend className="sr-only">Invitation delivery method</legend>
+                    <div className="admin-delivery-options">
+                      <label className={`admin-delivery-option${deliveryChannel === 'SMS' ? ' selected' : ''}`}>
+                        <input
+                          type="radio"
+                          name="deliveryChannel"
+                          aria-label="Send invitation by SMS"
+                          checked={deliveryChannel === 'SMS'}
+                          onChange={() => setDeliveryChannel('SMS')}
+                        />
+                        <span><strong>{accountCopy.smsLabel}</strong><small>{accountCopy.sendTo} {form.phone?.trim() || accountCopy.phonePrompt}</small></span>
+                      </label>
+                      <label className={`admin-delivery-option${deliveryChannel === 'EMAIL' ? ' selected' : ''}`}>
+                        <input
+                          type="radio"
+                          name="deliveryChannel"
+                          aria-label="Send invitation by email"
+                          checked={deliveryChannel === 'EMAIL'}
+                          onChange={() => setDeliveryChannel('EMAIL')}
+                        />
+                        <span><strong>{accountCopy.emailDeliveryLabel}</strong><small>{form.email?.trim() || accountCopy.emailPrompt}</small></span>
+                      </label>
+                    </div>
+                  </fieldset>
+                </section>
+              )}
+
+              <div className="admin-account-actions">
+                <button type="button" className="button button-secondary" disabled={busy} onClick={closeAccountForm}>{accountCopy.cancel}</button>
+                <button
+                  className="button button-primary"
+                  type="submit"
+                  disabled={busy || (!editingUser && profiles.length === 0)}
+                >
+                  {busy ? accountCopy.wait : editingUser ? accountCopy.saveAccess : accountCopy.createAccount}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {invitationDetails && (
+          <section className="admin-panel invite-panel admin-invitation-panel" aria-label="Invitation status" role="status">
+            <div>
+              <p className="eyebrow">{language === 'fr' ? 'COMPTE CRÉÉ' : 'ACCOUNT CREATED'}</p>
+              <h2>{invitationDetails.deliveryStatus === 'accepted' ? accountCopy.invitationAccepted : accountCopy.invitationHandoff}</h2>
+              <p>{invitationDetails.deliveryStatus === 'accepted'
+                ? accountCopy.invitationAcceptedHelp
+                : accountCopy.invitationHandoffHelp}</p>
+            </div>
+            {activationUrl && invitationDetails.deliveryStatus !== 'accepted' && (
+              <div className="admin-invitation-link">
+                <div>
+                  <strong>{accountCopy.activationLink}</strong>
+                  <code>{activationUrl}</code>
+                  <small>{accountCopy.linkExpiry}</small>
+                </div>
+                <button type="button" className="button button-secondary" onClick={() => { void copyInvitationLink(activationUrl); }}>
+                  {accountCopy.copyLink}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
         <section className="admin-panel" aria-label="Registered users">
           <div className="admin-panel-heading">
             <div><h2>Registered users</h2><p>Profile permissions are restricted to the selected role bundles.</p></div>
@@ -987,6 +1361,7 @@ export function AdminWorkspace({
             <button type="button" className="button button-secondary" disabled={userPagination.page >= userPagination.totalPages} onClick={() => loadUsers(userPagination.page + 1)}>Next</button>
           </div>
         </section>
+        </>
       ) : activeTab === 'settings' ? (
         <section className="admin-panel" aria-label="User Settings">
           <div className="admin-panel-heading">
@@ -1055,20 +1430,6 @@ export function AdminWorkspace({
               </div>
             </div>
           </div>
-          <form className="identity-form" onSubmit={submitUser}>
-            <div className="settings-section"><h3>{editingUser ? 'Edit account access' : 'Create account'}</h3></div>
-            <label><span>Username</span><input required value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} /></label>
-            <label><span>Full name</span><input required value={form.fullName} onChange={(event) => setForm((current) => ({ ...current, fullName: event.target.value }))} /></label>
-            <label><span>Email</span><input type="email" value={form.email ?? ''} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} /></label>
-            <label><span>Phone</span><input value={form.phone ?? ''} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} /></label>
-            <fieldset><legend>Profiles</legend>{profiles.map((profile) => (
-              <label key={profile.id}><input type="checkbox" checked={selectedProfiles.includes(profile.id)} onChange={() => toggleProfile(profile.id)} /> {profile.name}</label>
-            ))}</fieldset>
-            <fieldset><legend>Denied permissions</legend>{permissions.map((permission) => (
-              <label key={permission}><input type="checkbox" checked={deniedPermissions.includes(permission)} onChange={() => toggleDenied(permission)} /> {permission}</label>
-            ))}</fieldset>
-            <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Please wait…' : editingUser ? 'Save access' : 'Create account'}</button>
-          </form>
         </section>
       ) : (
         <section className="admin-panel" aria-label="Audit history">
