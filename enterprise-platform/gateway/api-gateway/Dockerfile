@@ -27,6 +27,9 @@ COPY --chown=appuser:appgroup services/appointment-service/openapi/openapi.yaml 
 COPY --chown=appuser:appgroup services/laboratory-service/openapi/openapi.yaml ./services/laboratory-service/openapi/openapi.yaml
 COPY --chown=appuser:appgroup services/PatientService/openapi/openapi.yaml ./services/PatientService/openapi/openapi.yaml
 COPY --chown=appuser:appgroup services/maternity-service/docs/openapi/openapi.yaml ./services/maternity-service/docs/openapi/openapi.yaml
+COPY --chown=appuser:appgroup services/clinical-service/openapi/openapi.yaml ./services/clinical-service/openapi/openapi.yaml
+COPY --chown=appuser:appgroup services/pharmacy-service/openapi/openapi.yaml ./services/pharmacy-service/openapi/openapi.yaml
+COPY --chown=appuser:appgroup services/reporting-service/openapi/openapi.yaml ./services/reporting-service/openapi/openapi.yaml
 COPY --chown=appuser:appgroup shared ./shared
 
 WORKDIR /app/gateway/api-gateway

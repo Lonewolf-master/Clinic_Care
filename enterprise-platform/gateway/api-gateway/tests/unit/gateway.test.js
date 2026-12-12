@@ -4,6 +4,9 @@ const http = require('node:http');
 const express = require('express');
 process.env.APPOINTMENT_SERVICE_URL = 'http://127.0.0.1:1';
 process.env.LABORATORY_SERVICE_URL = 'http://127.0.0.1:1';
+process.env.CLINICAL_SERVICE_URL = 'http://127.0.0.1:1';
+process.env.PHARMACY_SERVICE_URL = 'http://127.0.0.1:1';
+process.env.REPORTING_SERVICE_URL = 'http://127.0.0.1:1';
 const app = require('../../src/app');
 const routes = require('../../src/routes');
 const patientServiceConfig = require('../../src/config/services.json')
@@ -272,6 +275,22 @@ describe('API Gateway unit tests', () => {
     assert.equal(loadRegisteredServices({
       LABORATORY_SERVICE_URL: 'http://127.0.0.1:3004',
     }).some((service) => service.slug === 'laboratory-service'), true);
+  });
+
+  it('only registers Clinical, Pharmacy and Reporting when their API targets are configured', () => {
+    const services = require('../../src/config/services.json');
+    for (const [slug, envName, target] of [
+      ['clinical-service', 'CLINICAL_SERVICE_URL', 'http://127.0.0.1:3003'],
+      ['pharmacy-service', 'PHARMACY_SERVICE_URL', 'http://127.0.0.1:3005'],
+      ['reporting-service', 'REPORTING_SERVICE_URL', 'http://127.0.0.1:3007'],
+    ]) {
+      const config = services.find((service) => service.slug === slug);
+      assert.equal(config.requireTargetEnv, true, `${slug} requires its target`);
+      assert.equal(exclusionReason(config, {}), `${envName} is not set`);
+      assert.equal(exclusionReason(config, { [envName]: target }), null);
+      assert.equal(loadRegisteredServices({}).some((service) => service.slug === slug), false);
+      assert.equal(loadRegisteredServices({ [envName]: target }).some((service) => service.slug === slug), true);
+    }
   });
 
   it('inherits service-level security while preserving operation-level overrides', async () => {
