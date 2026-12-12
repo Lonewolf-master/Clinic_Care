@@ -21,6 +21,9 @@ check_contract() {
   if [[ "$target_configured" == true ]]; then
     docker_args+=(--env APPOINTMENT_SERVICE_URL=http://127.0.0.1:1)
     docker_args+=(--env LABORATORY_SERVICE_URL=http://127.0.0.1:1)
+    docker_args+=(--env CLINICAL_SERVICE_URL=http://127.0.0.1:1)
+    docker_args+=(--env PHARMACY_SERVICE_URL=http://127.0.0.1:1)
+    docker_args+=(--env REPORTING_SERVICE_URL=http://127.0.0.1:1)
   fi
   container_id="$(docker run "${docker_args[@]}" "$image")"
   local published_port
@@ -64,16 +67,26 @@ async function main() {
     ['/api/v1/test-catalogue', 'get'],
     ['/api/v1/test-catalogue/{id}', 'get'],
   ];
+  // Production disables each service's /docs, so these contracts come only from the image.
+  const expectedBundled = [
+    ['/api/v1/encounters', 'get'],
+    ['/api/v1/encounters', 'post'],
+    ['/api/v1/encounters/{id}/soap', 'put'],
+    ['/api/v1/encounters/{id}/finalise', 'post'],
+    ['/api/v1/icd10/search', 'get'],
+    ['/api/v1/prescriptions', 'get'],
+    ['/api/v1/reports/clinical/attendance', 'get'],
+  ];
 
   if (targetConfigured !== 'true') {
-    for (const [path, method] of [...expected, ...expectedLab]) {
+    for (const [path, method] of [...expected, ...expectedLab, ...expectedBundled]) {
       assert.equal(spec.paths?.[path]?.[method], undefined, `Unconfigured target must not publish ${method.toUpperCase()} ${path}`);
     }
-    console.log('Gateway image omits Appointment, Queue, and Laboratory operations when their API targets are not configured.');
+    console.log('Gateway image omits Appointment, Queue, Laboratory, Clinical, Pharmacy and Reporting operations when their API targets are not configured.');
     return;
   }
 
-  for (const [path, method] of [...expected, ...expectedLab]) {
+  for (const [path, method] of [...expected, ...expectedLab, ...expectedBundled]) {
     const operation = spec.paths?.[path]?.[method];
     assert.ok(operation, `Expected ${method.toUpperCase()} ${path} in the image-served contract`);
     assert.deepEqual(operation.security, [{ bearerAuth: [] }], `${method.toUpperCase()} ${path} requires bearer auth`);
@@ -83,7 +96,7 @@ async function main() {
   assert.equal(upstreamResponse.status, 503, 'Publishing a fallback contract must not imply upstream readiness');
   const laboratoryResponse = await fetch(new URL('/api/v1/lab-requests', url));
   assert.equal(laboratoryResponse.status, 503, 'Publishing a fallback contract must not imply Laboratory readiness');
-  console.log('Gateway image publishes configured Appointment and Laboratory operations with bearer security and reports offline upstreams as 503.');
+  console.log('Gateway image publishes configured Appointment, Laboratory, Clinical, Pharmacy and Reporting operations with bearer security and reports offline upstreams as 503.');
 }
 
 main().catch((error) => {
