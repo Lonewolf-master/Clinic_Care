@@ -199,7 +199,11 @@ describe('API Gateway unit tests', () => {
     assert.ok(allSpec.paths['/health']);
     assert.ok(allSpec.paths['/health/live']);
     assert.ok(allSpec.paths['/health/ready']);
-    assert.ok(allSpec.paths['/api/v1/appointments']);
+    assert.ok(allSpec.paths['/api/v1/appointments']?.get);
+    assert.ok(allSpec.paths['/api/v1/appointments']?.post);
+    assert.ok(allSpec.paths['/api/v1/appointments/{id}/checkin']?.put);
+    assert.ok(allSpec.paths['/api/v1/queue/walk-in']?.post);
+    assert.ok(allSpec.paths['/api/v1/queue']?.get);
     assert.ok(allSpec.paths['/api/v1/auth/login']);
     assert.ok(allSpec.paths['/api/v1/security/sessions']?.get);
     assert.ok(allSpec.paths['/api/v1/backup/status']?.get);
