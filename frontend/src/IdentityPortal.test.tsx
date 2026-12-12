@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ACCESS_TOKEN_KEY } from './api';
@@ -170,6 +170,78 @@ describe('Admin workspace', () => {
     expect(screen.getByRole('status').textContent).toContain('shown once below');
   });
 
+  it('creates staff accounts in People & access with explicit delivery and a manual-link handoff', async () => {
+    let createPayload: Record<string, unknown> | null = null;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost');
+      if (url.pathname === '/api/v1/users/permissions') {
+        return response(url.searchParams.has('profiles')
+          ? { permissions: [{ code: 'PATIENT_READ', portal: 'patients', roles: ['NURSE'] }] }
+          : { availableProfiles: [{ id: 'NURSE', name: 'Nurse', roles: ['NURSE'], permissions: ['PATIENT_READ'] }] });
+      }
+      if (url.pathname === '/api/v1/users' && init?.method === 'POST') {
+        createPayload = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return response({
+          user: { userId: 'new-user', username: 'new_nurse', fullName: 'New Nurse' },
+          invitation: {
+            deliveryStatus: 'manual',
+            failureCode: 'PROVIDER_NOT_CONFIGURED',
+            expiresAt: '2026-12-13T00:00:00.000Z',
+            activationUrl: 'https://clinic.example.test/activate?token=one-time-token',
+          },
+        });
+      }
+      if (url.pathname === '/api/v1/users') {
+        return response({ items: [admin], pagination: { page: 1, pageSize: 1, total: 1, totalPages: 1 } });
+      }
+      return response({});
+    });
+
+    render(<AdminWorkspace user={admin} onLogout={vi.fn()} />);
+    expect(await screen.findByText('Admin One')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('heading', { name: 'Create a staff account' })).toBeTruthy();
+    expect(screen.queryByText('Profile Settings')).toBeNull();
+    expect(screen.getByRole('button', { name: 'User Settings' })).toBeTruthy();
+    expect(screen.getByLabelText(/Phone number/).hasAttribute('required')).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/Username/), { target: { value: 'new_nurse' } });
+    fireEvent.change(screen.getByLabelText(/Full name/), { target: { value: 'New Nurse' } });
+    fireEvent.change(screen.getByLabelText(/Phone number/), { target: { value: '+237600000000' } });
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'nurse@example.test' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Nurse/ }));
+
+    fireEvent.click(await screen.findByText('Restrict individual permissions'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Deny PATIENT_READ' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Send invitation by email' }));
+    const form = screen.getByRole('form', { name: 'Create staff account' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('status', { name: 'Invitation status' })).toBeTruthy();
+    expect(createPayload).toMatchObject({
+      username: 'new_nurse',
+      fullName: 'New Nurse',
+      phone: '+237600000000',
+      email: 'nurse@example.test',
+      deliveryChannel: 'EMAIL',
+      profiles: ['NURSE'],
+      deniedPermissions: ['PATIENT_READ'],
+    });
+    expect(screen.getByText('https://clinic.example.test/activate?token=one-time-token')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy activation link' })).toBeTruthy();
+  });
+
+  it('localizes the account creation form in French', async () => {
+    render(<AdminWorkspace user={admin} onLogout={vi.fn()} language="fr" />);
+    expect(await screen.findByText('Admin One')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('heading', { name: 'Créer un compte du personnel' })).toBeTruthy();
+    expect(screen.getByLabelText(/Numéro de téléphone/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Activation du compte' })).toBeTruthy();
+  });
+
   it('loads the selected account detail before editing it', async () => {
     const originalHandler = fetchMock.getMockImplementation();
     fetchMock.mockImplementation(async (input, init) => {
@@ -186,6 +258,7 @@ describe('Admin workspace', () => {
       expect.stringContaining(`/api/v1/users/${admin.userId}`),
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-access-token' }) }),
     ));
-    expect(await screen.findByText('Profile Settings')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Edit staff access' })).toBeTruthy();
+    expect(screen.queryByText('Profile Settings')).toBeNull();
   });
 });

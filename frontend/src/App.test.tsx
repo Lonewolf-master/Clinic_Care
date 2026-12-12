@@ -416,7 +416,7 @@ describe('production-facing UI and restored admin tools', () => {
     expect(document.body.textContent ?? '').not.toMatch(/\/api\/v1\//);
   });
 
-  it('create account opens the User Settings access form with profiles and denied permissions', async () => {
+  it('create account opens the dedicated People & access form, separate from profile settings', async () => {
     currentUser = adminUser;
     fetchMock.mockImplementation(adminApiMocks);
 
@@ -428,12 +428,12 @@ describe('production-facing UI and restored admin tools', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create account' }));
 
-    // The restored admin keeps the User Settings tab with the create-account access form.
-    await screen.findByRole('heading', { name: 'Create account' });
-    expect(screen.getByText('Profile Settings')).toBeTruthy();
+    await screen.findByRole('heading', { name: 'Create a staff account' });
+    expect(screen.queryByText('Profile Settings')).toBeNull();
     expect(screen.getByRole('button', { name: 'User Settings' })).toBeTruthy();
-    expect(screen.getByText('Profiles')).toBeTruthy();
-    expect(screen.getByText('Denied permissions')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Access profiles' })).toBeTruthy();
+    expect(screen.getByText('Restrict individual permissions')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Account activation' })).toBeTruthy();
   });
 
   it('the Security monitor page renders for admins', async () => {

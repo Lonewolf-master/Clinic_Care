@@ -118,6 +118,13 @@ permissions.
 Administrative access to clinical records must not be assumed; it
 requires an explicitly approved permission policy.
 
+In the Admin workspace, account creation and access editing are handled in
+**People & access**, independently of the administrator's own **User Settings**.
+The account form separates staff details, profile bundles, optional
+per-portal permission denials, and the explicit email/SMS activation choice.
+When the delivery provider cannot accept an invitation, the one-time
+activation link is shown for secure handoff.
+
 ### 3.2 Doctor
 
   -----------------------------------------------------------------------

@@ -102,6 +102,7 @@ self-service screens are a separate follow-up, not a missing staff workflow.
 - [x] Validate the new portal-page test and full frontend test suite (92/92 with one worker), lint, and production build; record results in the frontend changelog. The default parallel run hit four 5-second test timeouts; the serial full run passed.
 - [x] Follow-up PatientService staff workflow validation: 13/13 focused tests across ActionWorkflow, PortalPages, and IdentityPortal; Identity user/permission tests 29/29; frontend lint and production build passed.
 - [x] Synchronize frontend API reference, architecture README, and changelog with the verified staff UI and intentional omissions.
+- [x] Improve Admin account creation and access editing: keep the form in People & access, organize profile/permission choices, make activation delivery explicit, and provide secure manual-link handoff when delivery is unavailable.
 
 ## P1: Validate Compose and deployment configuration
 
