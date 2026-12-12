@@ -7,6 +7,7 @@ import { PatientSearchPage } from './PatientSearch';
 import { PatientDetailPage } from './PatientDetail';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
+import { CLINICAL_PERMISSIONS, ClinicalPage, type ClinicalMode, type ClinicalSection } from './ClinicalWorkspace';
 import { ActionWorkflowPage } from './ActionWorkflow';
 import { ReportExportPage } from './ReportExport';
 import { AppointmentWorkspacePage } from './AppointmentWorkspace';
@@ -103,6 +104,24 @@ const MATERNITY_TABS: Record<string, MaternityMode> = {
   'maternity-labour': 'labour',
 };
 
+/** Clinical actions open the clinical workspace: the encounter list, focused on the section the action names. */
+const CLINICAL_TABS: Record<string, { mode: ClinicalMode; section?: ClinicalSection }> = {
+  'encounter-open': { mode: 'open' },
+  'encounter-list': { mode: 'encounters' },
+  'encounter-detail': { mode: 'encounters' },
+  'icd10-search': { mode: 'icd10' },
+  'encounter-soap': { mode: 'encounters', section: 'soap' },
+  'encounter-vitals': { mode: 'encounters', section: 'vitals' },
+  triage: { mode: 'encounters', section: 'vitals' },
+  'encounter-diagnosis': { mode: 'encounters', section: 'diagnoses' },
+  'encounter-diagnosis-remove': { mode: 'encounters', section: 'diagnoses' },
+  'encounter-prescription': { mode: 'encounters', section: 'prescriptions' },
+  'lab-request': { mode: 'encounters', section: 'labs' },
+  'encounter-referral': { mode: 'encounters', section: 'referrals' },
+  'encounter-finalise': { mode: 'encounters', section: 'status' },
+  'encounter-unlock': { mode: 'encounters', section: 'status' },
+};
+
 function requiredPermission(action: PortalAction): string | string[] | null {
   const endpoint = action.endpoint;
   if (!endpoint) return null;
@@ -182,17 +201,20 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return 'REPORT_DASHBOARD';
   }
   if (moduleId === 'clinical') {
-    if (path.includes('/icd10')) return 'SEARCH_ICD10';
-    if (path.includes('/soap')) return 'WRITE_SOAP';
-    if (path.includes('/vitals')) return 'RECORD_VITALS';
-    if (path.includes('/diagnoses')) return 'MANAGE_DIAGNOSES';
-    if (path.includes('/prescriptions')) return 'CREATE_PRESCRIPTION';
-    if (path.includes('/lab-requests')) return 'CREATE_LAB_REQUEST';
-    if (path.includes('/referrals')) return 'CREATE_REFERRAL';
-    if (path.includes('/finalise')) return 'FINALISE_ENCOUNTER';
-    if (path.includes('/unlock')) return 'UNLOCK_ENCOUNTER';
-    if (method === 'post') return 'CREATE_ENCOUNTER';
-    return 'VIEW_ENCOUNTER';
+    // Same codes clinical-service enforces from the signed token. Actions on one encounter start from the encounter
+    // list, so they also need VIEW_ENCOUNTER; opening an encounter and the ICD-10 lookup do not.
+    const onEncounter = (code: string) => [code, CLINICAL_PERMISSIONS.view];
+    if (path.includes('/icd10')) return CLINICAL_PERMISSIONS.icd10;
+    if (path.includes('/soap')) return onEncounter(CLINICAL_PERMISSIONS.soap);
+    if (path.includes('/vitals')) return onEncounter(CLINICAL_PERMISSIONS.vitals);
+    if (path.includes('/diagnoses')) return onEncounter(CLINICAL_PERMISSIONS.diagnoses);
+    if (path.includes('/prescriptions')) return onEncounter(CLINICAL_PERMISSIONS.prescribe);
+    if (path.includes('/lab-requests')) return onEncounter(CLINICAL_PERMISSIONS.lab);
+    if (path.includes('/referrals')) return onEncounter(CLINICAL_PERMISSIONS.referral);
+    if (path.includes('/finalise')) return onEncounter(CLINICAL_PERMISSIONS.finalise);
+    if (path.includes('/unlock')) return onEncounter(CLINICAL_PERMISSIONS.unlock);
+    if (method === 'post') return CLINICAL_PERMISSIONS.create;
+    return CLINICAL_PERMISSIONS.view;
   }
   return null;
 }
@@ -299,6 +321,25 @@ export function PortalWorkspacePage({
     );
   }
 
+  const clinicalTab = searchParams.get('tab');
+  if (clinicalTab && CLINICAL_TABS[clinicalTab]) {
+    const clinicalAction = area.actions.find((item) => item.id === clinicalTab);
+    const allowed = clinicalAction !== undefined
+      && isActionAllowed(clinicalAction, permissions)
+      && actionState(clinicalAction, operations, contractAvailable) !== 'unavailable';
+    if (!allowed) return <PortalNotFound language={language} />;
+    return (
+      <ClinicalPage
+        key={clinicalTab}
+        language={language}
+        mode={CLINICAL_TABS[clinicalTab].mode}
+        section={CLINICAL_TABS[clinicalTab].section}
+        permissions={permissions}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
   const workflowActionId = searchParams.get('tab') === 'workflow' ? searchParams.get('action') : null;
   if (workflowActionId) {
     const workflowAction = area.actions.find((item) => item.id === workflowActionId);
@@ -368,7 +409,7 @@ export function PortalWorkspacePage({
               ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
               : item.id === 'billing-workspace'
                 ? '/billing'
-              : MATERNITY_TABS[item.id]
+              : MATERNITY_TABS[item.id] || CLINICAL_TABS[item.id]
               ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
               : operation
               ? `/portals/${portal.id}/work/${area.id}?tab=workflow&action=${encodeURIComponent(item.id)}`
