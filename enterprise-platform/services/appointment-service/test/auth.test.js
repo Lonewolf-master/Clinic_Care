@@ -19,7 +19,7 @@ const SPEC_MATRIX = {
   MODIFY_APPOINTMENT: [0, 1, 0, 0, 0, 1],
   // Not in SPEC §1.4 — from CONS (api.md §3 / security-privacy.md §1):
   VIEW_APPOINTMENT_HISTORY: [1, 1, 0, 0, 0, 1], // Doctor own only (checked in the service)
-  CANCEL_QUEUE_ENTRY: [0, 1, 0, 0, 0, 0], // CMP-APT-010; Admin override open under OD-M2-18
+  CANCEL_QUEUE_ENTRY: [0, 1, 0, 0, 0, 0], // approved OD-M2-18: Nurse only
   CANCEL_APPOINTMENT: [0, 1, 0, 0, 0, 1],
   CHECK_IN: [0, 1, 0, 0, 0, 1],
   VIEW_QUEUE: [1, 1, 0, 0, 0, 1],
@@ -27,7 +27,7 @@ const SPEC_MATRIX = {
   MARK_NO_SHOW: [0, 1, 0, 0, 0, 1],
   ADD_WALK_IN: [0, 1, 0, 0, 0, 1],
   CONFIGURE_SCHEDULE: [0, 0, 0, 0, 0, 1],
-  VIEW_CALENDAR: [1, 1, 0, 0, 1, 1],
+  VIEW_CALENDAR: [1, 1, 0, 0, 1, 0],
   READ_SCHEDULE_CONFIG: [1, 1, 1, 1, 1, 1],
 };
 const COLUMNS = ['DOCTOR', 'NURSE', 'LABORATORY', 'PHARMACY', 'CASHIER', 'ADMIN'];

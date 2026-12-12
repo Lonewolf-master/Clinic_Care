@@ -33,8 +33,7 @@ The Laboratory Service is configured via environment variables. Secrets MUST NOT
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `PHI_ENCRYPTION_KEY` | Yes | AES-256 key for PHI field encryption (base64-encoded, 32 bytes) |
-| `PHI_ENCRYPTION_IV_SECRET` | Yes | HMAC secret for deterministic IV derivation |
+| `LAB_PHI_ENCRYPTION_KEY` | Yes | 32-byte AES-256-GCM key encoded as 64 hexadecimal characters or Base64; encrypts PHI at rest |
 
 > Keys MUST be rotated per clinic's key management policy. Store in a secrets manager or encrypted config store — not in `.env` files committed to source control.
 
@@ -52,9 +51,9 @@ The Laboratory Service is configured via environment variables. Secrets MUST NOT
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `JWT_PUBLIC_KEY` | Yes | Public key for JWT verification (RS256) |
-| `JWT_ISSUER` | Yes | Expected `iss` claim | `cliniccare-auth` |
-| `JWT_AUDIENCE` | No | Expected `aud` claim | `cliniccare-api` |
+| `JWKS_URL` | Yes for host-run/production | Identity Service JWKS endpoint reachable from LaboratoryService; for example `http://localhost:3002/api/v1/auth/jwks` on the local host |
+| `JWT_ISSUER` | No | Expected `iss` claim; use `identity-svc` for Identity Service tokens |
+| `JWT_SECRET` | Local tests only | HS256 test-token secret; do not use as host-run or production authentication |
 
 ### File Storage (Report Generation)
 

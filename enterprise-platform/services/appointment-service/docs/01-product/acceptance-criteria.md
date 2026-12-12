@@ -37,8 +37,8 @@ Every feature implemented by an agent must satisfy these exact acceptance criter
 ### `CMP-APT-005` — Schedule & Calendar Views
 - Daily schedule lists appointments ordered chronologically by `timeSlot` and updates when new bookings arrive.
 - Visual calendar supports **Day**, **Week**, and **Month** views (range query max 31 days).
-- Calendar renders patient name, time slot, appointment type, and color-coded status chip for all 6 statuses (`SCHEDULED`, `CHECKED_IN`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `NO_SHOW`).
-- `Nurse`/`Admin`/`Cashier` can filter by doctor (Cashier fields subject to `OD-M2-18`); `Doctor` defaults to and is restricted to own schedule.
+- Calendar renders time slot, appointment type, and color-coded status chip for all 6 statuses (`SCHEDULED`, `CHECKED_IN`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `NO_SHOW`); Doctor/Nurse views may also display patient name.
+- `Nurse`/`Cashier` can filter by doctor; Cashier receives only appointment date, time, type, and status, with no patient/doctor/appointment identifiers, walk-in flag, or reason. Admin calendar access is excluded. `Doctor` defaults to and is restricted to own schedule.
 
 ### `CMP-APT-006` — Check-In & Sequential Queue Numbering
 - `Nurse` (or `Admin` per SPEC) checking in a `SCHEDULED` appointment transitions Appointment → `CHECKED_IN` and creates exactly one linked `QueueEntry` (`WAITING`, `entryType = APPOINTMENT`).
@@ -55,7 +55,7 @@ Every feature implemented by an agent must satisfy these exact acceptance criter
 ### `CMP-APT-008` — Live Doctor Waiting Queue Display
 - Doctor sees only own queue (`403 FORBIDDEN` if querying another `doctorId` per `SPEC BR-APT-10`); Nurse/Admin can select any doctor.
 - Each row shows: queue number/position, privacy-truncated patient name (`FirstName L.`, e.g., `"Ngwa Miracleanne Fomunyam"` → `"Ngwa M."`), entry type (`APPOINTMENT`/`WALK_IN`), arrival/check-in time, status, and estimated wait time (`estimatedWaitMinutes`).
-- Connected tablets refresh automatically without manual page reload within ≤ 2 seconds of check-in/call/cancel (`TC-APT-006`).
+- Connected tablets receive authenticated SSE notifications and refresh within ≤ 2 seconds of check-in/call/cancel (`TC-APT-006`). When streaming is unavailable, the UI clearly reports this and keeps explicit manual refresh available.
 - On 10-inch Android tablets, text is ≥ 14pt with high-contrast status chips (`SRS-USE-01`).
 
 ### `CMP-APT-009` — Queue Progression & Call Next Patient

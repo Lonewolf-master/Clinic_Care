@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Completed the approved OD-M2-14/16/18 staff workflows: queue views subscribe to authenticated SSE and visibly retain manual refresh when unavailable; Cashier has a calendar limited to date/time/type/status; Admin gets queue/check-in/walk-in actions but no calendar, queue progression, or queue-entry cancellation. Added dedicated Admin and Cashier portal entries and updated the endpoint census to 98/114. Updated `src/AppointmentWorkspace.tsx`, `src/PortalPages.tsx`, `src/portals.ts`, styles/tests, `API_REFERENCE.md`, `ClinicCare_Frontend_README_v1.0.md`, and root `todo.md`. Validation: focused PortalPages tests 14/14, frontend lint and production build passed; build reports the existing >500 kB chunk-size warning. Gateway SSE proxy test passes 22/22.
 - PatientService staff workflows for the previously unmatched paths: Nurses can manually submit ordered offline-registration batches as JSON; Admins can deactivate a patient by ID with a required reason. The Admin action is permission-gated, linked from the Administration workspace only when allowed, and does not grant record reads. The manual sync form does not implement offline capture or a local queue.
 
 ### Changed

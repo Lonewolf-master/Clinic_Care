@@ -96,6 +96,16 @@ export const STAFF_PORTALS: StaffPortal[] = [
         ],
       },
       {
+        id: 'appointment-operations',
+        title: { en: 'Appointment operations', fr: 'Opérations de rendez-vous' },
+        description: { en: 'View queues and perform the approved check-in and walk-in actions.', fr: 'Consultez les files et effectuez les actions approuvées d’arrivée et sans rendez-vous.' },
+        actions: [
+          action('queue', { en: 'View the queue', fr: 'Consulter la file' }, { en: 'Review any doctor’s queue for a clinic day.', fr: 'Consultez la file de tout médecin pour une journée.' }, 'appointments', 'get', '/api/v1/queue'),
+          action('check-in', { en: 'Check in a patient', fr: 'Enregistrer l’arrivée' }, { en: 'Check a scheduled patient in to the queue.', fr: 'Enregistrez l’arrivée d’un patient planifié dans la file.' }, 'appointments', 'put', '/api/v1/appointments/{id}/checkin'),
+          action('walk-in', { en: 'Register a walk-in', fr: 'Enregistrer une arrivée sans rendez-vous' }, { en: 'Add an existing patient to today’s queue without an appointment.', fr: 'Ajoutez un patient existant à la file du jour sans rendez-vous.' }, 'appointments', 'post', '/api/v1/queue/walk-in'),
+        ],
+      },
+      {
         id: 'system-settings',
         title: { en: 'System settings', fr: 'Paramètres système' },
         description: { en: 'Role bundles, their permission options and clinic-wide configuration.', fr: 'Lots de rôles, leurs permissions et la configuration de la clinique.' },
@@ -322,6 +332,14 @@ export const STAFF_PORTALS: StaffPortal[] = [
         actions: [
           action('patient-search', { en: 'Find a patient', fr: 'Rechercher un patient' }, { en: 'Search patient records before reviewing a bill.', fr: 'Recherchez un patient avant de consulter une facture.' }, 'patients', 'get', '/api/v1/PatientServices'),
           action('billing-workspace', { en: 'Billing workspace', fr: 'Espace de facturation' }, { en: 'Review invoices, balances, supported payments and receipts.', fr: 'Consultez les factures, soldes, paiements pris en charge et reçus.' }, 'billing', 'get', '/api/v1/billing/invoices'),
+        ],
+      },
+      {
+        id: 'appointment-calendar',
+        title: { en: 'Appointment calendar', fr: 'Calendrier des rendez-vous' },
+        description: { en: 'Review operational appointment details without patient-identifying information.', fr: 'Consultez les détails opérationnels des rendez-vous sans données identifiantes du patient.' },
+        actions: [
+          action('appointments', { en: 'Appointment calendar', fr: 'Calendrier des rendez-vous' }, { en: 'View appointment dates, times, types and statuses.', fr: 'Consultez les dates, heures, types et statuts des rendez-vous.' }, 'appointments', 'get', '/api/v1/appointments'),
         ],
       },
       {

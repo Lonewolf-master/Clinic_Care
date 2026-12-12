@@ -81,13 +81,13 @@ For each action, a present signed JWT `permissions` array must include its actio
 
 ### `INT-APT-02` — Get Daily Schedule / Calendar
 - **Method & Path:** `GET /api/appointments`
-- **Auth:** `Doctor` *(own schedule auto-filled)*, `Nurse`, `Admin`, `Cashier` *(field scope TBD per `OD-M2-18`)*
+- **Auth:** `Doctor` *(own schedule auto-filled)*, `Nurse`, `Cashier` *(operational fields only; Admin calendar access excluded per approved `OD-M2-18`)*
 - **Query Params:**
-  - `doctorId` (`UUID`, required for Nurse/Admin/Cashier; auto-filled from JWT for Doctor)
+  - `doctorId` (`UUID`, required for Nurse/Cashier; auto-filled from JWT for Doctor)
   - `date` (`YYYY-MM-DD`, required for day view)
   - `from` & `to` (`YYYY-MM-DD`, conditional for week/month views; **max range: 31 days**)
   - `status` (optional comma-separated statuses)
-- **200 OK:**
+- **200 OK — Doctor/Nurse projection** (Cashier receives the separate minimal projection described below):
   ```json
   {
     "status": "success",
@@ -108,7 +108,7 @@ For each action, a present signed JWT `permissions` array must include its actio
     "meta": { "requestId": "uuid", "timestamp": "ISO8601" }
   }
   ```
-  *(Note: Strip `reason` for non-clinical roles such as `Cashier`.)*
+  *(Cashier receives only appointment date, time, type, and status; patient/doctor/appointment identifiers, walk-in flag, and reason are not returned. Patient Service is not queried for Cashier.)*
 
 ---
 
@@ -137,7 +137,7 @@ For each action, a present signed JWT `permissions` array must include its actio
 
 ### `INT-APT-04` — Get Doctor Live Queue
 - **Method & Path:** `GET /api/queue`
-- **Auth:** `Doctor` *(own queue only — `403 FORBIDDEN` if querying another `doctorId` per `BR-APT-10`)*, `Nurse`, `Admin`
+- **Auth:** `Doctor` *(own queue only — `403 FORBIDDEN` if querying another `doctorId` per `BR-APT-10`)*, `Nurse`, `Admin` *(any doctor; approved queue-view exception)*
 - **Query Params:** `doctorId` (`UUID`, required for Nurse/Admin; auto-filled for Doctor), `date` (`YYYY-MM-DD`, defaults to today)
 - **200 OK:**
   ```json
@@ -196,7 +196,7 @@ For each action, a present signed JWT `permissions` array must include its actio
 
 ### `INT-APT-08 [PROPOSED]` — Call Next / Update Queue Status
 - **Method & Path:** `PUT /api/queue/{queueEntryId}/call` *(FRS also proposes `PATCH /queue/{id}/status` for general transitions)*
-- **Auth:** `Doctor` *(must own queue; Nurse transition scope open in `OD-M2-18`)*
+- **Auth:** `Doctor` *(must own queue; Nurse and Admin cannot progress the queue per approved `OD-M2-18`)*
 - **Request Body:** `{}`
 - **200 OK:** `{ queueEntryId, status: "IN_PROGRESS", appointmentId, patientId, calledAt }`
 - **Errors:** `400 INVALID_STATUS_TRANSITION` (not `WAITING`), `400 ANOTHER_IN_PROGRESS`, `403 FORBIDDEN`, `404 QUEUE_ENTRY_NOT_FOUND`.
@@ -235,7 +235,7 @@ Because `CC-M2-CONS-v1.1` §10.1 notes that reschedule, queue cancellation, and 
 | **Reschedule (`CMP-APT-003`)** | `PUT /api/appointments/{id}/reschedule` | `Nurse`, `Admin` | Validates new date/slot, writes `AppointmentHistory`, emits reschedule event |
 | **Appointment History (`CMP-APT-003`)** | `GET /api/appointments/{id}/history` | `Nurse`, `Admin`, `Doctor` *(own)* | Returns `AppointmentHistory` audit entries |
 | **Cancel Queue Entry (`CMP-APT-010`)** | `PUT /api/queue/{queueEntryId}/cancel` | `Nurse` | Cancels `WAITING` entry, retains in daily history, resequences remaining queue |
-| **Real-Time Stream (`CMP-APT-008`)** | `GET /api/queue/stream?doctorId={id}` (SSE or WS) | `Doctor` *(own)*, `Nurse`, `Admin` | Pushes live queue changes within `≤ 2s` |
+| **Real-Time Stream (`CMP-APT-008`)** | `GET /api/queue/stream?doctorId={id}` (SSE) | `Doctor` *(own)*, `Nurse`, `Admin` | Authenticated notifications target `≤ 2s`; clients re-fetch the queue and retain manual refresh fallback. Current hub is process-local. |
 | **Internal Encounter Hook (`OD-08`)** | `POST /internal/events/encounter-finalised` | Internal service | Prototype HTTP webhook equivalent of `encounter.finalised` |
 
 ### Implemented (`[PROPOSED]` until PO/OpenAPI approval)
@@ -249,7 +249,7 @@ Because `CC-M2-CONS-v1.1` §10.1 notes that reschedule, queue cancellation, and 
 **`GET /api/appointments/{id}/history`** — Nurse, Admin, Doctor (own appointments only, else `403`).
 - 200: array, oldest first, of `{ historyId, changeType, oldAppointmentDate, oldTimeSlot, newAppointmentDate, newTimeSlot, reason, changedBy, changedAt }`.
 
-**`PUT /api/queue/{queueEntryId}/cancel`** — Nurse only (Admin override open under `OD-M2-18`).
+**`PUT /api/queue/{queueEntryId}/cancel`** — Nurse only, waiting entries only; Admin cannot cancel queue entries or override in-progress work.
 - Only `WAITING` entries; remaining entries move forward one `position`; `queueNumber` never changes or gets reused. The linked appointment is not changed (open decision — see `06-decisions/open-decisions.md` §4).
 - 200: `{ queueEntryId, status: "CANCELLED", appointmentId, queueNumber, cancelledAt }`
 - Errors: `400 INVALID_STATUS_TRANSITION`, `403 FORBIDDEN`, `404 QUEUE_ENTRY_NOT_FOUND`.

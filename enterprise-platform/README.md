@@ -30,6 +30,18 @@ host-run `.env` files created before this template update, then restart
 `npm run dev:all`. Without this target, the Gateway intentionally omits
 Laboratory routes and contract operations, even if LaboratoryService is
 running separately.
+LaboratoryService also requires a PHI encryption key and Identity JWKS
+configuration when run on the host:
+
+- Set `LAB_PHI_ENCRYPTION_KEY` in the local `.env` to a generated 32-byte key,
+  encoded as 64 hexadecimal characters or Base64. It encrypts PHI at rest;
+  preserve the key for as long as encrypted records must remain readable.
+  Do not commit it or add a placeholder key to `.env.example`.
+- Set `LABORATORY_JWKS_URL` to an Identity JWKS endpoint reachable from the
+  host, for example `http://localhost:3002/api/v1/auth/jwks` for host-run
+  Identity. `run-all.js` strips the `LABORATORY_` prefix and supplies
+  `JWKS_URL` to LaboratoryService. For host-run service operation, use JWKS;
+  `JWT_SECRET` is for local tests only.
 
 Create a new microservice with `bash scripts/create-service.sh <service-name> <port>`.
 Example: `bash scripts/create-service.sh order-service 3001`.

@@ -8,11 +8,11 @@ Consolidated from `CC-M2-SPEC-v1.0` §1.4, §7, §8.3 and `CC-M2-CONS-v1.1` §2,
 
 - **Stateless JWT Auth:** Every API and WebSocket/SSE request requires a valid `Authorization: Bearer <token>` verified via Identity Service public key / shared secret. Unauthenticated requests return `401 Unauthorized`.
 - **Server-Side RBAC Enforcement:** Never rely on frontend button hiding alone. Enforce role checks on every controller/endpoint:
-  - `POST /api/appointments`, `PUT /api/appointments/{id}/reschedule`, `PUT /api/appointments/{id}/cancel`, `PUT /api/appointments/{id}/no-show`, `PUT /api/appointments/{id}/checkin`, `POST /api/queue/walk-in` → `Nurse`, `Admin` *(verify Admin check-in/walk-in scope under `OD-M2-18`)*.
+  - `POST /api/appointments`, `PUT /api/appointments/{id}/reschedule`, `PUT /api/appointments/{id}/cancel`, `PUT /api/appointments/{id}/no-show`, `PUT /api/appointments/{id}/checkin`, `POST /api/queue/walk-in` → `Nurse`, `Admin` (approved Admin check-in/walk-in exception).
   - `GET /api/queue`, `GET /api/queue/stream` → `Nurse`, `Admin`, `Doctor` (**strictly own queue only**: if `role == Doctor` and requested `doctorId != jwt.userId`, return `403 FORBIDDEN` per `SPEC BR-APT-10`).
-  - `PUT /api/queue/{id}/call` → `Doctor` owning the queue *(and Nurse only if `OD-M2-18` approves Nurse queue progression)*.
-  - `PUT /api/queue/{id}/cancel` → `Nurse` *(Admin override TBD under `OD-M2-18`)*.
-  - `GET /api/appointments` → `Nurse`, `Admin`, `Doctor` *(own only)*, `Cashier` *(view-only; strip sensitive `reason` and clinical fields pending `OD-M2-18`)*.
+  - `PUT /api/queue/{id}/call` and `/start` → `Doctor` owning the queue only.
+  - `PUT /api/queue/{id}/cancel` → `Nurse` for waiting entries only; Admin has no queue-cancellation or in-progress override.
+  - `GET /api/appointments` → `Nurse`, `Doctor` *(own only)*, `Cashier` *(view-only; date, time, appointment type, and status only)*. Admin calendar reads are excluded.
   - `GET /api/schedule-config` → All authenticated users; `PUT /api/schedule-config` → `Admin` only.
 
 ---
@@ -35,7 +35,7 @@ Action codes are the existing `PERMISSIONS` keys: `BOOK_APPOINTMENT`, `MODIFY_AP
 
 1. **Shared Queue Display Truncation (`CMP-APT-008`, `TC-APT-007`, `OD-M2-14`):**
    - On `GET /api/queue` and shared tablet/waiting-room screens, truncate patient names to **`FirstName L.`** (e.g., `"Ngwa Miracleanne Fomunyam"` → `"Ngwa M."`).
-   - Never expose `reason` in queue list responses or Cashier calendar views.
+   - Never expose `reason` in queue list responses or Cashier calendar views. Cashier calendar responses contain only `appointmentDate`, `timeSlot`, `appointmentType`, and `status`; do not fetch or return patient/doctor/appointment identifiers or walk-in flags for Cashier.
 2. **SMS Payload Privacy (`SRS-SEC-13`, `SPEC BR-APT-08`, `OD-M2-10`):**
    - Strictly prohibit clinical information (`reason`, diagnoses, notes, medications) in SMS payloads.
    - Allow-listed logistics fields only (`appointmentDate`, `timeSlot`, clinic name/phone, and — pending `OD-M2-10` sign-off — `patientName` and `doctorName`).

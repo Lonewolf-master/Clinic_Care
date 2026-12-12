@@ -60,6 +60,18 @@ screens in this application. Proposal-only or decision-gated capabilities
 remain flagged or unavailable rather than being presented as approved
 production workflows.
 
+Appointment calendar and consultation queue reads use dedicated bilingual
+staff views rather than the generic API form: appointments can be browsed by
+day, week, or month with date, provider, and status filters; the queue is an
+ordered snapshot with queue number, shortened display name, status, check-in
+time, and estimated wait. Doctors use their token-bound schedule/queue, while
+other authorized roles enter the provider ID required by the API. Cashier
+calendar responses contain only date, time, appointment type, and status.
+Admin calendar access remains excluded; Admin may view any queue and retain
+check-in/walk-in actions, but cannot progress or cancel queue entries. The queue
+uses authenticated SSE updates with a visible manual-refresh fallback
+([OD-M2-16](../enterprise-platform/services/appointment-service/docs/06-decisions/open-decisions.md)).
+
 ClinicCare should use one responsive web application with role-based
 workspaces. After authentication, users see only the navigation,
 screens, data and actions permitted by their assigned roles and

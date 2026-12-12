@@ -1159,7 +1159,7 @@ function AuthenticatedApp({ identityUser, onLogout, onUserUpdate }: { identityUs
           />
           <Route
             path="/portals/:portalId/work/:areaId"
-            element={<PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} document={document} />}
+            element={<PortalWorkspacePage language={language} operations={operations} contractAvailable={Boolean(document)} permissions={identityUser.permissions} document={document} activeRole={identityUser.activeRole ?? identityUser.role} />}
           />
           <Route
             path="/developer/api"

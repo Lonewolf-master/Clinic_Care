@@ -252,7 +252,7 @@ describe('PUT /api/queue/{id}/cancel (CMP-APT-010) and queue numbers (CMP-APT-00
     expect(again.body.error.code).toBe('INVALID_STATUS_TRANSITION');
   });
 
-  it('is Nurse-only (Admin override open under OD-M2-18) and 404s unknown entries', async () => {
+  it('is Nurse-only (no Admin override per approved OD-M2-18) and 404s unknown entries', async () => {
     const e = await checkedIn('08:00');
     for (const role of ['DOCTOR', 'ADMIN', 'CASHIER']) {
       expect((await cancelEntry(e.queueEntryId, await bearer({ role }))).status).toBe(403);

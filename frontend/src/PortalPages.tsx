@@ -9,6 +9,7 @@ import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
 import { ActionWorkflowPage } from './ActionWorkflow';
 import { ReportExportPage } from './ReportExport';
+import { AppointmentWorkspacePage } from './AppointmentWorkspace';
 
 type Language = 'en' | 'fr';
 type GatewayState = 'checking' | 'online' | 'offline';
@@ -209,12 +210,14 @@ export function PortalWorkspacePage({
   contractAvailable,
   permissions,
   document: apiDocument,
+  activeRole,
 }: {
   language: Language;
   operations: ApiOperationEntry[];
   contractAvailable: boolean;
   permissions: string[];
   document?: OpenApiDocument | null;
+  activeRole: string;
 }) {
   const { portalId, areaId } = useParams();
   const [searchParams] = useSearchParams();
@@ -310,6 +313,17 @@ export function PortalWorkspacePage({
         <ReportExportPage
           language={language}
           permissions={permissions}
+          backTo={`/portals/${portal.id}/work/${area.id}`}
+        />
+      );
+    }
+    if (workflowAction.id === 'appointments' || workflowAction.id === 'queue') {
+      return (
+        <AppointmentWorkspacePage
+          language={language}
+          mode={workflowAction.id === 'appointments' ? 'calendar' : 'queue'}
+          isDoctor={activeRole.trim().toUpperCase() === 'DOCTOR'}
+          isCashier={activeRole.trim().toUpperCase() === 'CASHIER'}
           backTo={`/portals/${portal.id}/work/${area.id}`}
         />
       );

@@ -33,11 +33,8 @@ Do **not** invent business policy for unresolved `[BLOCKED]` or `OD-*` decisions
 | **OD-M2-11** | SMS provider & retry policy | Depends on `OD-05`. | PO / IT Admin | High | Owned by Notification Service (`M10`); `appointment-svc` logs & never fails bookings on SMS error. |
 | **OD-M2-12** | No-show grace period | Immediate after slot passes vs configurable grace window. | Medical Director / Nursing | Medium | Default `NOSHOW_GRACE_MINUTES=0` (configurable env var). |
 | **OD-M2-13** | Wait-time estimate formula | No formula locked in `CONS`; `SPEC` uses `avg(calledAt - checkedInAt) * position`. | Nursing Supervisor / PO | Medium | Implement `SPEC` formula with `slotDurationMin * position` fallback when daily sample is empty. |
-| **OD-M2-14** | Calendar & queue privacy | Exact truncation & role field visibility rules. | PO / Privacy | High | Truncate shared queue names to `FirstName L.`; hide `reason` from queue & Cashier views. |
 | **OD-M2-15** | Schedule policy extensions | Recurrence, partial-day closures, per-doctor schedules, timezone. | Admin / Medical Director | Medium | v1.0 clinic-wide singleton (`Africa/Douala`); `data-model.md` §5 documents normalized extension tables. |
-| **OD-M2-16** | Real-time refresh SLA | `FRS`: auto-refresh; `SRS`: real-time; `TC-APT-006`: `≤ 2s`. | PO / Tech Lead | Medium | Target `≤ 2s` via WebSocket/SSE push. |
 | **OD-M2-17** | AppointmentHistory vs audit log | Dedicated `AppointmentHistory` table vs central audit log only. | Architect / PO | Medium | Implement both `appointment_history` (for reschedule UX) and `audit_logs` (immutable compliance). |
-| **OD-M2-18** | Role permission details | Cashier field scope; whether Admin can manage queue & Nurse can call next. | PO / Finance / Medical Director | High | Follow `SPEC §1.4` strict defaults; strip `reason` for Cashier; confirm Nurse/Admin queue actions before UAT. |
 
 ---
 
@@ -60,4 +57,12 @@ Do **not** invent business policy for unresolved `[BLOCKED]` or `OD-*` decisions
 | Outbox retention | How long must `PUBLISHED` outbox rows and `processed_events` be kept? No approved retention period exists. | Kept indefinitely; no purge job. |
 | Outgoing event authentication | How should appointment-svc authenticate itself to sibling `/internal/events` endpoints (shared token, mTLS `SRS-INT-12`)? | HTTP outbox sends `X-Internal-Token` and service name; mTLS remains a separate deployment decision. |
 | Reminder payload staleness | The 24h reminder is built at booking time, so a patient name/phone changed in M1 afterwards is not picked up. Should the Notification Service re-read contact details, or should appointment-svc look them up at send time (needs a service credential)? | Booking-time snapshot. |
-| Cancelling a CALLED patient | With `QUEUE_TWO_STEP_CALL`, what happens when a called patient leaves before consultation (`CALLED → CANCELLED`)? | Refused; patient must be started or the entry handled by Admin later (`OD-M2-06` / `OD-M2-18`). |
+| Cancelling a CALLED patient | With `QUEUE_TWO_STEP_CALL`, what happens when a called patient leaves before consultation (`CALLED → CANCELLED`)? | Refused; no Admin override is permitted. The entry must be handled through the approved consultation progression or a separately approved workflow (`OD-M2-06` / `OD-M2-18`). |
+
+## 5. Approved Decisions
+
+| ID | Approved outcome (2026-12-12) | Implementation note |
+|---|---|---|
+| **OD-M2-14** | Shared queue names are `FirstName L.` and queue responses never expose `reason`. Cashier calendar shows only date, time, appointment type, and status; no patient, doctor, or appointment identifiers, walk-in flag, or reason. | Cashier projection is enforced server-side and does not request Patient Service details. |
+| **OD-M2-16** | Authenticated SSE targets queue updates within 2 seconds; explicit manual refresh remains available when streaming is unavailable. | The current in-process hub is single-instance; multi-replica delivery requires a shared channel. |
+| **OD-M2-18** | Admin calendar access remains excluded. Admin may view any queue and retain check-in/walk-in actions, but cannot call/start, cancel queue entries, or override in-progress work. Doctor alone calls/starts; Nurse may view, check in, add walk-ins, and cancel waiting entries. | Identity migration 019 grants only the approved Admin action codes and respects explicit denials. |

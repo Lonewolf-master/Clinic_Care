@@ -70,4 +70,4 @@ stateDiagram-v2
 2. **Strict Invariants (Always Enforced):**
    - **Forward-only progression (`CONS BR-APT-03`):** Backward transitions (`COMPLETED → IN_PROGRESS`, `IN_PROGRESS → WAITING`, `CALLED → WAITING`, `CANCELLED → WAITING`) are always rejected with `400 INVALID_STATUS_TRANSITION` returning `{ currentStatus, allowedNextStatuses }`.
    - **Single active consult per doctor (`SPEC BR-APT-04`):** A doctor cannot have >1 entry in `IN_PROGRESS` / `IN_CONSULTATION` simultaneously (`400 ANOTHER_IN_PROGRESS`).
-   - **Admin override on `IN_PROGRESS → CANCELLED` (`SPEC §5.2`):** Do **not** expose in normal Nurse/Doctor UI; confirm under `OD-M2-18` whether an Admin-only audited override endpoint is desired.
+   - **Admin override on `IN_PROGRESS → CANCELLED` (`SPEC §5.2`):** Not permitted under the approved `OD-M2-18` decision; no Admin-only override endpoint is exposed.
