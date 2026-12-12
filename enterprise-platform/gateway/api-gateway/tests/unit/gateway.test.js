@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
 process.env.APPOINTMENT_SERVICE_URL = 'http://127.0.0.1:1';
+process.env.LABORATORY_SERVICE_URL = 'http://127.0.0.1:1';
 const app = require('../../src/app');
 const routes = require('../../src/routes');
 const patientServiceConfig = require('../../src/config/services.json')
@@ -11,6 +12,8 @@ const maternityServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'maternity-service');
 const appointmentServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'appointment-service');
+const laboratoryServiceConfig = require('../../src/config/services.json')
+  .find((service) => service.slug === 'laboratory-service');
 const identityServiceConfig = require('../../src/config/services.json')
   .find((service) => service.slug === 'identity-service');
 const { exclusionReason, loadRegisteredServices } = require('../../src/config/swagger.config');
@@ -205,6 +208,11 @@ describe('API Gateway unit tests', () => {
     assert.ok(allSpec.paths['/api/v1/appointments/{id}/checkin']?.put);
     assert.ok(allSpec.paths['/api/v1/queue/walk-in']?.post);
     assert.ok(allSpec.paths['/api/v1/queue']?.get);
+    assert.ok(allSpec.paths['/api/v1/lab-requests']?.get);
+    assert.ok(allSpec.paths['/api/v1/lab-requests/{id}']?.get);
+    assert.ok(allSpec.paths['/api/v1/lab-requests/{id}/status']?.put);
+    assert.ok(allSpec.paths['/api/v1/test-catalogue']?.get);
+    assert.ok(allSpec.paths['/api/v1/test-catalogue/{id}']?.get);
     for (const [path, method] of [
       ['/api/v1/appointments', 'get'],
       ['/api/v1/appointments', 'post'],
@@ -246,6 +254,18 @@ describe('API Gateway unit tests', () => {
     assert.equal(loadRegisteredServices({
       APPOINTMENT_SERVICE_URL: 'http://127.0.0.1:3001',
     }).some((service) => service.slug === 'appointment-service'), true);
+  });
+
+  it('only registers LaboratoryService when its API target is configured', () => {
+    assert.equal(laboratoryServiceConfig.requireTargetEnv, true);
+    assert.equal(exclusionReason(laboratoryServiceConfig, {}), 'LABORATORY_SERVICE_URL is not set');
+    assert.equal(exclusionReason(laboratoryServiceConfig, {
+      LABORATORY_SERVICE_URL: 'http://127.0.0.1:3004',
+    }), null);
+    assert.equal(loadRegisteredServices({}).some((service) => service.slug === 'laboratory-service'), false);
+    assert.equal(loadRegisteredServices({
+      LABORATORY_SERVICE_URL: 'http://127.0.0.1:3004',
+    }).some((service) => service.slug === 'laboratory-service'), true);
   });
 
   it('inherits service-level security while preserving operation-level overrides', async () => {

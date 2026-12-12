@@ -39,6 +39,25 @@ afterEach(() => {
 });
 
 describe('portal public-endpoint workflows', () => {
+  it('shows Laboratory workflows as available when their operations are in the Gateway contract', () => {
+    const operations = [
+      operation('get', '/api/v1/lab-requests'),
+      operation('get', '/api/v1/lab-requests/{id}'),
+      operation('put', '/api/v1/lab-requests/{id}/status'),
+      operation('get', '/api/v1/test-catalogue'),
+      operation('get', '/api/v1/test-catalogue/{id}'),
+    ];
+
+    renderWorkspace(
+      '/portals/laboratory/work/worklist',
+      ['VIEW_LAB_REQUESTS', 'UPDATE_LAB_STATUS', 'VIEW_CATALOGUE'],
+      operations,
+    );
+
+    expect(screen.getAllByText('Available')).toHaveLength(5);
+    expect(screen.queryByText('Coming soon')).toBeNull();
+  });
+
   it('gates appointment history and no-show actions by their dedicated permissions', () => {
     const operations = [
       operation('get', '/api/v1/appointments/{id}/history'),
