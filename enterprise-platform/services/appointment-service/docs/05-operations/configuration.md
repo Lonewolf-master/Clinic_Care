@@ -9,18 +9,18 @@
 | `DATABASE_URL` | `postgres://clinic:clinic@localhost:5433/clinic_care` (local Docker; Neon URI with `sslmode=require` in production) | Connects `appointment-svc` to shared Postgres scoped to private schema `appointment_svc` |
 | `DB_SCHEMA` | `appointment_svc` | Target schema for migrations & queries |
 | `CLINIC_TIMEZONE` | `Africa/Douala` *(Cameroon WAT, UTC+1)* | Used for daily queue rollover, past-date checks, and `NO_SHOW` time comparisons (`OD-M2-15`) |
-| `IDENTITY_JWT_PUBLIC_KEY` | `APPOINTMENT_IDENTITY_JWT_PUBLIC_KEY` in the root `.env` | Required by Enterprise Compose: pinned IdentityService RS256 public key; literal `\n` line breaks are supported. Derive it from IdentityService's signing private key before starting the stack. |
-| `JWKS_URL` | Optional IdentityService JWKS endpoint | Alternative RS256/ES256 key source when a pinned key is not configured. |
+| `IDENTITY_JWT_PUBLIC_KEY` | Empty | Optional pinned PEM public key. When set, it takes precedence over `JWKS_URL`. Keep private signing key material out of Appointment Service. |
+| `JWKS_URL` | `http://localhost:3002/api/v1/auth/jwks` for host-run development | IdentityService JWKS endpoint. Enterprise Compose sets `http://identity-service:3002/api/v1/auth/jwks` and Appointment Service fetches/caches the published verification keys; no copied public-key value is required. |
 | `STAFF_API_AUDIENCE` | `cliniccare-staff-apis` | Must match IdentityService `ACCESS_TOKEN_AUDIENCE`; checked for pinned-key and JWKS tokens. |
 | `JWT_SECRET` | Empty | HS256 test/development token secret; not used for IdentityService tokens. |
 | `JWT_ISSUER` | `identity-svc` | Expected `iss` claim; empty = not checked |
 | `IDENTITY_INTERNAL_TOKEN` | identity-svc `INTERNAL_SERVICE_TOKEN` | Sent as `X-Internal-Token` on `GET /api/v1/users/{id}` (doctor lookup); that endpoint is ADMIN-only for user tokens |
 | `PATIENT_SVC_URL` | `http://patient-svc:8081` | Synchronous patient lookup (`GET /api/patients/{id}`) |
 | `IDENTITY_SVC_URL` | `http://identity-svc:8080` | Synchronous doctor validation (`GET /api/users/{id}`) |
-| `EVENT_BUS_MODE` | `http` *(prototype per `OD-08`)* \| `broker` | Switches outbox dispatcher between prototype HTTP webhooks and async broker |
+| `EVENT_BUS_MODE` / `APPOINTMENT_EVENT_BUS_MODE` | `http` only | Uses the approved interim HTTP outbox. Async broker mode is rejected until `OD-08` is resolved. |
 | `NOTIFICATION_SVC_URL` | `http://notification-svc:8084` | Target for `appointment.*` / `queue.called` events in HTTP mode |
-| `CLINICAL_SVC_URL` | `http://clinical-svc:8083` | Target for `appointment.checked_in` / `appointment.started` in HTTP mode |
-| `REPORTING_SVC_URL` | `http://reporting-svc:8085` | Target for `appointment.completed` in HTTP mode |
+| `CLINICAL_SVC_URL` | `http://clinical-svc:8083` | Reserved; no compatible Clinical consumer mapping is approved, so related events remain `UNROUTED` |
+| `REPORTING_SVC_URL` | `http://reporting-svc:8085` | Reserved; no compatible Reporting consumer mapping is approved, so related events remain `UNROUTED` |
 | `DATABASE_URL` (Neon) | — | Hosted dev database: the Neon **direct** connection string (host without `-pooler`) ending `sslmode=verify-full`. The pooled endpoint cannot be used: the service sets `search_path` as a startup option and the migrator holds a session advisory lock, which transaction pooling does not support. Keep it in the git-ignored `.env` (run with `node --env-file=.env src/server.js`); for Docker Compose set `APPOINTMENT_DATABASE_URL` in the root `.env`. Never put it in `.env.example` |
 | `LOG_LEVEL` | `info` | Minimum level written to the JSON log (`debug`, `info`, `warn`, `error`) |
 | `API_DOCS_ENABLED` | `true` (`false` when `NODE_ENV=production`) | Serves `/docs` and `/docs/openapi.json` (AGENTS.md §7.3). Keep off in production unless protected |

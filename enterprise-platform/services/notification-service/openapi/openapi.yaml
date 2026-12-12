@@ -3,18 +3,18 @@ info:
   title: ClinicCare Notification Service (notification-svc, Module M8)
   version: 0.1.0
   description: |
-    Sends SMS and email notifications for appointment reminders, lab results, billing alerts,
-    and other clinic communications. All notifications are queued and processed asynchronously
-    with retry logic and delivery tracking.
+    Accepts a limited set of internal event types and records metadata in process memory.
+    Delivery is disabled; the service does not send SMS, email, push, or in-app messages.
 
-    **Status.** Operations are `[PROPOSED]` until the Product Owner approves this contract
-    (see `docs/06-decisions/open-decisions.md`). Endpoints implement FR-NOT-01 through FR-NOT-08
-    and SRS-INT-17/18/19 for external provider integration.
+    **Status.** Contract approval is tracked in `docs/06-decisions/open-decisions.md`.
+    Operations marked `x-implementation-status: proposed` are not implemented and are excluded
+    from the Gateway's unified `/docs/all.json` contract. Proposed provider integrations and
+    delivery behavior are not evidence of an active provider.
 
     **Envelope.** Success `{ status: "success", data, meta: { requestId, timestamp } }`;
     error `{ status: "error", error: { code, message, fields?, details?, requestId, timestamp } }`.
-    `fields` only on 422 ERR_VALIDATION; `details` provides PHI-free context (providerId, channel, retryCount).
-    Messages follow `Accept-Language` (`fr` → French, otherwise English).
+    Health routes are an exception and return `{ status: "OK", service }` directly.
+    `fields` only on 422 ERR_VALIDATION; `details` provides PHI-free context.
 
     **How notifications are created.** Only by events from other services, through
     `POST /internal/events` (service-to-service, `X-Internal-Token`, not routed by the gateway).
@@ -27,15 +27,15 @@ info:
     other `/api/v1/notifications/*` operations below are proposed and not implemented yet.
     Patient tokens are rejected.
 
-    **Channels.** Supported channels: `SMS` (via Twilio/Infobip), `EMAIL` (via SendGrid/SMTP),
-    `PUSH` (Firebase/Expo), `IN_APP` (stored for portal display). External provider calls
-    are made asynchronously; the API returns `ACCEPTED` immediately after queuing.
+    **Delivery.** Accepted event metadata is recorded once in process memory with
+    `deliveryStatus: DISABLED` and `deliveryReason: PROVIDER_NOT_CONFIGURED`. Records are lost
+    on restart. No provider call, retry, delivery receipt, or durable queue is implemented.
 
     **Idempotency.** Inbound events are recorded once per `eventId`; a repeat is acknowledged
     with `duplicate: true` and creates nothing.
 
-    **Events.** Consumes `lab.result.validated.v1` (laboratory-svc), `pharmacy.drug.dispensed.v1`
-    and `pharmacy.stock.low.v1` (pharmacy-svc) at `POST /internal/events`. Publishing
+    **Events.** The internal endpoint validates an allowlist of lab, pharmacy, appointment, and
+    queue event names. This does not imply that every producer is configured. Publishing
     `notification.queued.v1`, `notification.delivered.v1` and `notification.failed.v1` (OD-08) is
     proposed and not implemented.
 
@@ -51,7 +51,7 @@ servers:
     description: Through the API Gateway (/api/v1/notifications only)
 tags:
   - name: Notifications
-    description: Queue, list, retry, and track delivery of clinic notifications (FR-NOT-01..08)
+    description: Admin view of in-memory event records; delivery is disabled
   - name: Health
     description: Liveness and readiness probes. Unauthenticated; not routed by the gateway.
   - name: Internal
@@ -63,69 +63,58 @@ paths:
     get:
       tags: [Health]
       operationId: getNotificationHealth
-      summary: Notification service health check
+      summary: Notification service health compatibility alias
       description: |
-        Liveness probe. Returns 200 if the process is running. Does not check database or
-        external provider connectivity. Unauthenticated.
+        Backward-compatible alias for the liveness probe. Does not check a database or
+        external provider because this service currently uses in-memory storage and has no
+        active delivery adapter. Unauthenticated.
       security: []
       responses:
         '200':
-          description: Notification service is running
+          description: Notification service process is responding
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HealthSuccess'
+                $ref: '#/components/schemas/HealthStatus'
               example:
-                status: success
-                data:
-                  status: OK
-                  service: notification-service
-                  uptime: 3600.5
-                  version: 0.1.0
-                meta:
-                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
-                  timestamp: '2026-03-03T08:30:00.000Z'
-        '503':
-          description: Service unavailable
+                status: OK
+                service: notification-service
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: getNotificationLiveness
+      summary: Check Notification service liveness
+      description: Returns process liveness without checking external providers. Unauthenticated.
+      security: []
+      responses:
+        '200':
+          description: Notification service process is responding
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/HealthStatus'
+              example:
+                status: OK
+                service: notification-service
   /health/ready:
     get:
       tags: [Health]
       operationId: getNotificationReadiness
       summary: Notification service readiness check
       description: |
-        Readiness probe. Checks database connectivity and external provider configuration.
-        Returns 200 only if all dependencies are healthy. Unauthenticated.
+        Readiness probe for the current in-memory service. It does not assert that a notification
+        was delivered or that a third-party provider is configured. Unauthenticated.
       security: []
       responses:
         '200':
-          description: Service ready to accept traffic
+          description: Notification service can accept its currently supported requests
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HealthSuccess'
+                $ref: '#/components/schemas/HealthStatus'
               example:
-                status: success
-                data:
-                  status: READY
-                  service: notification-service
-                  database: connected
-                  providers:
-                    sms: configured
-                    email: configured
-                    push: configured
-                meta:
-                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
-                  timestamp: '2026-03-03T08:30:00.000Z'
-        '503':
-          description: Service not ready
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
+                status: OK
+                service: notification-service
   /api/v1/notifications:
     get:
       tags: [Notifications]
@@ -227,10 +216,10 @@ paths:
       security:
         - internalToken: []
       description: |
-        **laboratory-svc and pharmacy-svc only** (`X-Internal-Token`; not routed by the gateway). This is
-        the only way a notification is created. The event is recorded as a notification with status
-        `RECEIVED`; choosing recipients, templates and an SMS/email provider is not implemented yet, so
-        nothing is delivered. `data` is not stored.
+        `laboratory-svc`, `pharmacy-svc`, and `appointment-svc` may submit supported events
+        (`X-Internal-Token`; not routed by the gateway). The event is recorded as `RECEIVED` with
+        `deliveryStatus: DISABLED` and `deliveryReason: PROVIDER_NOT_CONFIGURED`. Provider dispatch is
+        intentionally disabled pending OD-05 and content/recipient approvals. `data` is not stored.
 
         **Idempotency:** recorded once per `eventId`; a repeat returns 200 with `duplicate: true`.
         **Errors:** missing or wrong token → 401; unsupported `eventType` or malformed envelope → 422.
@@ -245,7 +234,7 @@ paths:
                 eventId: { type: string, maxLength: 128 }
                 eventType:
                   type: string
-                  enum: [lab.result.validated.v1, pharmacy.drug.dispensed.v1, pharmacy.stock.low.v1]
+                  enum: [lab.result.validated.v1, pharmacy.drug.dispensed.v1, pharmacy.stock.low.v1, appointment.booked, appointment.rescheduled, appointment.cancelled, appointment.reminder_due, queue.called]
                 timestamp: { type: string, format: date-time }
                 source: { type: string, maxLength: 64 }
                 correlationId: { type: string, nullable: true, maxLength: 128 }
@@ -298,6 +287,7 @@ paths:
       summary: Get notification details by ID
       x-requirements: [FR-NOT-05, FR-NOT-07]
       x-decision-status: proposed
+      x-implementation-status: proposed
       description: |
         Read-only. Returns full notification record including delivery timeline and provider response.
         **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
@@ -350,6 +340,7 @@ paths:
       summary: Cancel a queued notification (if not yet sent)
       x-requirements: [FR-NOT-04]
       x-decision-status: proposed
+      x-implementation-status: proposed
       description: |
         Cancels a notification that is still in QUEUED state. Cannot cancel already sent/delivered notifications.
         **Who:** ADMIN, NURSE, DOCTOR (own notifications), PHARMACY.
@@ -384,6 +375,7 @@ paths:
       summary: Manually retry a failed notification
       x-requirements: [FR-NOT-06]
       x-decision-status: proposed
+      x-implementation-status: proposed
       description: |
         Triggers immediate retry for a notification in FAILED state, resetting retry count.
         **Who:** ADMIN, NURSE, DOCTOR.
@@ -418,6 +410,7 @@ paths:
       summary: List available notification templates
       x-requirements: [FR-NOT-08]
       x-decision-status: proposed
+      x-implementation-status: proposed
       description: |
         Read-only. Returns all registered notification templates with their variables and channel support.
         **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
@@ -476,6 +469,7 @@ paths:
       summary: Get notification delivery statistics
       x-requirements: [FR-NOT-07, SRS-INT-19]
       x-decision-status: proposed
+      x-implementation-status: proposed
       description: |
         Read-only. Returns aggregated delivery statistics by channel, status, and time period.
         **Who:** ADMIN only.
@@ -662,27 +656,12 @@ components:
             timestamp:
               type: string
               format: date-time
-    HealthSuccess:
+    HealthStatus:
       type: object
-      required: [status, data, meta]
+      required: [status, service]
       properties:
-        status: { type: string, enum: [success] }
-        data:
-          type: object
-          required: [status, service]
-          properties:
-            status: { type: string, enum: [OK, READY, DEGRADED] }
-            service: { type: string }
-            uptime: { type: number }
-            version: { type: string }
-            database: { type: string }
-            providers:
-              type: object
-              properties:
-                sms: { type: string }
-                email: { type: string }
-                push: { type: string }
-        meta: { $ref: '#/components/schemas/Meta' }
+        status: { type: string, enum: [OK] }
+        service: { type: string, enum: [notification-service] }
     Notification:
       type: object
       required: [notificationId, channel, recipientId, recipientType, message, status, createdAt]
@@ -716,6 +695,13 @@ components:
         status:
           type: string
           enum: [QUEUED, SENT, DELIVERED, FAILED, CANCELLED]
+        deliveryStatus:
+          type: string
+          enum: [DISABLED]
+          description: Event accepted, but external dispatch is disabled pending provider approval.
+        deliveryReason:
+          type: string
+          enum: [PROVIDER_NOT_CONFIGURED]
         providerId:
           type: string
           nullable: true

@@ -3,6 +3,11 @@
 All notable changes to **notification-service** will be documented in this file.
 
 ## [Unreleased]
+### Changed
+- Added explicit `/health/live` and `/health/ready` routes while retaining `/health`. Runtime OpenAPI now loads the canonical contract instead of the stale Swagger fragment; corrected provider, event, and readiness descriptions to match in-memory event recording with delivery disabled. Validation: Notification suite 22/22, OpenAPI YAML parsing, and platform contract suite passed.
+- Notification Service now accepts the supported Appointment trigger event names but explicitly records `deliveryStatus: DISABLED` / `PROVIDER_NOT_CONFIGURED`; receiving an event does not dispatch SMS or email. Provider, template/content, consent, retry, and retention decisions remain open. Updated OpenAPI and operational decision docs. Validation: Notification suite 22/22.
+- Operations not implemented by Notification Service now carry `x-implementation-status: proposed`; the Gateway preserves these in the service specification but excludes them from `/docs/all.json`. The implemented ADMIN list operation remains exposed.
+
 ### Configuration
 - Removed unused SMS gateway and recipient-encryption settings: Notification Service had no dispatch worker consuming them. SMS delivery remains unimplemented pending an approved provider and delivery contract.
 

@@ -16,7 +16,7 @@ const genericInvalid = () => new AppError('ERR_INVALID_CREDENTIALS', 'The identi
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 export function createPatientPortalService({ models, patientService, tokens, config, notifications, clock = systemClock, dummyPasswordHash }) {
   function requireOtpDelivery() {
-    if (config.nodeEnv === 'production' && notifications.isConfigured !== true) {
+    if (notifications.isConfigured !== true) {
       throw new AppError('ERR_SERVICE_UNAVAILABLE', 'Patient verification and recovery are temporarily unavailable.');
     }
   }

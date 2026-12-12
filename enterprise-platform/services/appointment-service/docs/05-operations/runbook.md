@@ -9,6 +9,8 @@ docker compose ps
 docker compose logs -f appointment-service
 ```
 
+Compose configures Appointment Service to read and cache Identity Service's public verification keys from `http://identity-service:3002/api/v1/auth/jwks` over the private Compose network. For host-run development, use `APPOINTMENT_JWKS_URL=http://localhost:3002/api/v1/auth/jwks`. Identity Service must use a stable signing key outside disposable local development; its temporary development key changes after a restart.
+
 ### Rebuild Only `appointment-svc` After Code/Dependency Changes
 ```powershell
 docker compose up -d --build appointment-service

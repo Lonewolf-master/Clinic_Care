@@ -39,6 +39,27 @@ For production, replace the EC2 HTTP URLs with the HTTPS domain once TLS is
 configured. Swagger includes schemas, parameter definitions, response details,
 and the interactive "Try it out" feature.
 
+## Gateway route-mount inventory
+
+The Gateway mount prefixes, target environment variables, and rewrite behavior
+below are sourced from `enterprise-platform/gateway/api-gateway/src/config/services.json`.
+Service health, documentation, and internal routes are not public Gateway mounts.
+All targets are conditional on the corresponding service being configured and
+reachable; Maternity is omitted unless `MATERNITY_SVC_URL` is set.
+
+| Module | Public Gateway prefix(es) | Target variable | Upstream path behavior |
+|---|---|---|---|
+| M1 Patient Management | `/api/v1/PatientServices`, `/api/v1/patient-auth`, `/api/v1/patient-portal` | `PATIENT_SERVICE_URL` | Staff `/PatientServices` is rewritten to `/api/v1/patients`; auth and portal prefixes pass through unchanged. |
+| M2 Appointment & Queue | `/api/v1/appointments`, `/api/v1/queue`, `/api/v1/schedule-config` | `APPOINTMENT_SERVICE_URL` | `/api/v1` is rewritten to `/api`. |
+| M3 Clinical / EMR | `/api/v1/encounters`, `/api/v1/icd10` | `CLINICAL_SERVICE_URL` | Passed through unchanged. |
+| M4 Laboratory | `/api/v1/test-catalogue`, `/api/v1/lab-requests` | `LABORATORY_SERVICE_URL` | Passed through unchanged. |
+| M5 Pharmacy & Inventory | `/api/v1/drugs`, `/api/v1/inventory`, `/api/v1/prescriptions` | `PHARMACY_SERVICE_URL` | Passed through unchanged. |
+| M6 Billing & Invoicing | `/api/v1/billing` | `BILLING_SERVICE_URL` | Passed through unchanged. |
+| M7 Reporting & Analytics | `/api/v1/reports` | `REPORTING_SERVICE_URL` | Passed through unchanged. |
+| M8 Notifications & Alerts | `/api/v1/notifications` | `NOTIFICATION_SERVICE_URL` | Passed through unchanged. |
+| M9 Identity, Access & Audit | `/api/v1/auth`, `/api/v1/users`, `/api/v1/security`, `/api/v1/backup`, `/api/v1/audit-logs` | `IDENTITY_SERVICE_URL` | Passed through unchanged. |
+| M10 Maternity & ANC | `/api/v1/maternity` | `MATERNITY_SVC_URL` | Passed through unchanged; route is registered only when configured and staff bearer tokens are forwarded only under the Gateway HTTPS/loopback policy. |
+
 ## Authentication
 
 Most operations use the `bearerAuth` security scheme. Obtain an access token
@@ -66,6 +87,8 @@ Swagger.
 | Method | Path | Operation |
 |---|---|---|
 | GET | `/health` | API Gateway liveness check |
+| GET | `/health/live` | API Gateway liveness probe |
+| GET | `/health/ready` | API Gateway readiness probe (Gateway process only; does not assert upstream health) |
 
 ### M1 — Patient Management
 
@@ -73,9 +96,10 @@ Swagger.
 |---|---|---|
 | POST | `/api/v1/PatientServices` | Register a new patient |
 | GET | `/api/v1/PatientServices` | Search for patients with filtering and pagination |
+| POST | `/api/v1/PatientServices/offline-registrations` | Manually synchronize an ordered registration batch |
 | GET | `/api/v1/PatientServices/{patientId}` | Retrieve patient details by ID |
 | PUT | `/api/v1/PatientServices/{patientId}` | Update patient details |
-| PATCH | `/api/v1/PatientServices/{patientId}` | Deactivate a patient record |
+| PATCH | `/api/v1/PatientServices/{patientId}/deactivate` | Deactivate a patient record |
 | GET | `/api/v1/PatientServices/{patientId}/photo` | Download patient photo (JPEG) |
 | PUT | `/api/v1/PatientServices/{patientId}/photo` | Upload patient photo (JPEG) |
 | GET | `/api/v1/PatientServices/{patientId}/barcode` | Retrieve patient barcode data |
@@ -105,6 +129,23 @@ created, and a stale selection returns HTTP 409 without creating a patient.
 The registration operation in the checked-in OpenAPI definition documents
 this runtime contract.
 
+Patient search opens a typed patient-detail workflow for the authorized
+record. It loads the individual record and, when the signed-in user has the
+matching permissions, supports photo download/upload and user-triggered
+barcode generation. Photo uploads are JPEG-only and capped at 2 MiB. The
+staff-facing frontend does not implement patient self-service login or portal
+pages; those APIs are explicitly outside this P1 staff-workflow scope.
+
+The Nurse workspace provides a JSON batch form for `/offline-registrations`,
+gated by the `offlineSync` permission. It submits 1–100 ordered,
+idempotency-keyed operations and displays the server's per-operation outcomes.
+This is manual synchronization only: it does not capture registrations while
+offline, store a local queue, or provide Sync Service/Android queue replay.
+The Admin workspace provides a separate deactivation correction form, gated by
+the Admin-only `deactivate` permission. It requires the patient ID and reason;
+it does not grant patient search or record-read access. PatientService remains
+the authorization and validation authority for both writes.
+
 ### M2 — Appointment & Queue
 
 | Method | Path | Operation |
@@ -116,7 +157,7 @@ this runtime contract.
 | GET | `/api/v1/appointments/{id}/history` | Proposed: change history of one appointment |
 | PUT | `/api/v1/appointments/{id}/no-show` | Proposed: record that the patient did not come |
 | PUT | `/api/v1/appointments/{id}/checkin` | Check a scheduled patient in and add them to the queue |
-| GET | `/api/v1/queue` | A doctor's live queue for a day |
+| GET | `/api/v1/queue` | Retrieve the queue snapshot for a clinic day |
 | GET | `/api/v1/queue/stream` | Proposed: live queue change notifications (Server-Sent Events) |
 | POST | `/api/v1/queue/walk-in` | Proposed: add a walk-in patient to today's queue |
 | PUT | `/api/v1/queue/{queueEntryId}/call` | Proposed: call the patient (call next) |
@@ -125,13 +166,21 @@ this runtime contract.
 | GET | `/api/v1/schedule-config` | Proposed: read the clinic schedule |
 | PUT | `/api/v1/schedule-config` | Proposed: replace the clinic schedule |
 
+Appointment history and no-show actions are attached to the doctor and nurse
+workspaces and gated by `VIEW_APPOINTMENT_HISTORY` and `MARK_NO_SHOW`. The
+queue stream remains unattached: its contract is still proposed and the
+real-time refresh decision (OD-M2-16) is unresolved. The current queue workflow
+uses an authenticated on-demand snapshot. Schedule-config is not exposed as a
+staff workflow while OD-M2-15 and the schedule operations remain proposed.
+
 ### M3 — Clinical / EMR
 
 The Clinical Service is registered in the current Gateway configuration and
 included in the unified OpenAPI document. Its operations are currently marked
 `x-decision-status: proposed` in the OpenAPI metadata, while the backend
-routes are built and wired in the portal (triage vitals and the ten
-consultation workflows gated by Identity permission codes). Operations marked
+routes are built and wired in the portal (triage vitals, encounter details,
+ICD-10 search, diagnosis add/remove, and encounter workflows gated by Identity
+permission codes). Operations marked
 `Proposed` display "Needs confirmation" and remain runnable for system testing
 while final contract approval is confirmed. Internal service-to-service routes
 (`/api/v1/internal/*`) are not exposed through the Gateway.
@@ -160,12 +209,12 @@ included in the unified OpenAPI document. It is only routed when
 maternity-service neither proxies these paths nor lists them. Staff bearer
 tokens cross this hop only over https or to loopback.
 
-Several operations depend on maternity decisions that are still open, so
-their availability is conditional rather than uniform. The portal shows the
-labour, partograph and delivery workflow as "Needs confirmation" until the
-contract marks it approved. Access is decided by maternity-service, which
-requires identity-issued `VIEW_PREGNANCY`, `ENROL_PREGNANCY`,
-`RECORD_ANC_VISIT`, or `RECORD_LABOUR`.
+Several operations depend on maternity decisions and feature flags, so their
+availability is conditional rather than uniform. The portal flags each
+conditional step and disables it when the service reports that the prerequisite
+is missing. Access is decided by maternity-service, which requires
+identity-issued `VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, or
+`RECORD_LABOUR`.
 
 | Method | Path | Operation |
 |---|---|---|
@@ -249,17 +298,23 @@ requirements before production use.
 | GET | `/api/v1/reports/operations/wait-times` | Queue and consultation wait-time report |
 | POST | `/api/v1/reports/export` | Export a report |
 
+Clinical attendance and morbidity, pharmacy dispensing, laboratory turnaround,
+and report export now have role-gated staff workflows. Report exports are
+downloaded as CSV, PDF, or XLSX; the report choices are limited to the caller's
+report-view permissions.
+
 ### M8 — Notifications & Alerts
 
 | Method | Path | Operation |
 |---|---|---|
 | GET | `/api/v1/notifications` | List queued and sent notifications with filtering and pagination |
-| POST | `/api/v1/notifications` | Queue a notification for asynchronous delivery |
-| GET | `/api/v1/notifications/{notificationId}` | Get notification details by ID |
-| DELETE | `/api/v1/notifications/{notificationId}` | Cancel a queued notification if it has not been sent |
-| POST | `/api/v1/notifications/{notificationId}/retry` | Manually retry a failed notification |
-| GET | `/api/v1/notifications/templates` | List available notification templates |
-| GET | `/api/v1/notifications/stats` | Get notification delivery statistics |
+
+The admin Notifications page covers the list operation. Notification detail,
+retry, statistics, and template operations remain marked
+`x-implementation-status: proposed` and are excluded from the Gateway's
+unified contract; the frontend does not present them as live features.
+Notification delivery remains disabled under OD-05: this page does not imply
+that SMS or email is being sent.
 
 ### M9 — Identity, Access & Audit
 
@@ -282,6 +337,15 @@ requirements before production use.
 | GET | `/api/v1/audit-logs` | Proposed: search the audit log |
 | GET | `/api/v1/audit-logs/export` | Proposed: export the audit log as CSV |
 
+The Admin workspace uses the user list and individual-user detail/update
+operations, invitation resend, and a permission-gated, confirmed password
+reset that displays the generated temporary password once. User session
+revocation is available in the Security page. MFA reset remains unresolved
+and is not exposed. The legacy account-unlock operation only clears deprecated
+lock fields; the current user model has no active lock state, so there is no
+unlock control. JWKS is machine-facing key discovery, and role switching is
+not part of the current permission-aggregated dashboard.
+
 ## Current Gateway documentation gaps
 
 This reference intentionally follows `/docs/all.json`. That unified document
@@ -290,11 +354,10 @@ the individual service contracts:
 
 - The Synchronization service has no service implementation in this repository,
   so it has no Gateway registration and no operations in the unified document.
-- The Patient service contract contains patient-authentication and
-  patient-portal operations, but those operations are absent from the unified
-  document even though `/api/v1/patient-auth` and `/api/v1/patient-portal` are
-  registered prefixes in the Gateway. Confirmed against `/docs/all.json`:
-  zero `patient-auth` and zero `patient-portal` paths are published.
+- PatientService staff, patient-authentication, and patient-portal paths are
+  included in the unified document after the Gateway contract repair. The
+  patient-authentication and patient-portal operations have no frontend in the
+  current staff-only application scope.
 - Maternity / ANC is registered, but only when `MATERNITY_SVC_URL` is set. A
   deployment that does not run maternity-service (for example
   `docker-compose.prod.yml`) neither lists its operations nor proxies to a
@@ -306,10 +369,93 @@ the individual service contracts:
   approved decision. Verify implementation and authorization before the
   frontend uses them in production.
 
-Do not build frontend flows against an operation that is missing from the
-unified OpenAPI document or marked proposed without confirming the backend
-route is implemented and deployed. Keep this reference synchronized with
-`/docs/all.json` when the Gateway contracts change.
+Do not build frontend flows against an operation missing from the unified
+OpenAPI document. Generic schema-driven action workflows mark proposed
+operations as "Needs confirmation"; specialized pages disclose their
+operation-specific decision or feature gates. These operations remain for
+system testing until approved; verify backend deployment and approval before
+production use. Keep this reference synchronized with `/docs/all.json` when
+the Gateway contracts change.
+
+## Staff UI coverage and intentional omissions
+
+### Acceptance inventory (source audit, 2026-12-12)
+
+Counts are based on the ten checked-in service OpenAPI contracts and the
+unified Gateway builder. A service operation is one HTTP-method/path entry;
+path counts collapse parameter names into path templates. The frontend count
+matches those templates against non-test `frontend/src` action and request
+references. It is path-level evidence, not proof that every method, actor, or
+permission is correct.
+
+| Inventory | Count |
+|---|---:|
+| Service contracts | 10 |
+| Service OpenAPI operations | 178 |
+| Unique service path templates | 129 |
+| Unique service method/path pairs | 151 |
+| Unified Gateway operations | 138 |
+| Unique unified Gateway path templates | 117 |
+| Public service operations in the Gateway contract | 135 |
+| Unique public business API path templates | 114 |
+| Public business paths with a frontend action/request reference | 97 |
+| Public business paths without a frontend reference | 17 |
+
+The unified Gateway total is 135 service operations plus its three health
+operations (`/health`, `/health/live`, `/health/ready`). The service-contract
+operations excluded from that unified contract are 27 direct health routes,
+nine internal operations, two service documentation routes, and five
+proposal-only Notification operations. The 135 published service operations
+match implemented Express routes in the contract suite; this is not a runtime
+health or domain-approval assertion.
+
+The 17 public business paths without a frontend reference are:
+
+| Classification | Path templates |
+|---|---|
+| Patient-facing; outside the approved staff-only UI scope (9) | `/api/v1/patient-auth/register`, `/api/v1/patient-auth/login`, `/api/v1/patient-auth/otp/request`, `/api/v1/patient-auth/otp/verify`, `/api/v1/patient-auth/password/reset`, `/api/v1/patient-auth/refresh`, `/api/v1/patient-auth/logout`, `/api/v1/patient-portal/me`, `/api/v1/patient-portal/me/photo` |
+| Machine-facing, deprecated, or awaiting Identity decision (4) | `/api/v1/auth/jwks`, `/api/v1/auth/switch-role`, `/api/v1/users/{id}/unlock`, `/api/v1/users/{id}/reset-mfa` |
+| Decision- or feature-gated (4) | `/api/v1/queue/stream`, `/api/v1/schedule-config`, `/api/v1/maternity/pregnancies/{pregnancyId}/schedule/recalculate`, `/api/v1/maternity/labour-episodes/{labourEpisodeId}/partograph/print` |
+Actor/permission completeness remains a separate open audit; this inventory
+does not classify every attached operation as Admin-only or establish its
+authorization policy. The two PatientService workflows are now attached under
+the approved scope: Nurse manual batch synchronization and Admin-only patient
+deactivation.
+
+The staff portal attaches the following audited operations to permission-gated
+workflows:
+
+- Patient detail, photo read/upload, and barcode generation; appointment
+  history/no-show; encounter detail, ICD-10 search, and diagnosis add/remove.
+- Nurse manual offline-registration batch synchronization and Admin-only
+  patient deactivation; neither workflow implements offline capture or grants
+  Admin patient-record read access.
+- Laboratory request detail/status and test-catalogue detail/deactivation;
+  pharmacy categories, drug detail/update, stock adjustment/movements, and
+  prescription detail/dispense/cancellation.
+- Billing invoice detail/items, payment recording, and tariff management in
+  the Cashier workspace.
+- Clinical attendance/morbidity, lab turnaround, pharmacy operations, revenue,
+  and report exports; Admin user detail/update, invitation resend, confirmed
+  password reset (with the operation's proposed status disclosed), and session
+  revocation.
+- Existing Admin Security and Backup & Recovery pages; existing Maternity
+  pregnancy/ANC and conditional labour/delivery workflows.
+
+The following are intentionally not presented as ordinary live staff actions:
+
+- Patient-authentication and patient-portal operations have no frontend here;
+  the user approved staff-only scope for this P1.
+- Notification detail/retry/statistics/templates are proposal-only and are
+  excluded from the Gateway contract. MFA reset remains unresolved; legacy
+  account unlock only clears deprecated lock fields. JWKS is machine-facing.
+- Live queue streaming remains proposed under OD-M2-16; the staff queue uses an
+  on-demand snapshot. Schedule configuration remains decision-gated under
+  OD-M2-15. Management dashboard/wait-time workflows remain inaccessible while
+  the Management profile is disabled.
+- Maternity schedule recalculation is blocked by OD-MAT-03; printable
+  partographs depend on the approved template under OD-MAT-06. Internal,
+  backup-recorder, and service-event routes are not ordinary staff workflows.
 
 ## Backend capabilities not built yet (unified portal delivery notes)
 
@@ -317,8 +463,10 @@ Verified against the running code and `src/config/services.json` (this list
 supersedes earlier drafts):
 
 - **Sync / offline service** — `services/sync-service` has documentation only
-  (no `src/`), is not registered in the Gateway, and has no API. Whole-service
-  build required.
+  (no `src/`), is not registered in the Gateway, and has no API. PatientService
+  does implement an online batch-ingestion endpoint and the Nurse UI exposes a
+  manual JSON submission form; there is still no offline capture, device-local
+  queue, or Sync Service replay implementation.
 - **Appointment operations marked Proposed** — **implemented** in
   `appointment-service` (cancel, reschedule, history, no-show, walk-in,
   call/start/cancel queue entries, schedule-config all have working routes and
@@ -350,9 +498,10 @@ supersedes earlier drafts):
 - **Inventory & Supplies beyond pharmacy stock** — pharmacy routes cover
   drugs, inventory and prescriptions only; supplier and purchase-request APIs
   do not exist.
-- **Patient-side permission codes** — PatientService routes are authenticated
-  but not permission-code gated, so Patient Management visibility falls back
-  to Identity profile bundles until patient permission codes are published.
+- **Patient self-service frontend** — patient-auth and patient-portal APIs are
+  Gateway-published, but this application is the staff frontend. A separate
+  patient-facing UI requires a distinct product scope and is not included in
+  this P1.
 
 Earlier notes that the Clinical, Maternity and Identity self-service APIs are
 missing were **stale documentation, not missing code**: `services.json` already

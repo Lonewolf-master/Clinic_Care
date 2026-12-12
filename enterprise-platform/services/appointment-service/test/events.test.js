@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AsyncEventBus, HttpEventBus, TOPICS, createEventBus } from '../src/events/event-bus.js';
+import { HttpEventBus, TOPICS, createEventBus } from '../src/events/event-bus.js';
+import { loadConfig } from '../src/config.js';
 import { NOTIFICATION_ALLOWED_FIELDS, buildBookedPayload, buildCancelledPayload } from '../src/events/payloads.js';
 
 const clinic = { name: 'Santé Plus Polyclinic', phone: '+237233000000' };
@@ -56,32 +57,79 @@ describe('event bus drivers (OD-08)', () => {
 
   it('HttpEventBus POSTs to the consumer for the topic', async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 202 }));
-    const bus = new HttpEventBus({ services: { notification: 'http://notify' }, fetchImpl, logger: quietLogger });
+    const bus = new HttpEventBus({
+      services: { notification: 'http://notify' },
+      internalServiceToken: 'internal-token',
+      fetchImpl,
+      logger: quietLogger,
+    });
     const result = await bus.publish(TOPICS.BOOKED, { appointmentId: 'a1' });
     expect(result.delivered).toBe(true);
     const [url, init] = fetchImpl.mock.calls[0];
     expect(String(url)).toBe('http://notify/internal/events');
-    expect(JSON.parse(init.body)).toMatchObject({ topic: 'appointment.booked', source: 'appointment-svc', payload: { appointmentId: 'a1' } });
+    expect(init.headers).toMatchObject({
+      'x-internal-token': 'internal-token',
+      'x-service-name': 'appointment-svc',
+    });
+    expect(JSON.parse(init.body)).toMatchObject({
+      eventType: 'appointment.booked',
+      source: 'appointment-svc',
+      data: {},
+    });
+    expect(JSON.parse(init.body)).not.toHaveProperty('payload');
   });
 
-  it('HttpEventBus skips quietly when the consumer URL is not configured', async () => {
+  it('parks supported events when their consumer URL is not configured', async () => {
     const fetchImpl = vi.fn();
     const bus = new HttpEventBus({ services: {}, fetchImpl, logger: quietLogger });
-    await expect(bus.publish(TOPICS.STARTED, {})).resolves.toMatchObject({ delivered: false, reason: 'NO_CONSUMER_URL' });
+    await expect(bus.publish(TOPICS.BOOKED, {})).resolves.toMatchObject({ delivered: false, reason: 'NO_CONSUMER_URL' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('parks topics without an approved consumer instead of sending them to an incompatible endpoint', async () => {
+    const fetchImpl = vi.fn();
+    const bus = new HttpEventBus({
+      services: { clinical: 'http://clinical', reporting: 'http://reporting' },
+      internalServiceToken: 'internal-token',
+      fetchImpl,
+      logger: quietLogger,
+    });
+    await expect(bus.publish(TOPICS.STARTED, {})).resolves.toMatchObject({ delivered: false, reason: 'NO_CONSUMER' });
+    await expect(bus.publish(TOPICS.COMPLETED, {})).resolves.toMatchObject({ delivered: false, reason: 'NO_CONSUMER' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('does not make unauthenticated internal requests', async () => {
+    const fetchImpl = vi.fn();
+    const bus = new HttpEventBus({ services: { notification: 'http://notify' }, fetchImpl, logger: quietLogger });
+    await expect(bus.publish(TOPICS.BOOKED, {})).resolves.toMatchObject({ delivered: false, reason: 'AUTH_NOT_CONFIGURED' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('HttpEventBus never throws when delivery fails', async () => {
     const bus = new HttpEventBus({
-      services: { reporting: 'http://r' },
+      services: { notification: 'http://notify' },
+      internalServiceToken: 'internal-token',
       fetchImpl: vi.fn(async () => { throw new Error('ECONNREFUSED'); }),
       logger: quietLogger,
     });
-    await expect(bus.publish(TOPICS.COMPLETED, {})).resolves.toMatchObject({ delivered: false, reason: 'DELIVERY_FAILED' });
+    await expect(bus.publish(TOPICS.BOOKED, {})).resolves.toMatchObject({ delivered: false, reason: 'DELIVERY_FAILED' });
   });
 
-  it('createEventBus picks the driver from EVENT_BUS_MODE', () => {
-    expect(createEventBus({ eventBusMode: 'http', services: {} })).toBeInstanceOf(HttpEventBus);
-    expect(createEventBus({ eventBusMode: 'async', services: {} })).toBeInstanceOf(AsyncEventBus);
+  it('uses the approved HTTP transport and rejects unimplemented broker modes', () => {
+    expect(createEventBus(loadConfig({ APPOINTMENT_EVENT_BUS_MODE: 'http' }))).toBeInstanceOf(HttpEventBus);
+    expect(() => loadConfig({ APPOINTMENT_EVENT_BUS_MODE: 'async' })).toThrow(/deferred under OD-08/);
+  });
+
+  it('requires an internal service token when production HTTP delivery is configured', () => {
+    expect(() => loadConfig({
+      NODE_ENV: 'production',
+      NOTIFICATION_SVC_URL: 'http://notification-service:3008',
+    })).toThrow(/INTERNAL_SERVICE_TOKEN/);
+    expect(loadConfig({
+      NODE_ENV: 'production',
+      NOTIFICATION_SVC_URL: 'http://notification-service:3008',
+      INTERNAL_SERVICE_TOKEN: 'x'.repeat(32),
+    }).internalServiceToken).toBe('x'.repeat(32));
   });
 });

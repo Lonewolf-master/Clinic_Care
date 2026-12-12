@@ -21,10 +21,13 @@ router.get('/docs/gateway.json', (_req, res) => {
 // Unified Swagger UI Portal
 router.use('/api-docs', swaggerUi.serve, swaggerUi.setup(null, getSwaggerConfig()));
 
-// Gateway Health Check
-router.get('/health', (_req, res) => {
+// Keep /health as a compatibility alias; live and ready probes describe the Gateway process only.
+const gatewayHealth = (_req, res) => {
   res.json({ status: 'OK', service: 'api-gateway' });
-});
+};
+router.get('/health', gatewayHealth);
+router.get('/health/live', gatewayHealth);
+router.get('/health/ready', gatewayHealth);
 
 function registerServiceRoutes(targetRouter, services = loadRegisteredServices()) {
   for (const service of services) {

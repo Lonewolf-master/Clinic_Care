@@ -45,6 +45,9 @@ jobs:
               - 'frontend/**'
             infra:
               - 'docker-compose*.yml'
+              - 'enterprise-platform/docker-compose.yml'
+              - 'enterprise-platform/.env.example'
+              - 'scripts/check-compose-config.sh'
               - '.github/workflows/ci.yml'
               - '.github/workflows/pr-checks.yml'
 
@@ -58,6 +61,17 @@ jobs:
             echo "run_platform=${{ steps.filter.outputs.platform }}" >> "$GITHUB_OUTPUT"
             echo "run_frontend=${{ steps.filter.outputs.frontend }}" >> "$GITHUB_OUTPUT"
           fi
+
+  compose-config:
+    name: Compose configuration
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate local and production Compose files
+        run: bash scripts/check-compose-config.sh
 
   # 2. Lint
   lint:

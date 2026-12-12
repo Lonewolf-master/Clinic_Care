@@ -42,6 +42,83 @@ security:
   - bearerAuth: []
 
 paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getPatientServiceHealth
+      summary: Check PatientService liveness compatibility route
+      description: Backward-compatible unauthenticated alias for `/health/live`.
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/HealthSuccess' }
+  /health/live:
+    get:
+      tags: [Health]
+      operationId: getPatientServiceLiveness
+      summary: Check PatientService liveness
+      description: Returns process liveness without checking database connectivity. Unauthenticated.
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/HealthSuccess' }
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getPatientServiceReadiness
+      summary: Check PatientService database readiness
+      description: Runs a database connectivity query before reporting readiness. Unauthenticated.
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/HealthSuccess' }
+        '503':
+          description: The PatientService database is unavailable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status: { type: string, enum: [unavailable] }
+                  service: { type: string, enum: [PatientService] }
+  /api/v1/PatientServices/offline-registrations:
+    post:
+      tags: [PatientService]
+      operationId: syncOfflinePatientRegistrations
+      summary: Synchronize offline patient registrations
+      description: |
+        Processes 1–100 offline registration operations in creation-time order. Each operation is accepted,
+        rejected, or reported as a duplicate conflict independently; retries are idempotent.
+        **Who:** ADMIN, NURSE.
+        **Preconditions:** caller must be authenticated staff with offlineSync permission.
+      x-requirements: [CMP-PAT-012, FR-SYN-07]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operations]
+              properties:
+                operations:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/OfflineRegistrationOperation'
+      responses:
+        '200':
+          description: Each offline registration operation was processed independently
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfflineRegistrationSyncSuccess'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /api/v1/PatientServices:
     post:
       tags: [PatientService]
@@ -51,7 +128,7 @@ paths:
         Creates a new patient record. Returns the created patient with its identifier.
         **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
         **Preconditions:** caller must be authenticated staff; patient must not already exist (by identifier).
-        **Side effects:** publishes `patient.created.v1` event; triggers background validation and notification workflows.
+        **Side effects:** writes a `patient.registered` outbox event in the same transaction. No compatible consumer is approved, so the event is `UNROUTED`; no notification is sent.
         **Idempotency:** optional `Idempotency-Key` header; exact replay returns prior created patient without duplicate.
       x-requirements: [FR-PAT-01, SRS-INT-20]
       security: [{ bearerAuth: [] }]
@@ -234,7 +311,7 @@ paths:
         Updates patient information. Partial update; missing fields are not required.
         **Who:** ADMIN, NURSE, DOCTOR, PHARMACY, CASHIER.
         **Preconditions:** patient must exist; caller must have permission to modify the patient.
-        **Side effects:** publishes `patient.updated.v1` event.
+        **Side effects:** writes a `patient.updated` outbox event in the same transaction. No compatible consumer is approved, so the event is `UNROUTED`.
       x-requirements: [FR-PAT-04, SRS-INT-23]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -275,15 +352,43 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/DependencyUnavailable' }
+    delete:
+      tags: [PatientService]
+      operationId: deletePatient
+      summary: Reject physical patient deletion
+      description: |
+        This compatibility route never deletes a patient. Patient records must be deactivated instead.
+        **Who:** authenticated staff; the request always fails with `ERR_DELETION_NOT_ALLOWED`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PatientId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '409':
+          description: Physical deletion is not allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                status: error
+                error:
+                  code: ERR_DELETION_NOT_ALLOWED
+                  message: Patients cannot be physically deleted.
+                  requestId: 48f4ec4d-a4be-48c7-8caa-e68ef8099419
+                  timestamp: '2026-03-03T08:20:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/PatientServices/{patientId}/deactivate:
     patch:
       tags: [PatientService]
       operationId: deactivatePatient
       summary: Deactivate a patient record
       description: |
         Marks a patient as deactivated. Cannot be undone without a formal reactivation workflow.
-        **Who:** ADMIN, NURSE, DOCTOR.
+        **Who:** ADMIN.
         **Preconditions:** patient must exist; caller must have permission to deactivate.
-        **Side effects:** publishes `patient.deactivated.v1` event; patient status becomes `deactivated`.
+        **Side effects:** writes a `patient.updated` outbox event with `changedFields: ["status"]`; no compatible consumer is approved, so the event is `UNROUTED`.
       x-requirements: [FR-PAT-05, SRS-INT-24]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -304,16 +409,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PatientSuccess'
-              example:
-                status: success
-                data:
-                  patientId: 'a1b2c3d4-e5f6-7890-1234-56789abcdef0'
-                  name: 'John Doe'
-                  status: 'deactivated'
-                  updatedAt: '2026-03-03T08:20:00.000Z'
-                meta:
-                  requestId: '48f4ec4d-a4be-48c7-8caa-e68ef8099419'
-                  timestamp: '2026-03-03T08:20:00.000Z'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -474,8 +569,7 @@ paths:
         Creates a new patient record for portal access. Requires minimal info; the staff will complete the rest.
         **Who:** PATIENT (self-service).
         **Preconditions:** caller must be authenticated via OTP or other patient auth method.
-        **Side effects:** publishes `patient.created.v1` event; triggers verification workflow.
-        In production, a configured notification sender is required for phone verification; otherwise this operation returns 503.
+        **Side effects:** writes a `patient.registered` outbox event. OTP delivery is disabled in all environments until provider/content approval; this operation returns 503 without creating patient or account state.
       x-requirements: [FR-PAT-10, SRS-INT-29]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -567,7 +661,7 @@ paths:
         Sends a one-time password to the patient's registered phone or email.
         **Who:** PATIENT.
         **Preconditions:** patient must have a verified phone/email.
-        In production, a configured notification sender is required; otherwise this operation returns 503.
+        OTP delivery is disabled in all environments until provider/content approval; this operation returns 503.
       x-requirements: [FR-PAT-11, SRS-INT-31]
       security: []  # Public endpoint
       requestBody:
@@ -604,7 +698,7 @@ paths:
         Verifies the OTP code sent to the patient. If valid, returns a JWT token for authenticated requests.
         **Who:** PATIENT.
         **Preconditions:** OTP code must match and be within validity period.
-        In production, a configured notification sender is required; otherwise this operation returns 503.
+        OTP delivery is disabled in all environments until provider/content approval; this operation returns 503.
       x-requirements: [FR-PAT-12, SRS-INT-32]
       security: []  # Public after OTP request
       requestBody:
@@ -781,7 +875,7 @@ paths:
         Updates the currently authenticated patient's profile.
         **Who:** PATIENT.
         **Preconditions:** caller must be the patient themselves.
-        In production, a configured notification sender is required before changing a phone number; otherwise the update returns 503 without changing the profile.
+        OTP delivery is disabled in all environments until provider/content approval; changing the phone number returns 503 without changing the profile.
       x-requirements: [FR-PAT-17, SRS-INT-37]
       security: [{ bearerAuth: [] }]
       parameters:
@@ -1102,6 +1196,91 @@ components:
         reason:
           type: string
           description: Reason for deactivation
+    OfflineRegistrationOperation:
+      type: object
+      required: [provisionalPatientId, idempotencyKey, createdAt, payload]
+      properties:
+        provisionalPatientId:
+          type: string
+          format: uuid
+        idempotencyKey:
+          type: string
+          minLength: 1
+        createdAt:
+          type: string
+          format: date-time
+        payload:
+          $ref: '#/components/schemas/CreatePatientServiceInput'
+    OfflineRegistrationSyncSuccess:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [results]
+          properties:
+            results:
+              type: object
+              additionalProperties:
+                oneOf:
+                  - $ref: '#/components/schemas/OfflineRegistrationAccepted'
+                  - $ref: '#/components/schemas/OfflineRegistrationConflict'
+                  - $ref: '#/components/schemas/OfflineRegistrationRejected'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    OfflineRegistrationAccepted:
+      type: object
+      required: [status, patientId, clinicId, replayed]
+      properties:
+        status:
+          type: string
+          enum: [ACCEPTED]
+        patientId:
+          type: string
+          format: uuid
+        clinicId:
+          type: string
+        replayed:
+          type: boolean
+    OfflineRegistrationConflict:
+      type: object
+      required: [status, replayed, candidates]
+      properties:
+        status:
+          type: string
+          enum: [CONFLICT]
+        replayed:
+          type: boolean
+          enum: [false]
+        candidates:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    OfflineRegistrationRejected:
+      type: object
+      required: [status, replayed, errors]
+      properties:
+        status:
+          type: string
+          enum: [REJECTED]
+        replayed:
+          type: boolean
+          enum: [false]
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
     PhotoUploadSuccess:
       type: object
       required: [status, data, meta]
@@ -1396,31 +1575,15 @@ components:
       properties:
         status:
           type: string
-          enum: [OK, READY, DEGRADED]
+          enum: [success]
         data:
           type: object
           required: [status, service]
           properties:
             status:
               type: string
-              enum: [OK, READY, DEGRADED]
-            service:
-              type: string
-            uptime:
-              type: number
-            version:
-              type: string
-            database:
-              type: string
-            providers:
-              type: object
-              properties:
-                sms:
-                  type: string
-                email:
-                  type: string
-                push:
-                  type: string
+              enum: [ok, ready]
+            service: { type: string, enum: [PatientService] }
         meta:
           $ref: '#/components/schemas/Meta'
   responses:

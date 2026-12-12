@@ -21,7 +21,7 @@ describe('Containerized platform contract tests', () => {
     assert.equal(pageRes.status, 200);
     assert.match(pageRes.headers.get('content-type') || '', /text\/html/);
     const html = await pageRes.text();
-    assert.match(html, /Clinic Care/);
+    assert.match(html, /ClinicCare/);
 
     const proxyRes = await fetch(`${FRONTEND_URL}/health`);
     assert.equal(proxyRes.status, 200);

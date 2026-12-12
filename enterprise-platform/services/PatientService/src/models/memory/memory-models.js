@@ -55,6 +55,7 @@ export function createMemoryModels(options = {}) {
     async insert(row) { state.outbox.push({ eventId: row.eventId ?? randomUUID(), status: 'PENDING', attempts: 0, ...structuredClone(row) }); },
     async pending(limit = 50) { return structuredClone(state.outbox.filter((row) => row.status === 'PENDING').slice(0, limit)); },
     async markPublished(id, at) { Object.assign(state.outbox.find((row) => row.eventId === id), { status: 'PUBLISHED', publishedAt: at }); },
+    async markUnrouted(id, reason) { Object.assign(state.outbox.find((row) => row.eventId === id), { status: 'UNROUTED', lastError: reason }); },
     async markFailed(id, attempts, lastError, dead) { Object.assign(state.outbox.find((row) => row.eventId === id), { attempts, lastError, status: dead ? 'DEAD' : 'PENDING' }); }
   };
   const offlineRegistration = {

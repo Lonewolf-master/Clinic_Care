@@ -3,6 +3,10 @@
 All notable changes to Reporting Service are documented here.
 
 ## [Unreleased]
+### Changed
+- Added summaries to all Reporting operations and documented health-probe behavior; no route or runtime behavior changed. Validation: all service OpenAPI YAML parsed and the platform contract suite passed.
+- Recorded the user-approved 2026-12-11 Reporting migration behavior: preserve local-only auto-migration and allow the current production bootstrap/migrator path. Clarified that the current production target is shared `clinic_care`, while long-term database ownership and production runtime verification remain open.
+
 ### Security
 - `exceljs` pins `unzipper@^0.10.11`, whose `<=0.12.3` line carries the high Zip Slip advisory `GHSA-2756-j7rr-9464`, and no fixed `exceljs` release exists yet. A package-level `overrides` entry now forces `unzipper@^0.12.5` (mirrored at the workspace root for the shared lock); `services/reporting-service/package-lock.json` was regenerated to match. No API or report-format change: the exceljs XLSX write/read round-trip and all service tests were re-verified.
 ### Added

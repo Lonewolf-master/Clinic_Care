@@ -65,7 +65,7 @@ export function toEnvelope(row) {
 }
 
 /** Results that mean "nowhere to send it", not "sending failed": park as UNROUTED instead of retrying. */
-const UNROUTED_REASONS = new Set(['NO_CONSUMER_URL', 'NOT_IMPLEMENTED']);
+const UNROUTED_REASONS = new Set(['NO_CONSUMER', 'NO_CONSUMER_URL']);
 
 export class OutboxDispatcher {
   constructor({

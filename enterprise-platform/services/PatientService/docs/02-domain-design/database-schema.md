@@ -10,7 +10,7 @@ Numbered SQL migrations in `migrations/` create and evolve the PostgreSQL schema
 | `clinic_id_counters` | Allocates yearly ClinicCare ID sequence. | Year primary key; counter constrained to 1–999,999. |
 | `patient_audit_history` | Before/after patient field values and change type. | Patient foreign key; append-only triggers reject UPDATE/DELETE/TRUNCATE. |
 | `access_audit_log` | Access/action outcomes and request context. | Append-only triggers reject UPDATE/DELETE/TRUNCATE. |
-| `outbox_events` | Transactional event delivery queue. | Status constrained to PENDING/PUBLISHED/DEAD; index on status and creation time. |
+| `outbox_events` | Transactional event delivery queue. | Status constrained to PENDING/PUBLISHED/DEAD/UNROUTED; index on status and creation time. |
 | `offline_registrations` | Idempotency mapping and previous sync result. | Provisional patient ID primary key; idempotency key unique. |
 
 ## `patient_auth_svc`

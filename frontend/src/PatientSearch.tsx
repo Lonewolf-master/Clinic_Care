@@ -50,6 +50,7 @@ const copy = {
     patientId: 'Patient ID',
     name: 'Patient name',
     status: 'Status',
+    openRecord: 'Open record',
     active: 'Active',
     inactive: 'Inactive',
     deactivated: 'Deactivated',
@@ -81,6 +82,7 @@ const copy = {
     patientId: 'Identifiant patient',
     name: 'Nom du patient',
     status: 'Statut',
+    openRecord: 'Ouvrir le dossier',
     active: 'Actif',
     inactive: 'Inactif',
     deactivated: 'Désactivé',
@@ -295,7 +297,7 @@ export function PatientSearchPage({
             <div className="admin-table-scroll">
               <table className="admin-users-table patient-search-results">
                 <thead>
-                  <tr><th>{text.patientId}</th><th>{text.name}</th><th>{text.status}</th></tr>
+                  <tr><th>{text.patientId}</th><th>{text.name}</th><th>{text.status}</th><th>{text.openRecord}</th></tr>
                 </thead>
                 <tbody>
                   {result.items.map((patient) => (
@@ -303,9 +305,10 @@ export function PatientSearchPage({
                       <td><code>{patient.patientId}</code></td>
                       <td><strong>{patient.name}</strong></td>
                       <td><span className={`status-pill status-${statusClass(patient.status)}`}>{statusLabel(patient.status)}</span></td>
+                      <td><Link to={`${backTo}?tab=patient-detail&patientId=${encodeURIComponent(patient.patientId)}`}>{text.openRecord}</Link></td>
                     </tr>
                   ))}
-                  {!result.items.length && <tr><td colSpan={3} className="admin-empty">{text.noResults}</td></tr>}
+                  {!result.items.length && <tr><td colSpan={4} className="admin-empty">{text.noResults}</td></tr>}
                 </tbody>
               </table>
             </div>

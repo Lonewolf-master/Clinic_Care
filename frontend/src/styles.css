@@ -4072,6 +4072,27 @@ a.portal-card:hover {
 .patient-search-results code{overflow-wrap:anywhere;color:#3c6559;font-size:12px}
 .patient-search-pagination{border-top:1px solid #edf1f1}
 .patient-search-empty{margin:0;padding:24px 22px;color:#728188;font-size:13px}
+.patient-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.patient-detail-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+.patient-detail-fields>div{min-width:0;padding:12px;border:1px solid #e1eae4;border-radius:9px}
+.patient-detail-fields dt{margin-bottom:6px;color:#728188;font-size:11px;font-weight:750;text-transform:uppercase}
+.patient-detail-fields dd{margin:0;color:#30493f;font-size:14px;overflow-wrap:anywhere}
+.patient-detail-photo{display:block;width:min(100%,320px);max-height:320px;object-fit:cover;border-radius:10px}
+.patient-photo-upload{display:grid;gap:8px;margin-top:16px}
+.patient-photo-upload label{display:grid;gap:7px;color:#3a4b52;font-size:13px;font-weight:700}
+.patient-barcode-result{display:grid;justify-items:start;gap:8px;margin-top:16px}
+.patient-barcode-result img{max-width:260px;max-height:260px;object-fit:contain}
+.patient-barcode-result code{overflow-wrap:anywhere}
+.report-export-panel{padding:22px}
+.report-export-panel form{align-items:end}
+.report-export-panel form>button{justify-self:start}
+.report-export-panel select,.report-export-panel input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #dce5e4;border-radius:9px;background:#fff;color:var(--ink)}
+.report-export-panel .identity-alert{grid-column:1/-1;margin:0}
+.identity-reset-result,.identity-reset-confirm{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:16px 0;padding:18px 22px}
+.identity-reset-result h2,.identity-reset-confirm h3{margin:0 0 8px;color:var(--deep);font-size:17px}
+.identity-reset-result p,.identity-reset-confirm p{margin:0 0 10px;color:#68777e;font-size:13px;line-height:1.55}
+.identity-reset-result code{display:inline-block;padding:8px 10px;border-radius:6px;background:#edf5f0;color:#30493f;font-size:15px;letter-spacing:.04em}
+.identity-reset-confirm .patient-registration-actions{padding:0}
 
 @media(max-width:600px){
   .patient-search-form{grid-template-columns:1fr;padding:18px}
@@ -4081,6 +4102,9 @@ a.portal-card:hover {
   .patient-search-results-summary{padding:14px 18px 8px}
   .patient-search-panel>.identity-alert,.patient-search-panel>.admin-loading{margin:12px 18px}
   .patient-search-pagination{padding:14px}
+  .patient-detail-grid,.patient-detail-fields{grid-template-columns:1fr}
+  .report-export-panel{padding:18px}
+  .identity-reset-result,.identity-reset-confirm{align-items:stretch;flex-direction:column}
 }
 
 .patient-registration-panel{padding:0}

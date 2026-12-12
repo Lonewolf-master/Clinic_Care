@@ -13,10 +13,15 @@ export function createHistoryService({ historyProvider, patientService }) {
       const requested = query.category ? [query.category] : allowed;
       if (requested.some((category) => !allowed.includes(category))) throw new AppError('ERR_FORBIDDEN', 'You may not view this history category.');
       const categories = ['ENCOUNTER', 'LAB_RESULT', 'PRESCRIPTION', 'PAYMENT'].filter((item) => requested.includes(item));
-      const results = await Promise.all(categories.map(async (category) => {
-        try { return { category, items: await historyProvider.getHistory(patientId, category) }; }
-        catch { return { category, items: null }; }
-      }));
+      const results = await Promise.all(categories.map(async (category) => ({
+        category,
+        items: await historyProvider.getHistory(patientId, category),
+      })));
+      for (const result of results) {
+        if (result.items !== null && !Array.isArray(result.items)) {
+          throw new TypeError(`History provider returned an invalid result for ${result.category}`);
+        }
+      }
       const unavailableCategories = results.filter((result) => result.items === null).map((result) => result.category);
       const items = results.flatMap((result) => result.items ?? []);
       items.sort((a, b) => (query.sort === 'asc' ? 1 : -1) * (new Date(a.occurredAt) - new Date(b.occurredAt)));

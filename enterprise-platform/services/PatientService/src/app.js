@@ -48,7 +48,7 @@ export function createApp(deps) {
     }
     next();
   });
-  app.use(healthRoutes);
+  app.use(healthRoutes({ readinessCheck: deps.readinessCheck, logger: deps.logger }));
 
   if (deps.config.apiDocsEnabled) {
     docsRoutes(app);

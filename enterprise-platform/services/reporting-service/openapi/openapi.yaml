@@ -20,6 +20,8 @@ paths:
     get:
       tags: [Health]
       operationId: getLiveness
+      summary: Check Reporting service liveness
+      description: Returns process liveness without checking database readiness.
       security: []
       responses:
         '200':
@@ -28,6 +30,8 @@ paths:
     get:
       tags: [Health]
       operationId: getReadiness
+      summary: Check Reporting database readiness
+      description: Checks Reporting database connectivity and required schema objects.
       responses:
         '200':
           description: Database and required Reporting schema are available.
@@ -37,6 +41,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getRoleScopedDashboard
+      summary: Read the role-scoped dashboard
       description: Returns a role-scoped dashboard and 7 or 30 day trends. Active queue is unavailable.
       x-requirement-ids: ['FRS:FR-RPT-01', 'SRS:FR-RPT-02']
       parameters:
@@ -57,6 +62,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getClinicalAttendance
+      summary: Read the clinical attendance report
       description: Aggregated completed encounter counts; new/returning patient distinction is unavailable.
       x-requirement-ids: ['FRS:FR-RPT-02']
       parameters:
@@ -90,6 +96,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getClinicalMorbidity
+      summary: Read the clinical morbidity report
       description: Aggregated ICD-10 diagnosis counts without patient identifiers. Not an approved MINSANTE submission.
       x-requirement-ids: ['FRS:FR-RPT-03', 'SRS:FR-RPT-03', BR-RPT-03]
       parameters:
@@ -118,6 +125,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getFinancialRevenue
+      summary: Read the financial revenue report
       description: Admin-only payment collections by tender. Billed gross, discounts, receivables, and department attribution are unavailable.
       x-requirement-ids: ['FRS:FR-RPT-04', 'FRS:FR-RPT-05', 'SRS:FR-RPT-04', BR-RPT-02, TC-RPT-003]
       parameters:
@@ -142,6 +150,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getLaboratoryTat
+      summary: Read the laboratory turnaround report
       description: Test counts, abnormal counts, and mean/median specimen-to-validation minutes.
       x-requirement-ids: ['FRS:FR-RPT-06', 'SRS:FR-RPT-05']
       parameters:
@@ -167,6 +176,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getPharmacyDispensing
+      summary: Read the pharmacy dispensing report
       description: Top dispensed medication quantities. Current stock, value, low stock, and expiry are unavailable.
       x-requirement-ids: ['FRS:FR-RPT-07', 'SRS:FR-RPT-05']
       parameters:
@@ -187,6 +197,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getQueueAndConsultationWaitTimes
+      summary: Read queue and consultation wait times
       description: Daily wait-time mean/p90 and consultation-duration mean. Department breakdown is unavailable.
       x-requirement-ids: ['FRS:FR-RPT-08']
       parameters:
@@ -207,6 +218,7 @@ paths:
     post:
       tags: [Export]
       operationId: exportReport
+      summary: Export a bounded report
       description: Exports one bounded tabular report and writes a local immutable export-audit row.
       x-requirement-ids: ['FRS:FR-RPT-09', 'FRS:FR-RPT-10', 'SRS:FR-RPT-06', 'SRS:FR-RPT-07', BR-RPT-05, TC-RPT-004]
       requestBody:

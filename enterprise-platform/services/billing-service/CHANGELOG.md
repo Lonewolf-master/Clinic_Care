@@ -4,6 +4,8 @@ All notable changes to Billing Service are documented here.
 
 ## [Unreleased]
 ### Fixed
+- Billing migration 001 is no longer packaged into the production PostgreSQL bootstrap or requested by local Compose. The migration remains proposed and must not be applied automatically or manually until formal review and approval; Billing readiness remains unavailable when the schema is absent. This preserves the user-approved migration hold.
+
 - Added a standalone `package-lock.json` so Docker builds install the same dependency versions every time; the Dockerfile now copies it and installs with `npm ci --omit=dev --ignore-scripts` instead of `npm install`. No API, schema or runtime configuration change.
 ### Security
 - Existing `GET /api/v1/billing/tariffs` (`listBillingTariffs`), `POST /api/v1/billing/tariffs` (`createBillingTariff`), `PATCH /api/v1/billing/tariffs/{serviceCode}` (`updateBillingTariff`), `GET /api/v1/billing/invoices` (`listBillingInvoices`), `GET /api/v1/billing/invoices/{id}` (`getBillingInvoice`), `POST /api/v1/billing/invoices/{id}/items` (`appendManualInvoiceItem`), and `POST /api/v1/billing/invoices/{id}/payments` (`recordInvoicePayment`) now apply the requested `BILLING_*` signed action veto before their unchanged role checks. Missing claims default to empty; API shape and invoice policy are unchanged (NFR-SEC-02).

@@ -24,7 +24,8 @@ npm run dev:gateway
 ```
 
 The API gateway runs at <http://localhost:8000>. Check that it is running at
-<http://localhost:8000/health>; the Swagger UI is at
+<http://localhost:8000/health/ready>; the liveness probe is at
+<http://localhost:8000/health/live>; the Swagger UI is at
 <http://localhost:8000/api-docs>.
 
 ### Frontend

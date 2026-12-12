@@ -30,6 +30,7 @@ OTP records have a purpose, expiry, attempt count, and consumed timestamp. Refre
 PENDING -- publish succeeds --> PUBLISHED
 PENDING -- publish fails ----> PENDING (retry)
 PENDING -- attempts exhausted -> DEAD
+PENDING -- no approved consumer -> UNROUTED
 ```
 
-The publisher uses at-least-once retry semantics. The current event adapter is in-process; durable external delivery and consumer idempotency remain deployment/integration responsibilities.
+The HTTP publisher uses at-least-once retry semantics for delivery failures. `UNROUTED` is terminal until an approved consumer route is configured; broker durability and consumer idempotency remain integration decisions.

@@ -79,6 +79,14 @@ export const STAFF_PORTALS: StaffPortal[] = [
         ],
       },
       {
+        id: 'patient-administration',
+        title: { en: 'Patient administration', fr: 'Administration des patients' },
+        description: { en: 'Perform the approved Admin-only patient record correction without opening clinical details.', fr: 'Effectuez la correction de dossier réservée à l’Admin sans consulter les détails cliniques.' },
+        actions: [
+          action('patient-deactivate', { en: 'Deactivate a patient record', fr: 'Désactiver un dossier patient' }, { en: 'Deactivate an obsolete patient record with a required reason. This Admin-only correction does not open patient details.', fr: 'Désactivez un dossier patient obsolète en indiquant un motif obligatoire. Cette correction réservée à l’Admin ne donne pas accès aux détails du patient.' }, 'patients', 'patch', '/api/v1/PatientServices/{patientId}/deactivate'),
+        ],
+      },
+      {
         id: 'clinic-overview',
         title: { en: 'Clinic overview', fr: 'Vue de la clinique' },
         description: { en: 'Check gateway availability and approved operational reports.', fr: 'Vérifiez la passerelle et les rapports opérationnels approuvés.' },
@@ -115,6 +123,8 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Review appointments and the current queue.', fr: 'Consultez les rendez-vous et la file actuelle.' },
         actions: [
           action('appointments', { en: 'Appointment calendar', fr: 'Calendrier des rendez-vous' }, { en: 'View appointments for a doctor or patient over a date range.', fr: 'Consultez les rendez-vous d’un médecin ou d’un patient sur une période.' }, 'appointments', 'get', '/api/v1/appointments'),
+          action('appointment-history', { en: 'Appointment history', fr: 'Historique du rendez-vous' }, { en: 'Review the recorded changes to an appointment.', fr: 'Consultez les changements enregistrés pour un rendez-vous.' }, 'appointments', 'get', '/api/v1/appointments/{id}/history'),
+          action('appointment-no-show', { en: 'Record a no-show', fr: 'Signaler une absence' }, { en: 'Record that a patient did not attend a scheduled appointment.', fr: 'Consignez l’absence d’un patient à un rendez-vous prévu.' }, 'appointments', 'put', '/api/v1/appointments/{id}/no-show'),
           action('queue', { en: 'Consultation queue', fr: 'File de consultation' }, { en: 'View the doctor’s queue for a clinic day.', fr: 'Consultez la file du médecin pour une journée.' }, 'appointments', 'get', '/api/v1/queue'),
         ],
       },
@@ -142,14 +152,27 @@ export const STAFF_PORTALS: StaffPortal[] = [
         actions: [
           action('encounter-open', { en: 'Open an encounter', fr: 'Ouvrir une rencontre' }, { en: 'Start a consultation encounter for a patient.', fr: 'Démarrez une rencontre de consultation pour un patient.' }, 'clinical', 'post', '/api/v1/encounters'),
           action('encounter-list', { en: 'Encounter list', fr: 'Liste des rencontres' }, { en: 'Review encounters over a date range.', fr: 'Consultez les rencontres sur une période.' }, 'clinical', 'get', '/api/v1/encounters'),
+          action('encounter-detail', { en: 'Encounter details', fr: 'Détails de la rencontre' }, { en: 'Review the authorized clinical record for one encounter.', fr: 'Consultez le dossier clinique autorisé d’une rencontre.' }, 'clinical', 'get', '/api/v1/encounters/{id}'),
+          action('icd10-search', { en: 'Search ICD-10', fr: 'Rechercher dans la CIM-10' }, { en: 'Find a diagnosis code before adding it to an encounter.', fr: 'Recherchez un code de diagnostic avant de l’ajouter à une rencontre.' }, 'clinical', 'get', '/api/v1/icd10/search'),
           action('encounter-soap', { en: 'Record SOAP notes', fr: 'Noter les observations SOAP' }, { en: 'Save subjective, objective, assessment and plan notes.', fr: 'Enregistrez les notes subjectives, objectives, évaluation et plan.' }, 'clinical', 'put', '/api/v1/encounters/{id}/soap'),
           action('encounter-vitals', { en: 'Record vitals', fr: 'Consigner les constantes' }, { en: 'Record the patient’s vital signs.', fr: 'Consignez les constantes vitales du patient.' }, 'clinical', 'post', '/api/v1/encounters/{id}/vitals'),
           action('encounter-diagnosis', { en: 'Add a diagnosis', fr: 'Ajouter un diagnostic' }, { en: 'Attach an ICD-10 diagnosis to the encounter.', fr: 'Associez un diagnostic CIM-10 à la rencontre.' }, 'clinical', 'post', '/api/v1/encounters/{id}/diagnoses'),
+          action('encounter-diagnosis-remove', { en: 'Remove a diagnosis', fr: 'Retirer un diagnostic' }, { en: 'Remove an authorized diagnosis from an encounter when correction is required.', fr: 'Retirez un diagnostic autorisé d’une rencontre lorsqu’une correction est nécessaire.' }, 'clinical', 'delete', '/api/v1/encounters/{id}/diagnoses/{diagnosisId}'),
           action('encounter-prescription', { en: 'Prescribe', fr: 'Prescrire' }, { en: 'Create a prescription from the encounter.', fr: 'Créez une prescription à partir de la rencontre.' }, 'clinical', 'post', '/api/v1/encounters/{id}/prescriptions'),
           action('lab-request', { en: 'Request a laboratory test', fr: 'Demander une analyse' }, { en: 'Create a test request from an authorized clinical encounter.', fr: 'Créez une demande d’analyse depuis une rencontre clinique autorisée.' }, 'clinical', 'post', '/api/v1/encounters/{id}/lab-requests'),
           action('encounter-referral', { en: 'Refer a patient', fr: 'Référer un patient' }, { en: 'Create a referral from the encounter.', fr: 'Créez une orientation à partir de la rencontre.' }, 'clinical', 'post', '/api/v1/encounters/{id}/referrals'),
           action('encounter-finalise', { en: 'Finalise the encounter', fr: 'Clôturer la rencontre' }, { en: 'Close the encounter for the record.', fr: 'Clôturez la rencontre pour le dossier.' }, 'clinical', 'post', '/api/v1/encounters/{id}/finalise'),
           action('encounter-unlock', { en: 'Unlock a finalised encounter', fr: 'Déverrouiller une rencontre clôturée' }, { en: 'Reopen a finalised encounter (administrators).', fr: 'Rouvrez une rencontre clôturée (administrateurs).' }, 'clinical', 'post', '/api/v1/encounters/{id}/unlock'),
+        ],
+      },
+      {
+        id: 'clinical-reports',
+        title: { en: 'Clinical reports', fr: 'Rapports cliniques' },
+        description: { en: 'Review authorized clinical reports and export a bounded report.', fr: 'Consultez les rapports cliniques autorisés et exportez un rapport délimité.' },
+        actions: [
+          action('clinical-attendance-report', { en: 'Clinical attendance', fr: 'Fréquentation clinique' }, { en: 'Review completed encounters and patient registrations.', fr: 'Consultez les rencontres terminées et les inscriptions de patients.' }, 'reporting', 'get', '/api/v1/reports/clinical/attendance'),
+          action('clinical-morbidity-report', { en: 'Clinical morbidity', fr: 'Morbidité clinique' }, { en: 'Review aggregate diagnosis counts for the selected period.', fr: 'Consultez les diagnostics agrégés pour la période choisie.' }, 'reporting', 'get', '/api/v1/reports/clinical/morbidity'),
+          action('report-export', { en: 'Export a report', fr: 'Exporter un rapport' }, { en: 'Download an authorized report for a selected date range.', fr: 'Téléchargez un rapport autorisé pour une période choisie.' }, 'reporting', 'post', '/api/v1/reports/export'),
         ],
       },
     ],
@@ -172,6 +195,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
         actions: [
           action('patient-search', { en: 'Search patient records', fr: 'Rechercher des dossiers patients' }, { en: 'Find a patient by the filters supported by the registry.', fr: 'Recherchez un patient avec les filtres du registre.' }, 'patients', 'get', '/api/v1/PatientServices'),
           action('patient-create', { en: 'Register a patient', fr: 'Enregistrer un patient' }, { en: 'Create a record using the patient-service contract.', fr: 'Créez un dossier selon le contrat du service patient.' }, 'patients', 'post', '/api/v1/PatientServices'),
+          action('offline-registration-sync', { en: 'Synchronize offline registrations', fr: 'Synchroniser les inscriptions hors ligne' }, { en: 'Submit an ordered batch of 1–100 idempotent registration operations as JSON. This manual form does not capture registrations offline or keep a local queue.', fr: 'Envoyez un lot ordonné de 1 à 100 opérations d’inscription idempotentes au format JSON. Ce formulaire manuel ne permet ni l’enregistrement hors ligne ni la conservation d’une file locale.' }, 'patients', 'post', '/api/v1/PatientServices/offline-registrations'),
         ],
       },
       {
@@ -180,6 +204,8 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Book visits, view schedules and check in scheduled patients.', fr: 'Planifiez les visites, consultez les horaires et enregistrez l’arrivée des patients.' },
         actions: [
           action('appointments', { en: 'Appointment calendar', fr: 'Calendrier des rendez-vous' }, { en: 'View scheduled clinic appointments.', fr: 'Consultez les rendez-vous planifiés.' }, 'appointments', 'get', '/api/v1/appointments'),
+          action('appointment-history', { en: 'Appointment history', fr: 'Historique du rendez-vous' }, { en: 'Review the recorded changes to an appointment.', fr: 'Consultez les changements enregistrés pour un rendez-vous.' }, 'appointments', 'get', '/api/v1/appointments/{id}/history'),
+          action('appointment-no-show', { en: 'Record a no-show', fr: 'Signaler une absence' }, { en: 'Record that a patient did not attend a scheduled appointment.', fr: 'Consignez l’absence d’un patient à un rendez-vous prévu.' }, 'appointments', 'put', '/api/v1/appointments/{id}/no-show'),
           action('book-appointment', { en: 'Book an appointment', fr: 'Planifier un rendez-vous' }, { en: 'Create an appointment using the available contract.', fr: 'Créez un rendez-vous selon le contrat disponible.' }, 'appointments', 'post', '/api/v1/appointments'),
           action('check-in', { en: 'Check in a patient', fr: 'Enregistrer l’arrivée' }, { en: 'Check a scheduled patient in to the queue.', fr: 'Enregistrez l’arrivée d’un patient planifié dans la file.' }, 'appointments', 'put', '/api/v1/appointments/{id}/checkin'),
           action('reschedule-appointment', { en: 'Reschedule an appointment', fr: 'Replanifier un rendez-vous' }, { en: 'Move an appointment to another date or slot.', fr: 'Déplacez un rendez-vous à une autre date ou plage horaire.' }, 'appointments', 'put', '/api/v1/appointments/{id}/reschedule'),
@@ -218,7 +244,11 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Review incoming requests and open an individual lab request.', fr: 'Consultez les nouvelles demandes et ouvrez un dossier d’analyse.' },
         actions: [
           action('lab-worklist', { en: 'Laboratory worklist', fr: 'Liste de travail du laboratoire' }, { en: 'View the laboratory request worklist.', fr: 'Consultez la liste des demandes du laboratoire.' }, 'laboratory', 'get', '/api/v1/lab-requests'),
+          action('lab-request-detail', { en: 'Lab request details', fr: 'Détails de la demande d’analyse' }, { en: 'Review one laboratory request and its current status.', fr: 'Consultez une demande d’analyse et son statut actuel.' }, 'laboratory', 'get', '/api/v1/lab-requests/{id}'),
+          action('lab-request-status', { en: 'Update request status', fr: 'Mettre à jour le statut' }, { en: 'Record a specimen or request status transition.', fr: 'Consignez une transition de statut de la demande ou du prélèvement.' }, 'laboratory', 'put', '/api/v1/lab-requests/{id}/status'),
           action('test-catalogue', { en: 'Test catalogue', fr: 'Catalogue des analyses' }, { en: 'Browse the configured laboratory test catalogue.', fr: 'Parcourez le catalogue des analyses configuré.' }, 'laboratory', 'get', '/api/v1/test-catalogue'),
+          action('test-detail', { en: 'Test details', fr: 'Détails de l’analyse' }, { en: 'Review one configured catalogue test.', fr: 'Consultez une analyse du catalogue.' }, 'laboratory', 'get', '/api/v1/test-catalogue/{id}'),
+          action('test-deactivate', { en: 'Deactivate a test', fr: 'Désactiver une analyse' }, { en: 'Deactivate a catalogue test that should no longer be ordered.', fr: 'Désactivez une analyse qui ne doit plus être prescrite.' }, 'laboratory', 'put', '/api/v1/test-catalogue/{id}/deactivate'),
         ],
       },
       {
@@ -229,6 +259,7 @@ export const STAFF_PORTALS: StaffPortal[] = [
           action('result-entry', { en: 'Enter a result', fr: 'Saisir un résultat' }, { en: 'Enter or correct results for a laboratory request.', fr: 'Saisissez ou corrigez les résultats d’une demande.' }, 'laboratory', 'put', '/api/v1/lab-requests/{id}/result'),
           action('result-validation', { en: 'Validate & release', fr: 'Valider et publier' }, { en: 'Validate a result before release.', fr: 'Validez un résultat avant sa publication.' }, 'laboratory', 'put', '/api/v1/lab-requests/{id}/validate'),
           action('result-report', { en: 'Result report', fr: 'Rapport de résultat' }, { en: 'Open the printable report for an authorized lab request.', fr: 'Ouvrez le rapport imprimable d’une demande autorisée.' }, 'laboratory', 'get', '/api/v1/lab-requests/{id}/report'),
+          action('lab-turnaround-report', { en: 'Laboratory turnaround', fr: 'Délais du laboratoire' }, { en: 'Review laboratory turnaround for the reporting period.', fr: 'Consultez les délais de traitement du laboratoire pour la période.' }, 'reporting', 'get', '/api/v1/reports/operations/lab-tat'),
         ],
       },
     ],
@@ -250,7 +281,9 @@ export const STAFF_PORTALS: StaffPortal[] = [
         description: { en: 'Review prescriptions and record dispensing actions.', fr: 'Consultez les ordonnances et consignez les délivrances.' },
         actions: [
           action('prescription-queue', { en: 'Prescription queue', fr: 'File des ordonnances' }, { en: 'View prescriptions waiting for pharmacy action.', fr: 'Consultez les ordonnances en attente de traitement.' }, 'pharmacy', 'get', '/api/v1/prescriptions'),
+          action('prescription-detail', { en: 'Prescription details', fr: 'Détails de l’ordonnance' }, { en: 'Review one prescription and its dispensing history.', fr: 'Consultez une ordonnance et son historique de délivrance.' }, 'pharmacy', 'get', '/api/v1/prescriptions/{id}'),
           action('dispense', { en: 'Dispense a prescription', fr: 'Délivrer une ordonnance' }, { en: 'Record dispensing for a selected prescription.', fr: 'Consignez la délivrance d’une ordonnance sélectionnée.' }, 'pharmacy', 'post', '/api/v1/prescriptions/{id}/dispense'),
+          action('prescription-cancel', { en: 'Cancel a prescription', fr: 'Annuler une ordonnance' }, { en: 'Cancel a prescription that has not been dispensed.', fr: 'Annulez une ordonnance qui n’a pas été délivrée.' }, 'pharmacy', 'post', '/api/v1/prescriptions/{id}/cancel'),
         ],
       },
       {
@@ -260,7 +293,13 @@ export const STAFF_PORTALS: StaffPortal[] = [
         actions: [
           action('inventory', { en: 'Stock overview', fr: 'Aperçu du stock' }, { en: 'View current quantity by medicine.', fr: 'Consultez la quantité actuelle par médicament.' }, 'pharmacy', 'get', '/api/v1/inventory'),
           action('formulary', { en: 'Medicine catalogue', fr: 'Catalogue des médicaments' }, { en: 'Search the medicine formulary.', fr: 'Recherchez dans le formulaire des médicaments.' }, 'pharmacy', 'get', '/api/v1/drugs'),
+          action('drug-categories', { en: 'Medicine categories', fr: 'Catégories de médicaments' }, { en: 'Review categories currently used in the formulary.', fr: 'Consultez les catégories utilisées dans le formulaire.' }, 'pharmacy', 'get', '/api/v1/drugs/categories'),
+          action('drug-detail', { en: 'Medicine details', fr: 'Détails du médicament' }, { en: 'Review one formulary medicine.', fr: 'Consultez un médicament du formulaire.' }, 'pharmacy', 'get', '/api/v1/drugs/{id}'),
+          action('drug-update', { en: 'Update medicine', fr: 'Mettre à jour le médicament' }, { en: 'Update authorized formulary fields such as the active state or low-stock threshold.', fr: 'Mettez à jour les champs autorisés du formulaire, comme l’état actif ou le seuil de stock faible.' }, 'pharmacy', 'patch', '/api/v1/drugs/{id}'),
           action('stock-receive', { en: 'Record a delivery', fr: 'Enregistrer une livraison' }, { en: 'Record received stock using the API contract.', fr: 'Consignez le stock reçu selon le contrat API.' }, 'pharmacy', 'post', '/api/v1/inventory/receive'),
+          action('stock-adjust', { en: 'Adjust stock', fr: 'Ajuster le stock' }, { en: 'Record an authorized stock correction or write-off.', fr: 'Consignez une correction de stock ou une mise au rebut autorisée.' }, 'pharmacy', 'post', '/api/v1/inventory/adjust'),
+          action('stock-movements', { en: 'Medicine movement history', fr: 'Historique des mouvements' }, { en: 'Review stock movements for one medicine.', fr: 'Consultez les mouvements de stock d’un médicament.' }, 'pharmacy', 'get', '/api/v1/inventory/{drugId}/movements'),
+          action('pharmacy-report', { en: 'Pharmacy dispensing report', fr: 'Rapport de délivrance pharmaceutique' }, { en: 'Review aggregate dispensing activity for the reporting period.', fr: 'Consultez l’activité agrégée de délivrance pour la période.' }, 'reporting', 'get', '/api/v1/reports/operations/pharmacy'),
         ],
       },
     ],

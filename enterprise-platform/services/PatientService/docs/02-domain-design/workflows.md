@@ -6,12 +6,12 @@
 2. Middleware verifies staff credentials; page routes additionally validate request origin.
 3. The service validates fields and searches for potential duplicate patients.
 4. If candidates exist, the caller must select an existing record, explicitly confirm a distinct new person, or receive a conflict. Merge/link is unavailable.
-5. In a transaction, PatientService allocates the yearly ClinicCare ID, inserts the patient, writes a `patient.registered` outbox event, and records the applicable access audit.
+5. In a transaction, PatientService allocates the yearly ClinicCare ID, inserts the patient, writes a `patient.registered` outbox event, and records the applicable access audit. With no approved consumer route, the event is later marked `UNROUTED`.
 6. The controller returns a role-filtered patient projection or redirects the browser to the patient detail page.
 
 ## Patient update and deactivation
 
-- Staff updates accept only permitted demographic/contact fields. A transaction writes the changed patient values, before/after history, and `patient.updated` event. A separate access audit records the operation.
+- Staff updates accept only permitted demographic/contact fields. A transaction writes the changed patient values, before/after history, and `patient.updated` event. A separate access audit records the operation. With no approved consumer route, the event is later marked `UNROUTED`.
 - Portal self-updates are limited to portal profile fields. Changing the primary phone requires the current password and marks the account unverified; portal phone verification must then be completed.
 - ADMIN deactivation changes ACTIVE to INACTIVE or DECEASED with a required reason. The record remains in the database and an audit-history row and update event are written.
 

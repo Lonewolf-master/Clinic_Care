@@ -15,9 +15,12 @@ export function createRoutes({ authenticate, internalToken }) {
     res.json(swaggerSpec);
   });
 
-  router.get('/health', (_req, res) => {
+  const health = (_req, res) => {
     res.json({ status: 'OK', service: 'notification-service' });
-  });
+  };
+  router.get('/health', health);
+  router.get('/health/live', health);
+  router.get('/health/ready', health);
 
   router.use('/api/v1/notifications', createNotificationRoutes({ authenticate }));
   router.use('/internal', createInternalRoutes({ internalToken }));

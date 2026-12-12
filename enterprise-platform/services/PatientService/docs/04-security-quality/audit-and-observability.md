@@ -15,7 +15,7 @@ Audit events include registration, duplicate decision, search/view, update, deac
 
 ## Outbox operations
 
-Outbox rows move through PENDING, PUBLISHED, or DEAD. Exhausted events are logged when dead-lettered. Monitor pending age/count, retry frequency, and dead-letter volume when deploying; external alerting and broker delivery are not configured in this repository.
+Outbox rows move through PENDING, PUBLISHED, DEAD, or UNROUTED. Exhausted events are logged when dead-lettered; unrouted events are warned and require an approved consumer before replay. Monitor pending age/count, retry frequency, unrouted volume, and dead-letter volume when deploying.
 
 ## Privacy and retention
 

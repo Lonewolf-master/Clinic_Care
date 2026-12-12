@@ -17,11 +17,35 @@ describe('history and outbox services', () => {
     }, { sub: '00000000-0000-4000-8000-000000000002', role: 'ADMIN' });
     const history = createHistoryService({
       patientService: deps.patientService,
-      historyProvider: { async getHistory(_id, category) { if (category === 'LAB_RESULT') throw new Error('downstream'); return [{ id: 'item', category, occurredAt: '2026-01-01T00:00:00Z', summary: 'Synthetic item' }]; } }
+      historyProvider: { async getHistory(_id, category) { if (category === 'LAB_RESULT') return null; return [{ id: 'item', category, occurredAt: '2026-01-01T00:00:00Z', summary: 'Synthetic item' }]; } }
     });
     await expect(history.get(patient.patientId, {}, { role: 'ADMIN' })).rejects.toMatchObject({ code: 'ERR_FORBIDDEN' });
     await expect(history.get(patient.patientId, { category: 'ENCOUNTER' }, { role: 'CASHIER' })).rejects.toMatchObject({ code: 'ERR_FORBIDDEN' });
     await expect(history.get(patient.patientId, {}, { role: 'DOCTOR' })).resolves.toMatchObject({ unavailableCategories: ['LAB_RESULT'] });
+  });
+
+  it('surfaces unexpected history-provider failures instead of treating them as empty history', async () => {
+    const { deps } = await buildTestApp();
+    const history = createHistoryService({
+      patientService: { async get() { return {}; }, async audit() {} },
+      historyProvider: { async getHistory() { throw new Error('provider failure'); } },
+    });
+    await expect(history.get('patient-id', {}, { role: 'DOCTOR' })).rejects.toThrow('provider failure');
+  });
+
+  it('marks events without an approved consumer UNROUTED rather than PUBLISHED', async () => {
+    const models = createMemoryModels();
+    const eventId = '00000000-0000-4000-8000-000000000011';
+    await models.outboxEvent.insert({ eventId, eventName: 'patient.registered', payload: { eventId, eventName: 'patient.registered' } });
+    const publisher = createOutboxPublisher({
+      outboxEvent: models.outboxEvent,
+      eventPublisher: { async publish() { return { delivered: false, reason: 'NO_CONSUMER' }; } },
+      config: { outboxMaxAttempts: 2, outboxPollMs: 1000 },
+      logger: { error() {}, warn() {} },
+    });
+    await publisher.drain();
+    expect(models.state.outbox[0]).toMatchObject({ status: 'UNROUTED', lastError: 'NO_CONSUMER' });
+    expect(await models.outboxEvent.pending()).toHaveLength(0);
   });
   it('publishes pending events and dead-letters a repeatedly failing event', async () => {
     const models = createMemoryModels();

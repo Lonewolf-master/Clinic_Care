@@ -53,15 +53,20 @@ describe('notification-service unit tests', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('GET /health and /api-docs.json return OK and OpenAPI spec without a token', async () => {
-    const healthRes = await fetch(`${baseUrl}/health`);
-    assert.equal(healthRes.status, 200);
-    assert.deepEqual(await healthRes.json(), { status: 'OK', service: 'notification-service' });
+  it('serves liveness and readiness probes and the canonical OpenAPI spec without a token', async () => {
+    for (const path of ['/health', '/health/live', '/health/ready']) {
+      const healthRes = await fetch(`${baseUrl}${path}`);
+      assert.equal(healthRes.status, 200);
+      assert.deepEqual(await healthRes.json(), { status: 'OK', service: 'notification-service' });
+    }
 
     const specRes = await fetch(`${baseUrl}/api-docs.json`);
     assert.equal(specRes.status, 200);
     const spec = await specRes.json();
     assert.equal(spec.openapi, '3.0.3');
+    assert.ok(spec.paths['/health/live']);
+    assert.ok(spec.paths['/health/ready']);
+    assert.equal(spec.paths['/api/v1/notifications'].post, undefined);
   });
 
   it('GET /api/v1/notifications lists notifications for ADMIN', async () => {
@@ -218,8 +223,23 @@ describe('POST /internal/events', () => {
   const adminList = async () => (await fetch(`${baseUrl}/api/v1/notifications`, { headers: bearer(await token()) })).json();
 
   it('records each supported event type once and shows it in the ADMIN list', async () => {
-    for (const eventType of ['lab.result.validated.v1', 'pharmacy.drug.dispensed.v1', 'pharmacy.stock.low.v1']) {
-      const body = envelope({ eventType, source: eventType.startsWith('lab') ? 'laboratory-svc' : 'pharmacy-svc' });
+    const eventTypes = [
+      'lab.result.validated.v1',
+      'pharmacy.drug.dispensed.v1',
+      'pharmacy.stock.low.v1',
+      'appointment.booked',
+      'appointment.rescheduled',
+      'appointment.cancelled',
+      'appointment.reminder_due',
+      'queue.called',
+    ];
+    for (const eventType of eventTypes) {
+      const source = eventType.startsWith('lab')
+        ? 'laboratory-svc'
+        : eventType.startsWith('pharmacy')
+          ? 'pharmacy-svc'
+          : 'appointment-svc';
+      const body = envelope({ eventType, source, data: { phone: '+237600000000' } });
       const res = await post(body);
       assert.equal(res.status, 202, eventType);
       const json = await res.json();
@@ -228,8 +248,11 @@ describe('POST /internal/events', () => {
       assert.equal(json.data.duplicate, false);
     }
     const list = await adminList();
-    assert.deepEqual(list.data.map((r) => r.eventType), ['lab.result.validated.v1', 'pharmacy.drug.dispensed.v1', 'pharmacy.stock.low.v1']);
-    assert.ok(list.data.every((r) => r.status === 'RECEIVED' && !('data' in r)));
+    assert.deepEqual(list.data.map((r) => r.eventType), eventTypes);
+    assert.ok(list.data.every((r) => r.status === 'RECEIVED'
+      && r.deliveryStatus === 'DISABLED'
+      && r.deliveryReason === 'PROVIDER_NOT_CONFIGURED'
+      && !('data' in r)));
   });
 
   it('acknowledges a repeated eventId without creating a second notification', async () => {

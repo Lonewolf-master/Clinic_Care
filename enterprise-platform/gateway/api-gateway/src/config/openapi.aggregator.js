@@ -75,7 +75,7 @@ function toGatewayPath(rawPath, service) {
   const base = service.swaggerServerUrl && service.swaggerServerUrl !== '/'
     ? service.swaggerServerUrl.replace(/\/$/, '')
     : '';
-  if (!base || rawPath.startsWith(base)) {
+  if (!base || rawPath === base || rawPath.startsWith(`${base}/`)) {
     return rawPath;
   }
   return `${base}${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`;
@@ -88,7 +88,7 @@ function isExposedViaGateway(gatewayPath, service) {
   return prefixes.some((prefix) => gatewayPath === prefix || gatewayPath.startsWith(`${prefix}/`));
 }
 
-async function buildUnifiedGatewaySpec(gatewayOpenApi, services) {
+async function buildUnifiedGatewaySpec(gatewayOpenApi, services, loadSpec = loadRawSpec) {
   const merged = {
     openapi: '3.0.3',
     info: {
@@ -122,7 +122,7 @@ async function buildUnifiedGatewaySpec(gatewayOpenApi, services) {
   }
 
   const loadedSpecs = await Promise.all(
-    services.map(async (service) => ({ service, spec: await loadRawSpec(service) }))
+    services.map(async (service) => ({ service, spec: await loadSpec(service) }))
   );
 
   for (const { service, spec } of loadedSpecs) {
@@ -156,6 +156,7 @@ async function buildUnifiedGatewaySpec(gatewayOpenApi, services) {
       const normalizedItem = {};
       for (const [key, value] of Object.entries(rewrittenItem)) {
         if (HTTP_METHODS.has(key) && value && typeof value === 'object') {
+          if (value['x-implementation-status'] === 'proposed') continue;
           const op = { ...value, tags: [moduleTag] };
           delete op.servers;
           normalizedItem[key] = op;
@@ -163,6 +164,8 @@ async function buildUnifiedGatewaySpec(gatewayOpenApi, services) {
           normalizedItem[key] = value;
         }
       }
+
+      if (!Object.keys(normalizedItem).some((key) => HTTP_METHODS.has(key))) continue;
 
       merged.paths[gatewayPath] = {
         ...(merged.paths[gatewayPath] || {}),
@@ -186,4 +189,6 @@ module.exports = {
   resolveTarget,
   fetchOpenApiSpec,
   buildUnifiedGatewaySpec,
+  toGatewayPath,
+  isExposedViaGateway,
 };

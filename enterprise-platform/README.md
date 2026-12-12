@@ -1,12 +1,38 @@
 # Enterprise Platform (Node.js + Express MVC Microservices)
 
 ## Quick Start
-1. Copy `.env.example` to `.env` and set local credentials and secrets. One `DATABASE_URL` is shared by every runtime service; one `DATABASE_MIGRATION_URL` is shared by all migration jobs. Local Compose uses `postgres` as the host, while `npm run dev:all` translates that host to `localhost:5433`. Production CI builds both URLs from the shared runtime/migration passwords and configured database name. One `INTERNAL_SERVICE_TOKEN` is shared by internal service calls; CI supplies it from `PROD_INTERNAL_SERVICE_TOKEN`.
-2. Run `npm install` at the root.
-3. Start the API Gateway and all backend microservices concurrently: `npm run dev:all`
-4. Open the unified Swagger UI at: `http://localhost:8000/api-docs/`
-5. Create a new microservice: `bash scripts/create-service.sh <service-name> <port>`
-   Example: `bash scripts/create-service.sh order-service 3001`
+1. From this directory, create a local environment file without overwriting an existing one:
+   `cp -n .env.example .env`
+2. Set non-placeholder local values in `.env`. Compose requires `INTERNAL_SERVICE_TOKEN` and `IDENTITY_INVITATION_BASE_URL`; the supplied local invitation URL is `http://localhost:8080/`. Keep secrets local and do not commit `.env`.
+3. Validate Compose interpolation without printing resolved secrets:
+   `docker compose --env-file .env config --quiet`
+4. Start the full backend stack and PostgreSQL:
+   `docker compose --env-file .env up --build`
+   The Gateway listens on `http://localhost:8000`; PostgreSQL is published on loopback port `5433`. The backend Compose file does not include the frontend.
+5. In a second terminal, start the frontend against that Gateway:
+   ```bash
+   cd ../frontend
+   npm ci
+   VITE_API_GATEWAY_URL=http://localhost:8000 npm run dev -- --host 127.0.0.1
+   ```
+   Open the Vite URL printed by the command (normally `http://localhost:5173`). The Gateway allows the local frontend origin.
+6. Open the unified Swagger UI at `http://localhost:8000/api-docs/`.
+
+The root `docker-compose.yml` is a separate frontend + standalone Gateway shell; it does not start these backend services or PostgreSQL. Do not start it alongside this full backend stack because both publish port 8000.
+
+For host-run backend development instead, start only the local database with
+`docker compose --env-file .env up -d postgres`, install workspace dependencies
+from this directory with `npm ci`, then run `npm run dev:all`.
+
+Create a new microservice with `bash scripts/create-service.sh <service-name> <port>`.
+Example: `bash scripts/create-service.sh order-service 3001`.
+
+`bash ../scripts/check-compose-config.sh` (from this directory) renders the
+root, enterprise-platform, and production Compose files using the checked-in
+local template and synthetic production values. It validates configuration
+only; it does not start containers. Pull requests run this check, and the
+production workflow also renders its generated production environment before
+deployment starts the remote stack.
 
 ## Running the Tests
 
@@ -16,12 +42,62 @@ Run every workspace test suite from this directory:
 npm test
 ```
 
-The database-backed suites (identity, appointment, clinical, laboratory and pharmacy) migrate their
-own test schema into a real PostgreSQL. They connect through `TEST_DATABASE_URL` when it is set and
-reachable (the CI workflows provide `postgres://clinic:clinic@127.0.0.1:5433/clinic_care`); when
-nothing listens there, the shared vitest setup in `shared/test-db` starts an embedded PostgreSQL 16
-server for the duration of the run and removes it again afterwards, so `npm test` needs no external
-database.
+With the local stack running, validate the gateway/service OpenAPI contract and run the container health checks:
+
+```bash
+npm run test:contract
+```
+
+The API contract test reports route-by-route alignment between Express handlers, service OpenAPI operations, gateway prefixes, and rewrite rules.
+
+The database-backed suites (identity, appointment, clinical, laboratory and pharmacy) use the
+reachable `TEST_DATABASE_URL`, or the local default
+`postgres://clinic:clinic@localhost:5433/clinic_care`. Their helpers recreate only their named
+`*_test` schemas. If no server accepts connections at the selected host and port, the shared
+Vitest setup in `shared/test-db` starts an embedded PostgreSQL 16 instance for the run and removes
+it afterwards. CI provides PostgreSQL on `127.0.0.1:5433`.
+
+Example explicit target:
+
+```bash
+TEST_DATABASE_URL=postgres://clinic:clinic@127.0.0.1:5433/clinic_care npm test
+```
+
+Use a disposable local test database when practical; never aim integration tests at production.
+The local Compose database creates `clinic_care` only, so create dedicated test databases before
+running either opt-in suite:
+
+```bash
+docker compose --env-file .env exec postgres createdb -U clinic clinic_care_patient_test
+docker compose --env-file .env exec postgres createdb -U clinic clinic_care_maternity_test
+
+PATIENT_SERVICE_TEST_DATABASE_URL=postgres://clinic:clinic@127.0.0.1:5433/clinic_care_patient_test \
+  npm --workspace=services/PatientService run test:integration
+MATERNITY_TEST_DATABASE_URL=postgres://clinic:clinic@127.0.0.1:5433/clinic_care_maternity_test \
+  npm --workspace=services/maternity-service test
+```
+
+PatientService refuses a database name without the `_test` suffix and drops/recreates its
+service schemas and `public.schema_migrations` inside that database. Maternity also requires the
+suffix and applies its schema migrations there. The Maternity integration test is skipped when
+its URL is unset. These suites do not automatically drop the test databases afterward; retain or
+remove only the explicitly named disposable databases.
+## Integration and provider status
+
+The presence of an adapter does not mean its credentials are configured or that
+external delivery has been verified.
+
+| Integration | Current implementation | Runtime boundary |
+|---|---|---|
+| Brevo email (Identity) | Identity invitation and password-reset code paths call Brevo when configured. | Requires an API key and sender address. Without them, invitations return a manual activation link and password-reset delivery fails as not configured. |
+| WhatsSMS SMS/WhatsApp (Identity) | Identity invitation and password-reset paths make HTTPS provider calls when configured. | Requires the provider secret; WhatsApp also requires an account ID. Provider acceptance is not proof of handset delivery. |
+| Invitation delivery URL (Identity) | Optional authenticated HTTPS adapter for invitation email handoff. | Requires a separately configured URL and a token of at least 32 bytes; unset by default. |
+| Patient photos | PatientService stores JPEG photos on local disk. The staff frontend also supports optional direct Cloudinary profile-image uploads. | Cloudinary requires `VITE_CLOUDINARY_CLOUD_NAME` and an unsigned upload preset. This optional frontend path is an external dependency, not a local backup. |
+| Patient OTP delivery and history | OTP delivery is deliberately disabled; history categories use an explicit unavailable provider until downstream contracts are approved. | Patient OTP and recovery return unavailable; no message is silently queued. |
+| Notification Service | Selected event intake is implemented, but records are in memory and delivery is `DISABLED`. | No SMS/email sender or durable notification store is active. Accepted events do not imply a message was sent. |
+| Appointment events | Appointment uses its HTTP outbox for the approved Notification topics. | Unsupported topics remain `UNROUTED`; no RabbitMQ/Redis broker is configured. |
+| Billing payments | No external payment gateway integration is implemented. | The Billing schema migration remains blocked pending formal approval; do not treat payment paths as available. |
+| Reporting projections | Reporting reads its own projection tables. | Upstream source events are not currently consumed; unavailable dimensions remain unavailable rather than being inferred. |
 
 
 
@@ -70,47 +146,24 @@ npm install
 
 ---
 
-## Step 3: Wire the Service into the API Gateway
+## Step 3: Register the Service with the API Gateway
 
-Because microservices are isolated from public traffic, you must register your new service in `gateway/api-gateway/` so clients can reach it and view its documentation in Swagger UI.
+The gateway builds proxy routes and Swagger entries from `gateway/api-gateway/src/config/services.json`; do not add per-service proxy code or Swagger dropdown entries. Register the target, raw OpenAPI location and bundled fallback, gateway-facing server prefix, and only the public route prefixes:
 
-### 1. Register Swagger Docs (`gateway/api-gateway/src/config/swagger.config.js`)
-Add your service's spec URL to the `urls` array so it appears in the Swagger UI dropdown:
-
-```javascript
-module.exports = {
-  explorer: true,
-  swaggerOptions: {
-    urls: [
-      { url: '/docs/order-service.json', name: 'Order Service' }, // <-- Add this line
-    ],
-  },
-};
+```json
+{
+  "slug": "order-service",
+  "target": "http://localhost:3001",
+  "openApiPath": "/docs/openapi.json",
+  "openApiFile": "../../../../services/order-service/openapi/openapi.yaml",
+  "swaggerServerUrl": "/api/v1",
+  "routePrefixes": ["/api/v1/orders"]
+}
 ```
 
-### 2. Add Proxy Routes (`gateway/api-gateway/src/routes/index.js`)
-Forward both the API endpoints and the raw OpenAPI JSON spec to your microservice's port:
+If the service's internal route differs from its public prefix, set `rewritePrefixFrom` and `rewritePrefixTo`. Keep health, documentation, and service-internal routes out of `routePrefixes`. Operations that are documented but not implemented must carry `x-implementation-status: proposed`; they are excluded from `/docs/all.json`.
 
-```javascript
-// Proxy Swagger OpenAPI JSON spec
-router.use(
-  '/docs/order-service.json',
-  createProxyMiddleware({
-    target: 'http://localhost:3001',
-    pathRewrite: { '^/docs/order-service.json': '/api-docs.json' },
-    changeOrigin: true,
-  })
-);
-
-// Proxy REST API endpoints
-router.use(
-  '/api/v1/orders',
-  createProxyMiddleware({
-    target: 'http://localhost:3001',
-    changeOrigin: true,
-  })
-);
-```
+Run `npm run test:contract` from `enterprise-platform` to check every route declaration against its OpenAPI operation and gateway prefix/rewrite configuration.
 
 ---
 
@@ -132,7 +185,7 @@ router.use(
 
 3. Verify your endpoints:
    - **Unified Swagger UI:** `http://localhost:8000/api-docs` (Select **Order Service** from the top-right dropdown)
-   - **Gateway Health Check:** `http://localhost:8000/health`
+   - **Gateway Health Check:** `http://localhost:8000/health/ready`
    - **Service Endpoint (via Gateway):** `GET http://localhost:8000/api/v1/orders`
 
 ---
