@@ -25,7 +25,6 @@ describe('history and outbox services', () => {
   });
 
   it('surfaces unexpected history-provider failures instead of treating them as empty history', async () => {
-    const { deps } = await buildTestApp();
     const history = createHistoryService({
       patientService: { async get() { return {}; }, async audit() {} },
       historyProvider: { async getHistory() { throw new Error('provider failure'); } },
