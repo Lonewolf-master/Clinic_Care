@@ -23,6 +23,13 @@ The root `docker-compose.yml` is a separate frontend + standalone Gateway shell;
 For host-run backend development instead, start only the local database with
 `docker compose --env-file .env up -d postgres`, install workspace dependencies
 from this directory with `npm ci`, then run `npm run dev:all`.
+The launcher strips the `GATEWAY_` prefix when forwarding settings to the
+Gateway. Ensure `.env` contains
+`GATEWAY_LABORATORY_SERVICE_URL=http://localhost:3004`; add it to existing
+host-run `.env` files created before this template update, then restart
+`npm run dev:all`. Without this target, the Gateway intentionally omits
+Laboratory routes and contract operations, even if LaboratoryService is
+running separately.
 
 Create a new microservice with `bash scripts/create-service.sh <service-name> <port>`.
 Example: `bash scripts/create-service.sh order-service 3001`.
