@@ -764,6 +764,37 @@ jobs:
           bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service patient-service api-gateway frontend caddy"
 
+      # Appointment, Pharmacy, Clinical, Laboratory and Reporting run after maternity. Without this step, a failure in
+      # any of them skipped "Start production stack" and left IdentityService and PatientService (stopped above) down,
+      # with no restore step (laboratory-service OD-LAB-013). The shared services start on their new images, as their
+      # migrations succeeded. So does every later service whose own migration succeeded. The failed service, and those
+      # whose migrations were skipped after it, keep their previous containers (if any) against their unchanged
+      # databases. The job still fails, and the release marker is kept so a rerun retries the deployment.
+      - name: Restore shared services after a later service migration failure
+        if: ${{ always() && steps.maternity_migration.outcome == 'success' && (contains(fromJSON('["failure","cancelled"]'), steps.appointment_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.pharmacy_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.clinical_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.laboratory_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.reporting_migration.outcome)) }}
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+          APPOINTMENT_MIGRATION: ${{ steps.appointment_migration.outcome }}
+          PHARMACY_MIGRATION: ${{ steps.pharmacy_migration.outcome }}
+          CLINICAL_MIGRATION: ${{ steps.clinical_migration.outcome }}
+          LABORATORY_MIGRATION: ${{ steps.laboratory_migration.outcome }}
+          REPORTING_MIGRATION: ${{ steps.reporting_migration.outcome }}
+        run: |
+          services="identity-service patient-service maternity-service"
+          [ "$APPOINTMENT_MIGRATION" = success ] && services="$services appointment-service"
+          [ "$PHARMACY_MIGRATION" = success ] && services="$services pharmacy-service"
+          [ "$CLINICAL_MIGRATION" = success ] && services="$services clinical-service"
+          [ "$LABORATORY_MIGRATION" = success ] && services="$services laboratory-service"
+          [ "$REPORTING_MIGRATION" = success ] && services="$services reporting-service"
+          services="$services api-gateway frontend caddy"
+          echo "Restoring: $services"
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait $services"
+          # The failed migration step already fails the job; this step only restores service.
+          echo "::error::A service migration after maternity-service failed; shared services were restored. Fix the migration and rerun the deployment."
+
       - name: Start production stack
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}

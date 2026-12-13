@@ -164,7 +164,7 @@ A new `workflow_dispatch` run can never bypass the check; only re-running the or
 
 A failure that never reached the deployment host needs no recovery route at all. If the run failed in the test job, image build, or registry login, rerun the failed jobs: at the tip of `main` that is an ordinary retry and the release check allows it without any exception. If `main` has advanced since that run, dispatch a fresh deployment of the newest commit instead, because the failed attempt never wrote a release marker and has nothing to resume.
 
-PatientService's state depends on where the run failed. After a **migration** failure it remains stopped, because recovery restarts only the shared services. After a **preparation** failure it may still be running, if the run failed before the stop step, or it may have been restarted by the restore step if the run had already stopped it. Check the state on the host before choosing a route:
+PatientService's state depends on where the run failed. After its **own** migration failure (or IdentityService's) it remains stopped, because recovery restarts only the shared services. After a later service's migration failure (maternity, Appointment, Pharmacy, Clinical, Laboratory or Reporting) a restore step starts it again on the new image, since its migration had succeeded. After a **preparation** failure it may still be running, if the run failed before the stop step, or it may have been restarted by the restore step if the run had already stopped it. Check the state on the host before choosing a route:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps --status running -q patient-service
