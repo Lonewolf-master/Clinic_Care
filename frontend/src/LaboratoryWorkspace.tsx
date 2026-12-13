@@ -100,6 +100,9 @@ const copy = {
     identityUnavailable: 'Patient details could not be loaded. Check the specimen against the patient ID and the request form.',
     identityCheck: 'I have checked the specimen label against this patient’s name and date of birth',
     identityNeeded: 'Confirm the patient identity check first.',
+    identityCheckFallback: 'Patient details are unavailable: I have checked the specimen label against the patient ID and the request form',
+    identityLoading: 'Wait for the patient identity to load before recording receipt.',
+    resultChanged: 'The result was changed by someone else since you opened it. It has been reloaded: review it again before saving or releasing.',
     // receive
     receiveTitle: 'Receive the specimen', receiveHint: 'The receipt time is recorded by the server when you save.',
     specimenType: 'Specimen type', specimenTypeHint: 'Leave empty to use the test’s specimen type.',
@@ -131,6 +134,8 @@ const copy = {
     // cancel
     cancelTitle: 'Cancel this request', cancelBody: 'Cancellation is final. The reason is recorded.',
     reason: 'Reason', cancel: 'Cancel request', cancelled201: 'Lab request cancelled.',
+    confirmCancelTitle: 'Cancel this lab request?', confirmCancelBody: 'Cancellation is final: the request cannot be reopened, and the doctor must order the test again if it is still needed.',
+    confirmCancel: 'Confirm cancellation', keepRequest: 'Keep the request',
     required: 'Required',
     // catalogue
     search: 'Search by name or code', showInactive: 'Show withdrawn tests',
@@ -187,6 +192,9 @@ const copy = {
     identityUnavailable: 'Les informations du patient n’ont pas pu être chargées. Vérifiez le prélèvement avec l’identifiant patient et le bon de demande.',
     identityCheck: 'J’ai vérifié l’étiquette du prélèvement avec le nom et la date de naissance de ce patient',
     identityNeeded: 'Confirmez d’abord la vérification de l’identité du patient.',
+    identityCheckFallback: 'Informations patient indisponibles : j’ai vérifié l’étiquette du prélèvement avec l’identifiant patient et le bon de demande',
+    identityLoading: 'Attendez le chargement de l’identité du patient avant d’enregistrer la réception.',
+    resultChanged: 'Le résultat a été modifié par quelqu’un d’autre depuis son ouverture. Il a été rechargé : relisez-le avant d’enregistrer ou de publier.',
     receiveTitle: 'Réceptionner le prélèvement', receiveHint: 'L’heure de réception est enregistrée par le serveur.',
     specimenType: 'Type de prélèvement', specimenTypeHint: 'Laissez vide pour utiliser le prélèvement de l’analyse.',
     collectedAt: 'Prélevé le (facultatif)', collectedFuture: 'L’heure de prélèvement ne peut pas être dans le futur.',
@@ -212,6 +220,8 @@ const copy = {
     reportFrame: 'Rapport de résultat',
     cancelTitle: 'Annuler cette demande', cancelBody: 'L’annulation est définitive. Le motif est enregistré.',
     reason: 'Motif', cancel: 'Annuler la demande', cancelled201: 'Demande d’analyse annulée.',
+    confirmCancelTitle: 'Annuler cette demande d’analyse ?', confirmCancelBody: 'L’annulation est définitive : la demande ne peut pas être rouverte, et le médecin doit prescrire de nouveau l’analyse si elle reste nécessaire.',
+    confirmCancel: 'Confirmer l’annulation', keepRequest: 'Garder la demande',
     required: 'Obligatoire',
     search: 'Rechercher par nom ou code', showInactive: 'Afficher les analyses retirées',
     code: 'Code', name: 'Nom', tat: 'Délai', minutes: (n: number) => `${n} min`, active: 'Active', withdrawn: 'Retirée',
@@ -341,6 +351,9 @@ async function fetchReport(labRequestId: string, text: Copy, language: Language)
   }
   return response.text();
 }
+
+/** 409 ERR_CONFLICT: the result changed after it was displayed (reviewed-revision precondition). */
+const isResultConflict = (failure: ApiFailure) => failure.status === 409 && failure.code === 'ERR_CONFLICT';
 
 function failureOf(error: unknown, text: Copy): ApiFailure {
   if (error instanceof LaboratoryRequestError) return error.failure;
@@ -569,6 +582,7 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState('');
+  const [conflict, setConflict] = useState('');
   const [correcting, setCorrecting] = useState(false);
 
   useEffect(() => {
@@ -582,7 +596,16 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
 
   function changed(message: string) {
     setCorrecting(false);
+    setConflict('');
     setNotice(message);
+    setRefresh((value) => value + 1);
+  }
+
+  /** Someone else changed the result: reload it and make the user review it afresh (forms reset by key). */
+  function reloadAfterConflict() {
+    setCorrecting(false);
+    setNotice('');
+    setConflict(text.resultChanged);
     setRefresh((value) => value + 1);
   }
 
@@ -611,6 +634,7 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
           )}
         </dl>
         {notice && <Alert kind="success">{notice}</Alert>}
+        {conflict && <Alert kind="warning">{conflict}</Alert>}
         {error && <Alert kind="error">{error}</Alert>}
       </section>
 
@@ -634,11 +658,11 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
         </section>
       )}
 
-          {request.status === 'REQUESTED' && can.progress && <ReceiveForm text={text} language={language} request={request} onDone={changed} />}
+          {request.status === 'REQUESTED' && can.progress && <ReceiveForm text={text} language={language} request={request} identity={identity} onDone={changed} />}
       {request.status === 'SPECIMEN_RECEIVED' && can.progress && <StartProcessing text={text} language={language} request={request} onDone={changed} />}
-      {request.status === 'RESULT_PENDING_VALIDATION' && can.validate && <ValidateForm text={text} language={language} request={request} onDone={changed} />}
+      {request.status === 'RESULT_PENDING_VALIDATION' && can.validate && <ValidateForm key={request.resultEnteredAt ?? ''} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict} />}
       {RESULT_OPEN.has(request.status) && can.result && (request.status !== 'RESULT_PENDING_VALIDATION' || correcting) && (
-        <ResultForm key={`${request.status}-${request.resultEnteredAt ?? ''}`} text={text} language={language} request={request} onDone={changed}
+        <ResultForm key={`${request.status}-${request.resultEnteredAt ?? ''}`} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict}
           onClose={request.status === 'RESULT_PENDING_VALIDATION' ? () => setCorrecting(false) : undefined} />
       )}
       {request.status === 'RESULT_PENDING_VALIDATION' && can.result && !correcting && (
@@ -658,9 +682,13 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
   );
 }
 
-function ReceiveForm({ text, language, request, onDone }: {
-  text: Copy; language: Language; request: LabRequest; onDone: (message: string) => void;
+function ReceiveForm({ text, language, request, identity, onDone }: {
+  text: Copy; language: Language; request: LabRequest; identity: PatientIdentity | null | 'failed'; onDone: (message: string) => void;
 }) {
+  // The attestation matches the check actually possible: name and date of birth when the patient loaded, otherwise the
+  // documented fallback (patient ID and request form). Receipt waits while the identity is still loading.
+  const fallback = identity === 'failed';
+  const loadingIdentity = identity === null;
   const [specimenType, setSpecimenType] = useState('');
   const [collectedAt, setCollectedAt] = useState('');
   const [localError, setLocalError] = useState('');
@@ -672,6 +700,7 @@ function ReceiveForm({ text, language, request, onDone }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     // Wrong-patient specimens are a known lab safety risk: receipt needs an explicit label check.
+    if (loadingIdentity) { setIdentityError(text.identityLoading); return; }
     if (!identityChecked) { setIdentityError(text.identityNeeded); return; }
     setIdentityError('');
     const body: Record<string, unknown> = { status: 'SPECIMEN_RECEIVED' };
@@ -718,14 +747,14 @@ function ReceiveForm({ text, language, request, onDone }: {
             </label>
           </div>
           <label className="maternity-check clinical-check lab-identity-check">
-            <input type="checkbox" checked={identityChecked} aria-invalid={Boolean(identityError)}
+            <input type="checkbox" checked={identityChecked} disabled={loadingIdentity} aria-invalid={Boolean(identityError)}
               onChange={(event) => { setIdentityChecked(event.target.checked); setIdentityError(''); }} />
-            <span>{text.identityCheck}</span>
+            <span>{fallback ? text.identityCheckFallback : text.identityCheck}</span>
           </label>
-          <FieldError message={identityError} />
+          <FieldError message={identityError || (loadingIdentity ? text.identityLoading : undefined)} />
         </section>
         <div className="patient-registration-actions">
-          <button type="submit" className="button button-primary">{saving ? text.saving : text.receive}</button>
+          <button type="submit" className="button button-primary" disabled={loadingIdentity}>{saving ? text.saving : text.receive}</button>
         </div>
       </fieldset>
     </form>
@@ -767,8 +796,8 @@ function StartProcessing({ text, language, request, onDone }: {
  * INT-LAB-03 with SRS-ERR-06: an out-of-range numeric value comes back as `saved: false` with a warning and nothing is
  * stored; the technician confirms and resubmits with `outOfRangeAcknowledged: true`. Any edit withdraws the confirmation.
  */
-function ResultForm({ text, language, request, onDone, onClose }: {
-  text: Copy; language: Language; request: LabRequest; onDone: (message: string) => void; onClose?: () => void;
+function ResultForm({ text, language, request, onDone, onConflict, onClose }: {
+  text: Copy; language: Language; request: LabRequest; onDone: (message: string) => void; onConflict: () => void; onClose?: () => void;
 }) {
   const correcting = request.status === 'RESULT_PENDING_VALIDATION';
   const [form, setForm] = useState({
@@ -803,6 +832,8 @@ function ResultForm({ text, language, request, onDone, onClose }: {
     if (url) body.resultFileUrl = url;
     if (form.resultNotes.trim()) body.resultNotes = form.resultNotes.trim();
     if (warning && acknowledged) body.outOfRangeAcknowledged = true;
+    // The service saves only over the revision this form was opened on, so a stale form never overwrites a newer result.
+    body.expectedResultEnteredAt = request.resultEnteredAt ?? null;
     setSaving(true);
     setFailure(null);
     try {
@@ -815,7 +846,9 @@ function ResultForm({ text, language, request, onDone, onClose }: {
       setWarning(null);
       onDone(text.resultSaved);
     } catch (error) {
-      setFailure(failureOf(error, text));
+      const failed = failureOf(error, text);
+      if (isResultConflict(failed)) onConflict();
+      else setFailure(failed);
     } finally {
       setSaving(false);
     }
@@ -876,8 +909,8 @@ function ResultForm({ text, language, request, onDone, onClose }: {
   );
 }
 
-function ValidateForm({ text, language, request, onDone }: {
-  text: Copy; language: Language; request: LabRequest; onDone: (message: string) => void;
+function ValidateForm({ text, language, request, onDone, onConflict }: {
+  text: Copy; language: Language; request: LabRequest; onDone: (message: string) => void; onConflict: () => void;
 }) {
   const [notes, setNotes] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -891,11 +924,14 @@ function ValidateForm({ text, language, request, onDone }: {
     setFailure(null);
     try {
       await callLabApi(`/api/v1/lab-requests/${encodeURIComponent(request.labRequestId)}/validate`, text, language, {
-        method: 'PUT', body: notes.trim() ? { validationNotes: notes.trim() } : {},
+        // Reviewed-revision precondition: only the result shown above can be released.
+        method: 'PUT', body: { ...(notes.trim() ? { validationNotes: notes.trim() } : {}), expectedResultEnteredAt: request.resultEnteredAt ?? null },
       });
       onDone(text.validated201);
     } catch (error) {
-      setFailure(failureOf(error, text));
+      const failed = failureOf(error, text);
+      if (isResultConflict(failed)) onConflict();
+      else setFailure(failed);
     } finally {
       setSaving(false);
     }
@@ -974,13 +1010,19 @@ function CancelForm({ text, language, labRequestId, onDone }: {
 }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
+  const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  /** First submit asks for confirmation (cancellation is terminal); only "Confirm cancellation" sends it. */
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!reason.trim()) { setError(text.required); return; }
     setError('');
+    setConfirming(true);
+  }
+
+  async function confirm() {
     setSaving(true);
     setFailure(null);
     try {
@@ -989,6 +1031,7 @@ function CancelForm({ text, language, labRequestId, onDone }: {
       });
       onDone(text.cancelled201);
     } catch (submitError) {
+      setConfirming(false);
       setFailure(failureOf(submitError, text));
     } finally {
       setSaving(false);
@@ -1004,13 +1047,25 @@ function CancelForm({ text, language, labRequestId, onDone }: {
           <p className="patient-search-hint">{text.cancelBody}</p>
           <label className="maternity-wide">
             <span>{text.reason} · {text.required}</span>
-            <textarea rows={2} maxLength={500} value={reason} aria-invalid={Boolean(error || failure?.fields.cancellationReason)}
+            <textarea rows={2} maxLength={500} value={reason} readOnly={confirming} aria-invalid={Boolean(error || failure?.fields.cancellationReason)}
               onChange={(event) => setReason(event.target.value)} />
             <FieldError message={error || failure?.fields.cancellationReason} />
           </label>
+          {confirming && (
+            <div className="lab-out-of-range" role="alertdialog" aria-label={text.confirmCancelTitle}>
+              <Alert kind="warning"><strong>{text.confirmCancelTitle}</strong><br />{text.confirmCancelBody}</Alert>
+            </div>
+          )}
         </section>
         <div className="patient-registration-actions">
-          <button type="submit" className="button button-danger-quiet">{saving ? text.saving : text.cancel}</button>
+          {confirming ? (
+            <>
+              <button type="button" className="button button-secondary" onClick={() => setConfirming(false)}>{text.keepRequest}</button>
+              <button type="button" className="button button-danger-quiet" onClick={confirm}>{saving ? text.saving : text.confirmCancel}</button>
+            </>
+          ) : (
+            <button type="submit" className="button button-danger-quiet">{text.cancel}</button>
+          )}
         </div>
       </fieldset>
     </form>

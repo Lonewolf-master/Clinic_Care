@@ -21,6 +21,7 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
   testName: 'Haemoglobin', testCode: 'HB', urgency: 'STAT', status: 'REQUESTED', requestedAt: '2026-12-12T08:00:00.000Z',
   specimenReceivedAt: null, ...overrides,
 });
+const ENTERED_AT = '2026-12-13T09:40:00.123Z';
 const request = (overrides: Record<string, unknown> = {}) => ({
   ...summary(), referenceRange: { low: 11.5, high: 16.5, unit: 'g/dL' }, specimenType: 'Blood',
   clinicalNotes: 'Pale, tired', resultValue: null, resultFileUrl: null, resultNotes: null, resultFlag: null, ...overrides,
@@ -161,6 +162,23 @@ describe('request lifecycle', () => {
     const panel = screen.getByRole('region', { name: 'Patient identity' });
     expect(panel.textContent).toMatch(/Patient details could not be loaded/);
     expect(panel.textContent).toContain(PATIENT_ID);
+    // The attestation names the fallback check actually possible, not name and date of birth.
+    expect(screen.queryByLabelText(/name and date of birth/)).toBeNull();
+    expect(screen.getByLabelText(/against the patient ID and the request form/)).toBeTruthy();
+  });
+
+  it('does not allow receipt while the patient identity is still loading', async () => {
+    fetchMock
+      .mockResolvedValueOnce(page([summary()]))
+      .mockResolvedValueOnce(ok({ patientId: PATIENT_ID, firstName: 'Awa', lastName: 'Diallo' }))
+      .mockReturnValueOnce(new Promise<Response>(() => {}))
+      .mockResolvedValueOnce(ok(request()));
+    renderPage('worklist');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText('Pale, tired');
+    expect(screen.getByRole('button', { name: 'Record specimen receipt' })).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText(/I have checked the specimen label/)).toHaveProperty('disabled', true);
+    expect(screen.getByText('Wait for the patient identity to load before recording receipt.')).toBeTruthy();
   });
 
   it('rejects a collection time in the future', async () => {
@@ -181,7 +199,7 @@ describe('request lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save result' }));
     expect(await screen.findByText('This result is outside the reference range')).toBeTruthy();
     expect(screen.getByText(/Nothing was saved yet/)).toBeTruthy();
-    expect(call(4).body).toEqual({ resultValue: '21 g/dL' });
+    expect(call(4).body).toEqual({ resultValue: '21 g/dL', expectedResultEnteredAt: null });
     const save = screen.getByRole('button', { name: 'Save the confirmed result' });
     expect(save).toHaveProperty('disabled', true);
 
@@ -191,7 +209,7 @@ describe('request lifecycle', () => {
       .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '21 g/dL', resultFlag: 'CRITICAL_HIGH' })));
     fireEvent.click(save);
     expect(await screen.findByText('Result saved. It now awaits validation.')).toBeTruthy();
-    expect(call(5).body).toEqual({ resultValue: '21 g/dL', outOfRangeAcknowledged: true });
+    expect(call(5).body).toEqual({ resultValue: '21 g/dL', outOfRangeAcknowledged: true, expectedResultEnteredAt: null });
     expect(await screen.findByText('Critically high')).toBeTruthy();
   });
 
@@ -217,7 +235,7 @@ describe('request lifecycle', () => {
   });
 
   it('validates only after the final-release confirmation', async () => {
-    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFlag: 'NORMAL' }));
+    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFlag: 'NORMAL', resultEnteredAt: ENTERED_AT }));
     const validate = screen.getByRole('button', { name: 'Validate and release' });
     expect(validate).toHaveProperty('disabled', true);
     // Correction stays folded away behind its own button until it is needed.
@@ -233,10 +251,40 @@ describe('request lifecycle', () => {
       .mockResolvedValueOnce(ok(request({ status: 'AVAILABLE', resultValue: '13.5 g/dL', validationNotes: 'Reviewed.' })));
     fireEvent.click(validate);
     expect(await screen.findByText('Result validated and released to the doctor.')).toBeTruthy();
-    expect(call(4)).toMatchObject({ method: 'PUT', body: { validationNotes: 'Reviewed.' } });
+    expect(call(4)).toMatchObject({ method: 'PUT', body: { validationNotes: 'Reviewed.', expectedResultEnteredAt: ENTERED_AT } });
     expect(call(4).url.pathname).toBe(`/api/v1/lab-requests/${REQUEST_ID}/validate`);
     expect(await screen.findByRole('button', { name: 'Open report' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull();
+  });
+
+  it('reloads and asks for a fresh review when the result changed before release', async () => {
+    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultEnteredAt: ENTERED_AT }));
+    fireEvent.click(screen.getByLabelText('I have reviewed this result and want to release it'));
+    const newer = '2026-12-13T09:45:00.000Z';
+    fetchMock
+      .mockResolvedValueOnce(fail(409, 'ERR_CONFLICT', 'changed', { reason: 'RESULT_CHANGED' }))
+      .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '14.1 g/dL', resultEnteredAt: newer })));
+    fireEvent.click(screen.getByRole('button', { name: 'Validate and release' }));
+    expect(await screen.findByText(/changed by someone else since you opened it/)).toBeTruthy();
+    expect(await screen.findByText('14.1 g/dL')).toBeTruthy();
+    // The confirmation is withdrawn: the new value must be reviewed before it can be released.
+    expect(screen.getByLabelText('I have reviewed this result and want to release it')).toHaveProperty('checked', false);
+    expect(screen.getByRole('button', { name: 'Validate and release' })).toHaveProperty('disabled', true);
+    expect(screen.queryByText('Result validated and released to the doctor.')).toBeNull();
+  });
+
+  it('sends the displayed revision with a correction and reloads on conflict', async () => {
+    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf', resultEnteredAt: ENTERED_AT }));
+    fireEvent.click(screen.getByRole('button', { name: 'Correct the result' }));
+    fireEvent.change(screen.getByLabelText(/Lab notes/), { target: { value: 'Notes only' } });
+    fetchMock
+      .mockResolvedValueOnce(fail(409, 'ERR_CONFLICT', 'changed', { reason: 'RESULT_CHANGED' }))
+      .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r2.pdf', resultEnteredAt: '2026-12-13T09:45:00.000Z' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Save result' }));
+    expect(await screen.findByText(/changed by someone else since you opened it/)).toBeTruthy();
+    expect(call(4).body).toMatchObject({ resultNotes: 'Notes only', expectedResultEnteredAt: ENTERED_AT });
+    expect(await screen.findByText('https://files.example/r2.pdf')).toBeTruthy();
+    expect(screen.queryByLabelText(/Result value/)).toBeNull();
   });
 
   it('shows the report in a frame that cannot run scripts', async () => {
@@ -259,6 +307,13 @@ describe('request lifecycle', () => {
       .mockResolvedValueOnce(ok(request({ status: 'CANCELLED', cancellationReason: 'Duplicate order' })));
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Duplicate order' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    // Cancellation is terminal: nothing is sent until it is confirmed, and "Keep the request" backs out.
+    expect(screen.getByText('Cancel this lab request?')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the request' }));
+    expect(screen.queryByText('Cancel this lab request?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
     expect(await screen.findByText('Lab request cancelled.')).toBeTruthy();
     expect(call(4).body).toEqual({ status: 'CANCELLED', cancellationReason: 'Duplicate order' });
     expect(await screen.findByText(/Duplicate order/)).toBeTruthy();

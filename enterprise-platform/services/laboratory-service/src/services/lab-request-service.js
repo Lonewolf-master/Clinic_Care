@@ -117,6 +117,20 @@ export async function updateStatus({ pool, config }, id, input, actor) {
   });
 }
 
+/**
+ * Reviewed-revision precondition (result entry, correction and validation). `expected` is the resultEnteredAt the
+ * caller displayed: undefined skips the check, null means "no result yet". Compared at millisecond precision, the
+ * precision the API returns, while the row is locked FOR UPDATE, so the write applies only to the revision reviewed.
+ */
+function assertResultRevision(row, expected) {
+  if (expected === undefined) return;
+  const current = row.result_entered_at ? new Date(row.result_entered_at).getTime() : null;
+  const wanted = expected === null ? null : expected.getTime();
+  if (current !== wanted) {
+    throw new AppError(409, 'ERR_CONFLICT', 'RESULT_CHANGED', { details: { reason: 'RESULT_CHANGED', status: row.status } });
+  }
+}
+
 const rangeOf = (row) => ({
   low: row.ref_range_low === null ? null : Number(row.ref_range_low),
   high: row.ref_range_high === null ? null : Number(row.ref_range_high),
@@ -138,6 +152,7 @@ export async function enterResult({ pool, config }, id, input, actor) {
     if (!['SPECIMEN_RECEIVED', 'IN_PROGRESS', 'RESULT_PENDING_VALIDATION'].includes(row.status)) {
       throw businessRule('RESULT_NOT_EDITABLE', { params: { status: row.status }, details: { rule: 'SM-LAB-01', status: row.status } });
     }
+    assertResultRevision(row, input.expectedResultEnteredAt);
     const range = rangeOf(row);
     const flag = classifyResult(input.resultValue, range);
     if (isOutOfRange(flag) && !input.outOfRangeAcknowledged) {
@@ -187,6 +202,7 @@ export async function validateResult({ pool, config }, id, input, actor) {
     if (row.status !== 'RESULT_PENDING_VALIDATION') {
       throw businessRule('NOT_PENDING_VALIDATION', { params: { status: row.status }, details: { rule: 'SRS-BRL-04', status: row.status } });
     }
+    assertResultRevision(row, input.expectedResultEnteredAt);
     const validated = await updateLabRequest(client, id, {
       status: 'VALIDATED', validatedBy: actor.userId, validatedAt: NOW,
       validationNotes: encryptPhi(config.phiKey, input.validationNotes ?? null),

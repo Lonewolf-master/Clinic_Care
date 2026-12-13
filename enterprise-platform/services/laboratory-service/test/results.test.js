@@ -158,6 +158,51 @@ describe('validation and release (INT-LAB-04, FR-LAB-04, SRS-BRL-04)', () => {
   });
 });
 
+describe('reviewed-revision precondition (expectedResultEnteredAt)', () => {
+  it('validation releases only the revision the validator reviewed', async () => {
+    const { id } = await readyRequest();
+    const first = (await enter(id, { resultValue: '13.5 g/dL' })).body.data;
+    // Another technician corrects the result after the validator opened it.
+    const corrected = (await enter(id, { resultValue: '14.1 g/dL', expectedResultEnteredAt: first.resultEnteredAt })).body.data;
+    expect(corrected.resultEnteredAt).not.toBe(first.resultEnteredAt);
+
+    const stale = await validate(id, { expectedResultEnteredAt: first.resultEnteredAt });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatchObject({ code: 'ERR_CONFLICT', details: { reason: 'RESULT_CHANGED' } });
+    expect(JSON.stringify(stale.body)).not.toContain('14.1');
+    expect((await raw(id)).status).toBe('RESULT_PENDING_VALIDATION');
+    expect(await outbox(pool, 'lab.result.validated.v1')).toHaveLength(0);
+
+    const fresh = await validate(id, { expectedResultEnteredAt: corrected.resultEnteredAt });
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.data).toMatchObject({ status: 'AVAILABLE', resultValue: '14.1 g/dL' });
+  });
+
+  it('a stale correction is refused instead of overwriting a newer one', async () => {
+    const { id } = await readyRequest();
+    const first = (await enter(id, { resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf' })).body.data;
+    expect((await enter(id, { resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r2.pdf', expectedResultEnteredAt: first.resultEnteredAt }, reviewer)).status).toBe(200);
+    const stale = await enter(id, { resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf', resultNotes: 'Notes only', expectedResultEnteredAt: first.resultEnteredAt });
+    expect(stale.status).toBe(409);
+    expect((await lab.get(`/api/v1/lab-requests/${id}`)).body.data.resultFileUrl).toBe('https://files.example/r2.pdf');
+  });
+
+  it('a first entry expecting no result is refused once someone else entered one', async () => {
+    const { id } = await readyRequest();
+    expect((await enter(id, { resultValue: '13.5 g/dL', expectedResultEnteredAt: null })).status).toBe(200);
+    expect((await enter(id, { resultValue: '12.0 g/dL', expectedResultEnteredAt: null }, reviewer)).status).toBe(409);
+  });
+
+  it('is optional, and a malformed value is a validation error', async () => {
+    const { id } = await readyRequest();
+    expect((await enter(id, { resultValue: '13.5 g/dL' })).status).toBe(200);
+    const bad = await validate(id, { expectedResultEnteredAt: 'yesterday' });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.fields.map((f) => f.field)).toContain('expectedResultEnteredAt');
+    expect((await validate(id, {})).status).toBe(200);
+  });
+});
+
 describe('printable report (FR-LAB-05)', () => {
   it('HTML report of a released result, escaped, not cached, audited', async () => {
     const { id, evt } = await readyRequest();
