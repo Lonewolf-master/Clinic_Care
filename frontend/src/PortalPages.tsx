@@ -7,6 +7,7 @@ import { PatientSearchPage } from './PatientSearch';
 import { PatientDetailPage } from './PatientDetail';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
+import { PHARMACY_PERMISSIONS, PharmacyPage, type PharmacyMode } from './PharmacyWorkspace';
 import { CLINICAL_PERMISSIONS, ClinicalPage, type ClinicalMode, type ClinicalSection } from './ClinicalWorkspace';
 import { LABORATORY_PERMISSIONS, LaboratoryPage, type LabStatus, type LaboratoryMode } from './LaboratoryWorkspace';
 import { ActionWorkflowPage } from './ActionWorkflow';
@@ -140,6 +141,22 @@ const LAB_TABS: Record<string, { mode: LaboratoryMode; status?: LabStatus }> = {
   'test-deactivate': { mode: 'catalogue' },
 };
 
+/** Pharmacy portal actions served by the pharmacy workspace (the pharmacy report stays on the generic form). */
+const PHARMACY_TABS: Record<string, PharmacyMode> = {
+  'prescription-queue': 'queue',
+  'prescription-detail': 'queue',
+  dispense: 'queue',
+  'prescription-cancel': 'queue',
+  inventory: 'stock',
+  'stock-receive': 'stock',
+  'stock-adjust': 'stock',
+  'stock-movements': 'stock',
+  formulary: 'formulary',
+  'drug-categories': 'formulary',
+  'drug-detail': 'formulary',
+  'drug-update': 'formulary',
+};
+
 function requiredPermission(action: PortalAction): string | string[] | null {
   const endpoint = action.endpoint;
   if (!endpoint) return null;
@@ -183,10 +200,11 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return LABORATORY_PERMISSIONS.view;
   }
   if (moduleId === 'pharmacy') {
-    if (path.endsWith('/dispense')) return 'DISPENSE';
-    if (path.endsWith('/cancel') && path.includes('/prescriptions/')) return 'CANCEL_PRESCRIPTION';
+    // Prescription and stock steps are taken from the queue or the stock list, so each also needs the read code.
+    if (path.endsWith('/dispense')) return [PHARMACY_PERMISSIONS.dispense, PHARMACY_PERMISSIONS.viewPrescriptions];
+    if (path.endsWith('/cancel') && path.includes('/prescriptions/')) return [PHARMACY_PERMISSIONS.cancel, PHARMACY_PERMISSIONS.viewPrescriptions];
     if (path.includes('/prescriptions')) return 'VIEW_PRESCRIPTIONS';
-    if (path.endsWith('/receive') || path.endsWith('/adjust')) return 'RECORD_STOCK_MOVEMENT';
+    if (path.endsWith('/receive') || path.endsWith('/adjust')) return [PHARMACY_PERMISSIONS.recordMovement, PHARMACY_PERMISSIONS.viewInventory];
     if (path.includes('/inventory')) return 'VIEW_INVENTORY';
     if (path.startsWith('/api/v1/drugs')) return method === 'get' ? 'VIEW_FORMULARY' : 'MANAGE_FORMULARY';
     return 'VIEW_FORMULARY';
@@ -387,11 +405,31 @@ export function PortalWorkspacePage({
     );
   }
 
+  const pharmacyTab = searchParams.get('tab');
+  if (portal.id === 'pharmacy' && pharmacyTab && PHARMACY_TABS[pharmacyTab]) {
+    const pharmacyAction = area.actions.find((item) => item.id === pharmacyTab);
+    const allowed = pharmacyAction !== undefined
+      && isActionAllowed(pharmacyAction, permissions)
+      && actionState(pharmacyAction, operations, contractAvailable) !== 'unavailable';
+    if (!allowed) return <PortalNotFound language={language} />;
+    return (
+      <PharmacyPage
+        key={pharmacyTab}
+        language={language}
+        mode={PHARMACY_TABS[pharmacyTab]}
+        permissions={permissions}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
   const workflowActionId = searchParams.get('tab') === 'workflow' ? searchParams.get('action') : null;
   // Laboratory actions always use the laboratory workspace, which sends the reviewed-revision precondition and the
   // identity, release and cancellation confirmations. The generic form would fill those preconditions with example
   // values and skip the confirmations, so a typed ?tab=workflow address is sent to the workspace instead.
-  if (workflowActionId && LAB_TABS[workflowActionId]) {
+  // Pharmacy actions likewise use their workspace: it carries the patient-identity check before dispensing and the
+  // cancellation and withdrawal confirmations that the generic form would skip.
+  if (workflowActionId && (LAB_TABS[workflowActionId] || (portal.id === 'pharmacy' && PHARMACY_TABS[workflowActionId]))) {
     return <Navigate replace to={`/portals/${portal.id}/work/${area.id}?tab=${encodeURIComponent(workflowActionId)}`} />;
   }
   if (workflowActionId) {
@@ -462,7 +500,7 @@ export function PortalWorkspacePage({
               ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
               : item.id === 'billing-workspace'
                 ? '/billing'
-              : MATERNITY_TABS[item.id] || CLINICAL_TABS[item.id] || LAB_TABS[item.id]
+              : MATERNITY_TABS[item.id] || CLINICAL_TABS[item.id] || LAB_TABS[item.id] || (portal.id === 'pharmacy' && PHARMACY_TABS[item.id])
               ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
               : operation
               ? `/portals/${portal.id}/work/${area.id}?tab=workflow&action=${encodeURIComponent(item.id)}`
