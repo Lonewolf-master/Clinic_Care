@@ -5284,3 +5284,43 @@ a.portal-card:hover {
     min-height: 420px;
   }
 }
+
+/* Pharmacy workspace (reuses the laboratory workspace layout) */
+.pharmacy-workspace .pharmacy-tag {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.pharmacy-workspace .pharmacy-dispense-lines {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+/* One prescribed medicine: a quiet card, so several open items stay easy to tell apart. */
+.pharmacy-workspace .pharmacy-dispense-line {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.pharmacy-workspace .pharmacy-result-lines {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  font-weight: 500;
+}
+
+.pharmacy-workspace .pharmacy-change-in {
+  color: var(--attention-success);
+  font-weight: 700;
+}
+
+.pharmacy-workspace .pharmacy-change-out {
+  color: var(--attention-danger);
+  font-weight: 700;
+}
