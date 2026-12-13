@@ -764,6 +764,50 @@ jobs:
           bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
             "cd '${VM_DIR}' && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait identity-service patient-service api-gateway frontend caddy"
 
+      # Appointment, Pharmacy, Clinical, Laboratory and Reporting run after maternity. Without this step, a failure in
+      # any of them skipped "Start production stack" and left IdentityService and PatientService (stopped above) down
+      # (laboratory-service OD-LAB-013). This step:
+      # - STOPS the service whose migration failed. Its migration may have committed some files (each file is its own
+      #   transaction), and Reporting's migrator fails when its append-only integrity triggers are missing, so the old
+      #   container is not trusted to serve against the resulting schema. Its routes fail until an operator verifies
+      #   the schema and starts it, or a fixed release deploys (PatientService runbook, "After a later service
+      #   migration failure").
+      # - starts the shared services and every later service whose migration succeeded, on their new images;
+      # - leaves services whose migrations were skipped after the failure on their previous containers: their
+      #   databases were not touched.
+      # The job still fails and the release marker is kept. PatientService is running again, so only a re-run while
+      # this commit is still the tip of main can resume the release; otherwise deploy the newest main.
+      - name: Restore shared services after a later service migration failure
+        if: ${{ always() && steps.maternity_migration.outcome == 'success' && (contains(fromJSON('["failure","cancelled"]'), steps.appointment_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.pharmacy_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.clinical_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.laboratory_migration.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.reporting_migration.outcome)) }}
+        env:
+          VM_HOST: ${{ secrets.PROD_HOST }}
+          VM_USER: ${{ secrets.PROD_USER }}
+          VM_DIR: ${{ vars.PROD_APP_DIR || 'clinic-care-prod' }}
+          APPOINTMENT_MIGRATION: ${{ steps.appointment_migration.outcome }}
+          PHARMACY_MIGRATION: ${{ steps.pharmacy_migration.outcome }}
+          CLINICAL_MIGRATION: ${{ steps.clinical_migration.outcome }}
+          LABORATORY_MIGRATION: ${{ steps.laboratory_migration.outcome }}
+          REPORTING_MIGRATION: ${{ steps.reporting_migration.outcome }}
+        run: |
+          services="identity-service patient-service maternity-service"
+          failed=""
+          for pair in appointment-service:"$APPOINTMENT_MIGRATION" pharmacy-service:"$PHARMACY_MIGRATION" \
+                      clinical-service:"$CLINICAL_MIGRATION" laboratory-service:"$LABORATORY_MIGRATION" \
+                      reporting-service:"$REPORTING_MIGRATION"; do
+            case "${pair#*:}" in
+              success) services="$services ${pair%%:*}" ;;
+              failure|cancelled) failed="$failed ${pair%%:*}" ;;
+            esac
+          done
+          services="$services api-gateway frontend caddy"
+          echo "Stopping (migration failed):$failed"
+          echo "Restoring: $services"
+          # Stop first, so the failed service never serves between the restore and an operator's check.
+          bash scripts/deploy/remote-retry.sh ssh -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "cd '${VM_DIR}' && set -e && docker compose -f docker-compose.prod.yml stop$failed && { docker rm -f caddy 2>/dev/null || true; } && docker compose -f docker-compose.prod.yml up -d --wait $services"
+          # The failed migration step already fails the job; this step only restores service.
+          echo "::error::Migration failed for:$failed. That service is stopped; shared services were restored. Verify its schema before starting it (PatientService runbook, 'After a later service migration failure')."
+
       - name: Start production stack
         env:
           VM_HOST: ${{ secrets.PROD_HOST }}

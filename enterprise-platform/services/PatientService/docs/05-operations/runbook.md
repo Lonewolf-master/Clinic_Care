@@ -164,7 +164,7 @@ A new `workflow_dispatch` run can never bypass the check; only re-running the or
 
 A failure that never reached the deployment host needs no recovery route at all. If the run failed in the test job, image build, or registry login, rerun the failed jobs: at the tip of `main` that is an ordinary retry and the release check allows it without any exception. If `main` has advanced since that run, dispatch a fresh deployment of the newest commit instead, because the failed attempt never wrote a release marker and has nothing to resume.
 
-PatientService's state depends on where the run failed. After a **migration** failure it remains stopped, because recovery restarts only the shared services. After a **preparation** failure it may still be running, if the run failed before the stop step, or it may have been restarted by the restore step if the run had already stopped it. Check the state on the host before choosing a route:
+PatientService's state depends on where the run failed. After its **own** migration failure (or IdentityService's) it remains stopped, because recovery restarts only the shared services. After a later service's migration failure (maternity, Appointment, Pharmacy, Clinical, Laboratory or Reporting) a restore step starts it again on the new image, since its migration had succeeded; see [After a later service migration failure](#after-a-later-service-migration-failure) for the retry rules that follow. After a **preparation** failure it may still be running, if the run failed before the stop step, or it may have been restarted by the restore step if the run had already stopped it. Check the state on the host before choosing a route:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps --status running -q patient-service
@@ -180,6 +180,27 @@ SELECT to_regclass('patient_svc.patients') IS NOT NULL AS has_patient_svc,
 ```
 
 Replace the sample relations with real ones from the release if they differ. Start the service only when `has_patient_svc`, `has_patient_auth_svc`, and `migration_005_applied` are all true. Images are tagged with their release SHA, so the rule is: the interrupted release's own image is allowed, and any later release's image is allowed if it was built for the new schema names; images from releases that predate migration 005 are not allowed, because they still query `patient_db` and `patient_auth_db`. If `migration_005_applied` is false, 005 rolled back: complete [Production cutover and recovery for migration 005](migrations.md#production-cutover-and-recovery-for-migration-005) before starting any image, because the old schema names are still in place and a new-schema image will fail. Record the manual start and the verification output in the incident log. Do not leave PatientService stopped without an owner and a ticket.
+
+### After a later service migration failure
+
+This applies when the Appointment, Pharmacy, Clinical, Laboratory or Reporting migration fails or is cancelled after IdentityService, PatientService and maternity-service have migrated. The step "Restore shared services after a later service migration failure" then:
+
+- **stops the service whose migration failed.** Each migration file commits on its own, so a failure can leave some files applied. Reporting's migrator also fails when its append-only integrity triggers are missing or disabled. The previous container is therefore not trusted to serve against the resulting schema, and that service's routes fail until it is checked.
+- **starts** IdentityService, PatientService, maternity-service, every later service whose migration succeeded, the Gateway, the frontend and Caddy, on the new release's images.
+- **leaves** services whose migrations were skipped after the failure on their previous containers. Their databases were not touched.
+
+The run still fails and the release marker is kept. **Retry rules:** PatientService is running again, so the re-run guard above refuses a re-run of this commit once it is no longer the tip of `main`, even though the marker matches. This is the same as after a maternity-service failure.
+
+- **If the commit is still the tip of `main`:** fix the cause (for example, restore a missing Reporting trigger) and re-run the failed jobs.
+- **Otherwise:** fix the cause on `main` and deploy the newest `main` commit. Its migrations re-run, and each runner skips the files already recorded.
+
+**Starting the stopped service without a new deployment** is for when the fault is outside the release (for example, a database outage during the migration):
+
+1. Check which files are recorded: `SELECT name FROM <service schema>.schema_migrations ORDER BY name;` (Reporting: `public.reporting_schema_migrations`). Compare them with the release's `migrations/` folder.
+2. If **every** file is recorded, the new image matches the schema. Start it with `docker compose -f docker-compose.prod.yml up -d --wait <service>`.
+3. If some are missing, do not start the old image against a partly migrated schema. Re-run that service's migrator (`docker compose --profile migrations -f docker-compose.prod.yml run --rm --no-deps <service>-migrator`), and start the service only after it succeeds.
+4. For Reporting, start it only after its migrator succeeds: the migrator verifies the append-only triggers, and the service must not serve reports without them.
+5. Record the check and the start in the incident log.
 
 Production PatientService staff API requests validate the signed access token locally and ask IdentityService to confirm its current account state on every request. There is no revocation cache: an account deactivation is enforced on the next request, while an in-flight request may complete. If IdentityService cannot be reached, staff API requests fail with HTTP 503. The deployment uses GitHub secret `PROD_INTERNAL_SERVICE_TOKEN` as the shared `INTERNAL_SERVICE_TOKEN` for IdentityService and PatientService; set it to 32 random bytes encoded as 64 hexadecimal characters.
 
