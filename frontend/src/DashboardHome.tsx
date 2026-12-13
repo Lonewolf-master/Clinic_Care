@@ -94,7 +94,9 @@ export const HOME_MODULES: ModuleCardDef[] = [
     icon: <Glyph><rect x="3" y="9" width="18" height="7.5" rx="3.75" transform="rotate(-40 12 12)" /><path d="M9.2 8.1l5.6 5.6" /></Glyph>,
     name: { en: 'Pharmacy', fr: 'Pharmacie' },
     description: { en: 'Manage prescriptions, inventory and dispensing', fr: 'Gérez prescriptions, inventaire et dispensation' },
-    access: { anyOf: ['VIEW_FORMULARY', 'VIEW_PRESCRIPTIONS', 'DISPENSE', 'MANAGE_FORMULARY', 'VIEW_INVENTORY', 'RECORD_STOCK_MOVEMENT', 'CANCEL_PRESCRIPTION'] },
+    // VIEW_FORMULARY alone does not open the Pharmacy card: doctors hold it only to search medicines while prescribing
+    // in the clinical workspace (approved 2026-12-13). Pharmacy staff and Admins still match on their other codes.
+    access: { anyOf: ['VIEW_PRESCRIPTIONS', 'DISPENSE', 'MANAGE_FORMULARY', 'VIEW_INVENTORY', 'RECORD_STOCK_MOVEMENT', 'CANCEL_PRESCRIPTION'] },
     to: '/portals/pharmacy/work/dispensing',
   },
   {

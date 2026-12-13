@@ -36,9 +36,9 @@ Token validation steps:
 |------|---------------------|
 | `PHARMACY` | View pending prescriptions; dispense prescriptions; view inventory; receive stock |
 | `ADMIN` | All PHARMACY operations + add/update/deactivate drugs; set low-stock thresholds |
-| `DOCTOR` | None (prescriptions arrive via event bus, not direct API) |
+| `DOCTOR` | Read the formulary only (`VIEW_FORMULARY`: search, categories, one drug) to prescribe by name (OD-PHA-008, approved 2026-12-13). Prescriptions still arrive via the event bus, not a direct API call. |
 
-**No cross-role delegation.** A `DOCTOR` cannot call Pharmacy API endpoints.
+**No cross-role delegation.** Apart from formulary read, a `DOCTOR` cannot call Pharmacy API endpoints: no prescriptions queue, dispensing, inventory, stock movements or formulary changes.
 
 After JWT verification, an action must be present in the signed `permissions` array when that optional claim exists; a signed action code in `deniedPermissions` also vetoes it. Both return `403` before the existing role check. Missing `permissions` preserves role-based behavior; missing `deniedPermissions` is an empty deny list. Role mappings and prescription/inventory object policies are unchanged.
 

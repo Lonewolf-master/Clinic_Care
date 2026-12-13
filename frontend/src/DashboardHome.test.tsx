@@ -33,6 +33,16 @@ describe('unified dynamic portal dashboard', () => {
     expect(screen.queryByText('Administration')).toBeNull();
   });
 
+  it('does not show the Pharmacy card to a doctor who can read the formulary only to prescribe', () => {
+    const user = baseUser({ profiles: ['DOCTOR'], permissions: ['VIEW_ENCOUNTER', 'CREATE_PRESCRIPTION', 'VIEW_FORMULARY'] });
+    render(<MemoryRouter><DashboardHome user={user} language="en" /></MemoryRouter>);
+    expect(screen.queryByText('Pharmacy')).toBeNull();
+    cleanup();
+    const pharmacist = baseUser({ profiles: ['PHARMACY'], permissions: ['VIEW_FORMULARY', 'VIEW_PRESCRIPTIONS', 'DISPENSE'] });
+    render(<MemoryRouter><DashboardHome user={pharmacist} language="en" /></MemoryRouter>);
+    expect(screen.getAllByText('Pharmacy').length).toBeGreaterThan(0);
+  });
+
   it('denied permissions remove access even when granted', () => {
     const user = baseUser({
       permissions: ['VIEW_FORMULARY', 'DISPENSE'],

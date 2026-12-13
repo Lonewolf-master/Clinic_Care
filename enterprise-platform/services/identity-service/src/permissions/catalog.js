@@ -42,7 +42,8 @@ export const PERMISSIONS = Object.freeze([
   ['VIEW_PRESCRIPTIONS', 'pharmacy', ['PHARMACY', 'ADMIN']],
   ['DISPENSE', 'pharmacy', ['PHARMACY']],
   ['CANCEL_PRESCRIPTION', 'pharmacy', ['PHARMACY', 'ADMIN']],
-  ['VIEW_FORMULARY', 'pharmacy', ['PHARMACY', 'ADMIN']],
+  // DOCTOR reads the formulary to prescribe by name (approved 2026-12-13, migration 020); managing it stays ADMIN-only.
+  ['VIEW_FORMULARY', 'pharmacy', ['PHARMACY', 'ADMIN', 'DOCTOR']],
   ['MANAGE_FORMULARY', 'pharmacy', ['ADMIN']],
   ['VIEW_INVENTORY', 'pharmacy', ['PHARMACY', 'ADMIN']],
   ['RECORD_STOCK_MOVEMENT', 'pharmacy', ['PHARMACY', 'ADMIN']],

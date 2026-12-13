@@ -223,11 +223,33 @@ describe('authentication and roles (NFR-SEC-02, security-privacy.md)', () => {
     expect((await as(app, await tokenFor('Pharmacist')).get('/api/v1/inventory')).status).toBe(401);
   });
 
-  it.each(['DOCTOR', 'NURSE', 'LABORATORY', 'CASHIER'])('%s has no Pharmacy access (403)', async (role) => {
+  it.each(['NURSE', 'LABORATORY', 'CASHIER'])('%s has no Pharmacy access (403)', async (role) => {
     const other = as(app, await tokenFor(role));
     expect((await other.get('/api/v1/inventory')).status).toBe(403);
     expect((await other.get('/api/v1/drugs')).status).toBe(403);
     expect((await other.post('/api/v1/inventory/receive', {})).status).toBe(403);
+  });
+
+  it('a Doctor reads the formulary to prescribe, and nothing else (approved 2026-12-13)', async () => {
+    const d = await addDrug();
+    const doctor = as(app, await tokenFor('DOCTOR', { claims: { permissions: ['VIEW_FORMULARY'] } }));
+    const list = await doctor.get('/api/v1/drugs?search=amox');
+    expect(list.status).toBe(200);
+    expect(list.body.data.items.map((item) => item.drugId)).toContain(d.drugId);
+    expect(list.body.data.items[0]).not.toHaveProperty('currentStock');
+    expect((await doctor.get(`/api/v1/drugs/${d.drugId}`)).status).toBe(200);
+    expect((await doctor.get('/api/v1/drugs/categories')).status).toBe(200);
+    expect((await doctor.post('/api/v1/drugs', amoxicillin({ drugName: 'Doctor-added' }))).status).toBe(403);
+    expect((await doctor.patch(`/api/v1/drugs/${d.drugId}`, { unit: 'tablet' })).status).toBe(403);
+    expect((await doctor.get('/api/v1/inventory')).status).toBe(403);
+    expect((await doctor.get('/api/v1/prescriptions')).status).toBe(403);
+  });
+
+  it('a Doctor token without the signed formulary code, or with it denied, is refused', async () => {
+    const without = as(app, await tokenFor('DOCTOR', { claims: { permissions: ['CREATE_PRESCRIPTION'] } }));
+    expect((await without.get('/api/v1/drugs')).status).toBe(403);
+    const denied = as(app, await tokenFor('DOCTOR', { claims: { permissions: ['VIEW_FORMULARY'], deniedPermissions: ['VIEW_FORMULARY'] } }));
+    expect((await denied.get('/api/v1/drugs')).status).toBe(403);
   });
 
   it('Admin can receive stock too (security-privacy.md role table)', async () => {
