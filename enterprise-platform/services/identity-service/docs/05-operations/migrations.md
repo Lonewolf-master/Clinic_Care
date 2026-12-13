@@ -26,7 +26,7 @@
 - **`012_maternity_permissions.sql`** adds the maternity-svc action codes (`VIEW_PREGNANCY`, `ENROL_PREGNANCY`, `RECORD_ANC_VISIT`, `RECORD_LABOUR`) to the DOCTOR and NURSE bundles: trigger default from 011 extended, existing accounts holding the DOCTOR or NURSE profile gain missing non-denied codes. RECEPTION and ADMIN gain none. Repeat-safe. Must run with or before the maternity-svc version that enforces the allow-list, or every doctor and nurse is refused there. Rollback: recompute from profiles minus denials, never subtract, and delete 012's ledger row so the re-upgrade reinstalls its trigger body (see "Rolling out 012").
 - **`018_admin_patient_deactivation_permission.sql`** adds the approved PatientService `deactivate` correction permission to the ADMIN bundle and existing ADMIN accounts unless explicitly denied. It does not grant patient search/read permissions. The default-profile trigger is updated to match. Existing Admin tokens with a changed permission list must be renewed at login or refresh; deploy the Identity change and migration together. Rollback must restore the prior trigger/catalogue and recompute grants from profiles minus denials; do not blindly remove a permission that could have another source.
 - **`019_admin_appointment_queue_permissions.sql`** adds `VIEW_QUEUE`, `CHECK_IN`, and `ADD_WALK_IN` to the default ADMIN bundle and existing ADMIN profiles, preserving explicit denials. It intentionally does not grant `VIEW_CALENDAR`, `CALL_NEXT`, or `CANCEL_QUEUE_ENTRY`. The legacy-insert trigger adds only the approved codes after the existing default-profile trigger. Deploy Identity code and migration together; affected Admins must refresh or re-authenticate before using the updated signed permission claims. Rollback must restore the prior catalogue/trigger and recompute grants from profiles minus denials; do not blindly remove permissions that another profile may grant.
-- **`020_doctor_formulary_read.sql`** adds `VIEW_FORMULARY` (read only) to the default DOCTOR bundle and existing accounts holding the DOCTOR profile, preserving explicit denials (approved 2026-12-13, pharmacy-svc OD-PHA-008). A legacy-insert trigger appends it to new DOCTOR rows. Repeat-safe. Deploy identity-svc and pharmacy-svc together: pharmacy-svc also needs DOCTOR in its role list, and until both are live the Prescribe screen's drug search shows an access error, though the drug ID field still works. Doctors must refresh or sign in again before their token carries the code. Rollback: restore the prior catalogue, drop `trg_users_z_doctor_formulary_permission`, and recompute grants from profiles minus denials; do not blindly remove `VIEW_FORMULARY`, which PHARMACY and ADMIN also grant.
+- **`020_doctor_formulary_read.sql`** adds `VIEW_FORMULARY` (read only) to the default DOCTOR bundle and existing accounts holding the DOCTOR profile, preserving explicit denials (approved 2026-12-13, pharmacy-svc OD-PHA-008). A legacy-insert trigger appends it to new DOCTOR rows. Repeat-safe. Deploy identity-svc and pharmacy-svc together: pharmacy-svc also needs DOCTOR in its role list, and until both are live the Prescribe screen's drug search shows an access error, though the drug ID field still works. Doctors must refresh or sign in again before their token carries the code. Rollback is an operator procedure: follow "Rolling out 020" below, which keeps doctors' explicit formulary denials and removes 020 from the ledger so a re-upgrade reapplies it. Never blindly remove `VIEW_FORMULARY`, which PHARMACY and ADMIN also grant.
 - **`009_default_activation_time.sql`** preserves activation timestamps for existing active rows. These migrations are additive; do not delete or rewrite applied migration files. Run the normal migration runner and verify `/health/ready` before enabling the new UI.
 
 ## Rolling out 011 (clinical permissions)
@@ -79,3 +79,41 @@ If identity-svc must be rolled back:
 4. On re-upgrade, check `012_maternity_permissions.sql` is recorded again, restore the exported denials, recompute every
    account from profiles minus denials with the new code, then re-enable maternity-svc.
 
+## Rolling out 020 (doctor formulary read)
+
+Doctors read the formulary only when **both** services agree: identity-svc signs `VIEW_FORMULARY` into the token, and
+pharmacy-svc allows the DOCTOR role for it.
+
+1. **Deploy identity-svc (runs 020) and pharmacy-svc together.** Until both are live, a doctor's formulary search gets 403
+   and the Prescribe screen's drug ID field still works.
+2. **Verify:** `SELECT 1 FROM identity_svc.schema_migrations WHERE name = '020_doctor_formulary_read.sql';` returns a row,
+   the trigger `trg_users_z_doctor_formulary_permission` exists on `identity_svc.users`, and a doctor who signs in again has
+   `VIEW_FORMULARY` in the token's `permissions`. A doctor whose code was denied must not have it.
+
+### Rolling back 020
+
+The pre-020 identity-svc does not offer `VIEW_FORMULARY` to the DOCTOR profile. Its account edits filter stored denials
+against its own catalogue, so **any Admin edit to a DOCTOR-only account during the rollback drops an explicit
+`VIEW_FORMULARY` denial**. A later 020 run would then treat that doctor as never denied. Readiness cannot show this:
+it only compares migration files with the ledger. Do these steps in order:
+
+1. **Stop pharmacy-svc honouring doctor grants first:** roll pharmacy-svc back to the version without DOCTOR in
+   `VIEW_FORMULARY` (or stop routing to it). From here on, no doctor can read the formulary whatever their token holds.
+2. **Freeze account administration** (no user creation or edits) until step 6 is complete.
+3. **Export the denials** to restore later:
+   `SELECT user_id, denied_permissions FROM identity_svc.users WHERE 'VIEW_FORMULARY' = ANY(denied_permissions);`
+4. **Deploy the previous identity-svc** and remove what 020 installed:
+   `DROP TRIGGER IF EXISTS trg_users_z_doctor_formulary_permission ON identity_svc.users;`
+   `DROP FUNCTION IF EXISTS identity_svc.append_doctor_formulary_permission();`
+   then **delete 020 from the ledger**, so the re-upgrade applies it again (it is repeat-safe):
+   `DELETE FROM identity_svc.schema_migrations WHERE name = '020_doctor_formulary_read.sql';`
+   Without this, the runner skips 020 on re-upgrade, readiness reports nothing pending, the trigger stays missing and
+   existing doctors are never backfilled. Renewing tokens cannot fix missing stored grants.
+   Recompute each DOCTOR account's `permissions` from its profiles minus its denials with the previous code. Do not
+   subtract `VIEW_FORMULARY` from accounts that also hold PHARMACY or ADMIN.
+5. **Re-upgrade, denials first:** before deploying the 020 identity-svc again, restore the denials exported in step 3
+   (`UPDATE identity_svc.users SET denied_permissions = <exported value> WHERE user_id = <id>;`) and remove
+   `VIEW_FORMULARY` from those accounts' `permissions`. Then deploy, so 020's backfill sees the denials and skips them.
+6. **Check before relying on readiness:** the ledger row and the trigger from step 2 exist again, each exported account
+   still has the denial and lacks `VIEW_FORMULARY`, and a sample doctor without a denial has it. Then unfreeze account
+   administration and redeploy the pharmacy-svc that allows DOCTOR. Affected doctors sign in again or refresh.

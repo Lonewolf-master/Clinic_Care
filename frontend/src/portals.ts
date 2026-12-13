@@ -439,6 +439,13 @@ export const STAFF_PORTALS: StaffPortal[] = [
   },
 ];
 
+/**
+ * Codes that mean someone does pharmacy work. `VIEW_FORMULARY` alone is not one of them: doctors hold it only to search
+ * medicines on the clinical Prescribe screen (OD-PHA-008, approved 2026-12-13). Gates both the Pharmacy home card and
+ * the Pharmacy portal, so a doctor does not get a second formulary browser there.
+ */
+export const PHARMACY_WORK_PERMISSIONS = ['VIEW_PRESCRIPTIONS', 'DISPENSE', 'MANAGE_FORMULARY', 'VIEW_INVENTORY', 'RECORD_STOCK_MOVEMENT', 'CANCEL_PRESCRIPTION'] as const;
+
 export function getPortal(id: string | undefined) {
   return STAFF_PORTALS.find((portal) => portal.id === id);
 }

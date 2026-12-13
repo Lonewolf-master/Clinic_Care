@@ -2,7 +2,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { ApiOperationEntry, OpenApiDocument } from './types';
 import { isProposedOperation } from './api';
-import { getPortal, type PortalAction } from './portals';
+import { getPortal, PHARMACY_WORK_PERMISSIONS, type PortalAction } from './portals';
 import { PatientSearchPage } from './PatientSearch';
 import { PatientDetailPage } from './PatientDetail';
 import { PatientRegistrationPage } from './PatientRegistration';
@@ -249,6 +249,11 @@ export function PortalWorkspacePage({
   const area = portal?.areas.find((item) => item.id === areaId);
 
   if (!portal || portal.selectionDisabled || !area) {
+    return <PortalNotFound language={language} />;
+  }
+  // The Pharmacy portal is for pharmacy work. A doctor's VIEW_FORMULARY is for the Prescribe screen only (OD-PHA-008),
+  // so it does not open this portal's catalogue pages, even from a typed address.
+  if (portal.id === 'pharmacy' && !PHARMACY_WORK_PERMISSIONS.some((code) => permissions.includes(code))) {
     return <PortalNotFound language={language} />;
   }
 

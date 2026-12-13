@@ -336,6 +336,18 @@ describe('portal public-endpoint workflows', () => {
     expect(screen.queryByRole('heading', { name: 'Adjust stock' })).toBeNull();
   });
 
+  it('does not open the Pharmacy portal for a doctor whose only pharmacy code is VIEW_FORMULARY (OD-PHA-008)', () => {
+    const operations = [operation('get', '/api/v1/drugs'), operation('get', '/api/v1/drugs/categories'), operation('get', '/api/v1/drugs/{id}')];
+    renderWorkspace('/portals/pharmacy/work/stock', ['VIEW_ENCOUNTER', 'CREATE_PRESCRIPTION', 'VIEW_FORMULARY'], operations);
+    expect(screen.queryByRole('heading', { name: 'Medicine catalogue' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Medicine categories' })).toBeNull();
+    expect(screen.getByText(/not found/i)).toBeTruthy();
+    cleanup();
+    // Pharmacy staff still get the catalogue through their pharmacy-work codes.
+    renderWorkspace('/portals/pharmacy/work/stock', ['VIEW_FORMULARY', 'VIEW_INVENTORY'], operations);
+    expect(screen.getByRole('heading', { name: 'Medicine catalogue' })).toBeTruthy();
+  });
+
   it('shows manual offline-registration sync to authorized nurses and deactivation only to Admins', () => {
     const operations = [
       operation('post', '/api/v1/PatientServices/offline-registrations'),

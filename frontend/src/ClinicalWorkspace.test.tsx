@@ -195,7 +195,8 @@ describe('encounter record', () => {
     expect(screen.queryByText(/cannot browse the pharmacy formulary/)).toBeNull();
     fetchMock.mockResolvedValueOnce(ok({ items: [{ drugId: DRUG_ID, drugName: 'Amoxicillin', brandName: 'Amoxil', dosageForms: 'capsule', unit: '500 mg' }], pagination: { total: 1 } }));
     fireEvent.change(screen.getByLabelText('Find a drug in the formulary'), { target: { value: 'amox' } });
-    expect(await screen.findByText('Amoxil · capsule · 500 mg')).toBeTruthy();
+    // The search is debounced (300 ms); allow headroom when the whole suite runs in parallel.
+    expect(await screen.findByText('Amoxil · capsule · 500 mg', {}, { timeout: 3000 })).toBeTruthy();
     expect(call(3).url.pathname).toBe('/api/v1/drugs');
     expect(call(3).url.searchParams.get('search')).toBe('amox');
     fireEvent.click(screen.getByRole('button', { name: 'Use' }));
