@@ -22,6 +22,7 @@ const MESSAGES = {
     ADMIN_CANCEL_ONLY: 'Admin may only cancel a lab request',
     RESULT_NOT_EDITABLE: 'A result can only be entered while the request is SPECIMEN_RECEIVED, IN_PROGRESS or RESULT_PENDING_VALIDATION; it is {status}',
     NOT_PENDING_VALIDATION: 'Only a result pending validation can be validated; the request is {status}',
+    RESULT_CHANGED: 'The result was changed by someone else since you opened it. Reload the request and review it again',
     REPORT_NOT_AVAILABLE: 'A report is only available once the result is released; the request is {status}',
     OUT_OF_RANGE: 'Result is outside the reference range ({low}–{high} {unit}). This may indicate a critical value. Confirm to proceed.',
     // field messages
@@ -66,6 +67,7 @@ const MESSAGES = {
     ADMIN_CANCEL_ONLY: "L'administrateur peut seulement annuler une demande d'examen",
     RESULT_NOT_EDITABLE: "Un résultat ne peut être saisi que si la demande est SPECIMEN_RECEIVED, IN_PROGRESS ou RESULT_PENDING_VALIDATION ; elle est {status}",
     NOT_PENDING_VALIDATION: 'Seul un résultat en attente de validation peut être validé ; la demande est {status}',
+    RESULT_CHANGED: 'Le résultat a été modifié par quelqu’un d’autre depuis son ouverture. Rechargez la demande et relisez-le',
     REPORT_NOT_AVAILABLE: 'Le compte rendu n\'est disponible qu\'après la diffusion du résultat ; la demande est {status}',
     OUT_OF_RANGE: 'Le résultat est hors de l\'intervalle de référence ({low}–{high} {unit}). Il peut s\'agir d\'une valeur critique. Confirmez pour continuer.',
     REQUIRED: 'est obligatoire',

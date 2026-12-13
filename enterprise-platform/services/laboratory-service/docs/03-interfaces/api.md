@@ -145,6 +145,7 @@ For each operation, a present signed JWT `permissions` array must include its ac
 | `resultFileUrl` | string | No | PHI — URL to report file |
 | `clinicalNotes` | string | No | PHI — encrypted at rest |
 | `outOfRangeAcknowledged` | boolean | Conditional | Required `true` if result outside reference range (SRS-ERR-06) |
+| `expectedResultRevision` | integer ≥ 0 | No | Precondition: the `resultRevision` the caller displayed (0 if no result). A result saved since returns `409 ERR_CONFLICT`, reason `RESULT_CHANGED`, and nothing is saved. Every result change, by any service version, increments `resultRevision` (a database trigger, migration 005). Requests released or cancelled before migration 005 report 0; they accept no further result writes |
 
 ### Out-of-Range Flow (SRS-ERR-06)
 
@@ -194,6 +195,7 @@ The client must resubmit with `outOfRangeAcknowledged: true` to proceed. The ove
 1. Status MUST be `RESULT_PENDING_VALIDATION`
 2. Calling user MUST hold LABORATORY role
 3. `resultValue` MUST be present
+4. When `expectedResultRevision` is sent (the workspace always sends it), it MUST equal the stored `resultRevision`: a result corrected after the validator read it returns `409 ERR_CONFLICT` (reason `RESULT_CHANGED`) and nothing is released, so only the reviewed revision can be released
 
 ### Request Body
 

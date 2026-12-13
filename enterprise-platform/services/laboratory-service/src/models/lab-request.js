@@ -35,6 +35,7 @@ export function toLabRequest(row, { key, includePhi }) {
     labTechnicianId: row.lab_technician_id,
     resultEnteredAt: iso(row.result_entered_at),
     resultEnteredBy: row.result_entered_by,
+    resultRevision: row.result_revision ?? 0,
     validatedBy: row.validated_by,
     validatedAt: iso(row.validated_at),
     releasedAt: iso(row.released_at),
