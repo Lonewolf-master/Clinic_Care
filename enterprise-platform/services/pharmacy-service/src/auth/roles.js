@@ -24,3 +24,12 @@ export const PERMISSIONS = Object.freeze({
   MANAGE_FORMULARY: [ADMIN], // FR-PHA-06
   CANCEL_PRESCRIPTION: [PHARMACY, ADMIN], // OD-PHA-004 recommendation
 });
+
+/**
+ * Roles allowed an action only with an explicit signed grant. The legacy fallback (a token without a `permissions`
+ * claim is authorized by role alone) does not apply to them. DOCTOR formulary read is an explicit grant
+ * (OD-PHA-008), so a legacy-shaped DOCTOR token is refused, as it was before DOCTOR was added.
+ */
+export const EXPLICIT_GRANT_ONLY = Object.freeze({
+  VIEW_FORMULARY: [DOCTOR],
+});

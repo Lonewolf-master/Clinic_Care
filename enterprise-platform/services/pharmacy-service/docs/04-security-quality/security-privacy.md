@@ -36,7 +36,7 @@ Token validation steps:
 |------|---------------------|
 | `PHARMACY` | View pending prescriptions; dispense prescriptions; view inventory; receive stock |
 | `ADMIN` | All PHARMACY operations + add/update/deactivate drugs; set low-stock thresholds |
-| `DOCTOR` | Read the formulary only (`VIEW_FORMULARY`: search, categories, one drug) to prescribe by name (OD-PHA-008, approved 2026-12-13). Prescriptions still arrive via the event bus, not a direct API call. |
+| `DOCTOR` | Read the formulary only (`VIEW_FORMULARY`: search, categories, one drug) to prescribe by name (OD-PHA-008, approved 2026-12-13). Requires the signed `VIEW_FORMULARY` code: a DOCTOR token without a `permissions` claim is refused (no role-only fallback). Prescriptions still arrive via the event bus, not a direct API call. |
 
 **No cross-role delegation.** Apart from formulary read, a `DOCTOR` cannot call Pharmacy API endpoints: no prescriptions queue, dispensing, inventory, stock movements or formulary changes.
 

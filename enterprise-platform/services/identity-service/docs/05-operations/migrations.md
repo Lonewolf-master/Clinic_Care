@@ -84,9 +84,18 @@ If identity-svc must be rolled back:
 Doctors read the formulary only when **both** services agree: identity-svc signs `VIEW_FORMULARY` into the token, and
 pharmacy-svc allows the DOCTOR role for it.
 
-1. **Deploy identity-svc (runs 020) and pharmacy-svc together.** Until both are live, a doctor's formulary search gets 403
+1. **Drain old identity writers first.** Before 020 runs, stop every pre-020 identity-svc instance (or route no account
+   administration to them). A pre-020 instance that saves an edit to a DOCTOR-only account after the backfill
+   recomputes its permissions from the old catalogue and silently removes `VIEW_FORMULARY`; the ledger still shows 020
+   applied, and neither a restart nor a token renewal repairs the stored row. With rolling deploys, either freeze
+   account administration until no old instance is left, or reconcile afterwards (step 3).
+2. **Deploy identity-svc (runs 020) and pharmacy-svc.** Until both are live, a doctor's formulary search gets 403
    and the Prescribe screen's drug ID field still works.
-2. **Verify:** `SELECT 1 FROM identity_svc.schema_migrations WHERE name = '020_doctor_formulary_read.sql';` returns a row,
+3. **Reconcile if old writers overlapped the backfill.** Once the last pre-020 instance has stopped, re-run 020's
+   backfill (it is repeat-safe and skips denied doctors):
+   `UPDATE identity_svc.users u SET permissions = u.permissions || ARRAY(SELECT code FROM unnest(ARRAY['VIEW_FORMULARY']::text[]) AS code WHERE NOT code = ANY(u.permissions) AND NOT code = ANY(u.denied_permissions)) WHERE 'DOCTOR' = ANY(u.profiles);`
+   Check: `SELECT count(*) FROM identity_svc.users WHERE 'DOCTOR' = ANY(profiles) AND NOT 'VIEW_FORMULARY' = ANY(permissions) AND NOT 'VIEW_FORMULARY' = ANY(denied_permissions);` returns 0.
+4. **Verify:** `SELECT 1 FROM identity_svc.schema_migrations WHERE name = '020_doctor_formulary_read.sql';` returns a row,
    the trigger `trg_users_z_doctor_formulary_permission` exists on `identity_svc.users`, and a doctor who signs in again has
    `VIEW_FORMULARY` in the token's `permissions`. A doctor whose code was denied must not have it.
 

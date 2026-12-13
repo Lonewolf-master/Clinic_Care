@@ -252,8 +252,11 @@ export function PortalWorkspacePage({
     return <PortalNotFound language={language} />;
   }
   // The Pharmacy portal is for pharmacy work. A doctor's VIEW_FORMULARY is for the Prescribe screen only (OD-PHA-008),
-  // so it does not open this portal's catalogue pages, even from a typed address.
-  if (portal.id === 'pharmacy' && !PHARMACY_WORK_PERMISSIONS.some((code) => permissions.includes(code))) {
+  // so it does not open this portal's catalogue pages, even from a typed address. Pharmacy and Admin staff keep the
+  // read-only catalogue when their other pharmacy codes were denied; each action is still filtered by permission.
+  const role = (activeRole ?? '').trim().toUpperCase();
+  const formularyStaff = permissions.includes('VIEW_FORMULARY') && (role === 'PHARMACY' || role === 'ADMIN');
+  if (portal.id === 'pharmacy' && !formularyStaff && !PHARMACY_WORK_PERMISSIONS.some((code) => permissions.includes(code))) {
     return <PortalNotFound language={language} />;
   }
 

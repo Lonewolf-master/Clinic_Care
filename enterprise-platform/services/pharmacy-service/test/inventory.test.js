@@ -252,6 +252,16 @@ describe('authentication and roles (NFR-SEC-02, security-privacy.md)', () => {
     expect((await denied.get('/api/v1/drugs')).status).toBe(403);
   });
 
+  it('a legacy-shaped Doctor token (no permissions claim) is refused all formulary reads; Pharmacy and Admin keep the role fallback', async () => {
+    const d = await addDrug();
+    const legacyDoctor = as(app, await tokenFor('DOCTOR'));
+    expect((await legacyDoctor.get('/api/v1/drugs')).status).toBe(403);
+    expect((await legacyDoctor.get('/api/v1/drugs/categories')).status).toBe(403);
+    expect((await legacyDoctor.get(`/api/v1/drugs/${d.drugId}`)).status).toBe(403);
+    expect((await as(app, await tokenFor('PHARMACY')).get('/api/v1/drugs')).status).toBe(200);
+    expect((await as(app, await tokenFor('ADMIN')).get('/api/v1/drugs')).status).toBe(200);
+  });
+
   it('Admin can receive stock too (security-privacy.md role table)', async () => {
     const d = await addDrug();
     expect((await receive(d.drugId, 5, admin)).status).toBe(201);
