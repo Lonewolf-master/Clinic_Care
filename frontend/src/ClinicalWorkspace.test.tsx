@@ -13,7 +13,9 @@ const DRUG_ID = '33333333-3333-4333-8333-333333333333';
 const DIAGNOSIS_ID = '44444444-4444-4444-8444-444444444444';
 // Default identity profiles (identity-service permissions/catalog.js).
 const DOCTOR = ['get', 'search', 'VIEW_ENCOUNTER', 'CREATE_ENCOUNTER', 'WRITE_SOAP', 'RECORD_VITALS', 'MANAGE_DIAGNOSES',
-  'SEARCH_ICD10', 'CREATE_PRESCRIPTION', 'CREATE_LAB_REQUEST', 'CREATE_REFERRAL', 'FINALISE_ENCOUNTER', 'VIEW_CATALOGUE'];
+  'SEARCH_ICD10', 'CREATE_PRESCRIPTION', 'CREATE_LAB_REQUEST', 'CREATE_REFERRAL', 'FINALISE_ENCOUNTER', 'VIEW_CATALOGUE', 'VIEW_FORMULARY'];
+// An account whose formulary read was denied falls back to entering the drug ID.
+const DOCTOR_NO_FORMULARY = DOCTOR.filter((code) => code !== 'VIEW_FORMULARY');
 const NURSE = ['get', 'search', 'VIEW_ENCOUNTER', 'RECORD_VITALS', 'SEARCH_ICD10'];
 // Admin holds UNLOCK_ENCOUNTER without VIEW_ENCOUNTER (OD-CLN-008): it unlocks by ID and never reads the record.
 const ADMIN = ['get', 'search', 'UNLOCK_ENCOUNTER'];
@@ -188,8 +190,22 @@ describe('encounter record', () => {
     expect(call(6).url.pathname).toBe(`/api/v1/encounters/${ENCOUNTER_ID}/diagnoses/${DIAGNOSIS_ID}`);
   });
 
-  it('asks for the formulary drug ID when the account cannot browse the formulary', async () => {
+  it('lets a doctor find a drug by name in the formulary and prescribe it', async () => {
     await openRecord(encounter(), DOCTOR, 'prescriptions');
+    expect(screen.queryByText(/cannot browse the pharmacy formulary/)).toBeNull();
+    fetchMock.mockResolvedValueOnce(ok({ items: [{ drugId: DRUG_ID, drugName: 'Amoxicillin', brandName: 'Amoxil', dosageForms: 'capsule', unit: '500 mg' }], pagination: { total: 1 } }));
+    fireEvent.change(screen.getByLabelText('Find a drug in the formulary'), { target: { value: 'amox' } });
+    // The search is debounced (300 ms); allow headroom when the whole suite runs in parallel.
+    expect(await screen.findByText('Amoxil · capsule · 500 mg', {}, { timeout: 3000 })).toBeTruthy();
+    expect(call(3).url.pathname).toBe('/api/v1/drugs');
+    expect(call(3).url.searchParams.get('search')).toBe('amox');
+    fireEvent.click(screen.getByRole('button', { name: 'Use' }));
+    expect(screen.getByLabelText(/^Formulary drug ID/)).toHaveProperty('value', DRUG_ID);
+    expect(screen.getByLabelText(/^Drug name/)).toHaveProperty('value', 'Amoxicillin');
+  });
+
+  it('asks for the formulary drug ID when the account cannot browse the formulary', async () => {
+    await openRecord(encounter(), DOCTOR_NO_FORMULARY, 'prescriptions');
     expect(screen.getByText(/cannot browse the pharmacy formulary/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Create prescription' }));
     expect(screen.getByText('Enter a valid ID (UUID).')).toBeTruthy();

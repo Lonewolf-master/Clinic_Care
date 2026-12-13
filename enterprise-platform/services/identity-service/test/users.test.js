@@ -279,6 +279,40 @@ describe('PUT /api/v1/users/{id}', () => {
     expect(legacy.rows[0].permissions).not.toContain('VIEW_CALENDAR');
   });
 
+  it('migration 020 gives doctors formulary read only, preserving denials (approved 2026-12-13)', async () => {
+    const older = await createUser(pool, { username: 'doctor_older_bundle', role: 'DOCTOR' });
+    const denied = await createUser(pool, { username: 'doctor_no_formulary', role: 'DOCTOR' });
+    const nurse = await createUser(pool, { username: 'nurse_no_formulary', role: 'NURSE' });
+    await pool.query(`UPDATE users SET permissions = array_remove(permissions, 'VIEW_FORMULARY') WHERE user_id = ANY($1)`,
+      [[older.user_id, denied.user_id, nurse.user_id]]);
+    await pool.query(`UPDATE users SET denied_permissions = ARRAY['VIEW_FORMULARY'] WHERE user_id = $1`, [denied.user_id]);
+    const migration = readFileSync(new URL('../migrations/020_doctor_formulary_read.sql', import.meta.url), 'utf8');
+    await pool.query(migration.slice(0, migration.indexOf('UPDATE users u')));
+    await pool.query(migration.slice(migration.indexOf('UPDATE users u')));
+    await pool.query(migration.slice(migration.indexOf('UPDATE users u'))); // repeat-safe
+
+    const stored = async (id) => (await pool.query('SELECT permissions FROM users WHERE user_id = $1', [id])).rows[0].permissions;
+    expect((await stored(older.user_id)).filter((c) => c === 'VIEW_FORMULARY')).toHaveLength(1);
+    expect(await stored(denied.user_id)).not.toContain('VIEW_FORMULARY');
+    expect(await stored(nurse.user_id)).not.toContain('VIEW_FORMULARY');
+    const legacy = await pool.query(
+      `INSERT INTO users (username, password_hash, role, full_name)
+       VALUES ('legacy_doctor_formulary', 'x', 'DOCTOR', 'Legacy Doctor') RETURNING permissions`,
+    );
+    expect(legacy.rows[0].permissions).toContain('VIEW_FORMULARY');
+    expect(legacy.rows[0].permissions).not.toContain('MANAGE_FORMULARY');
+  });
+
+  it('the DOCTOR profile reads the formulary but cannot manage it or see pharmacy stock and prescriptions', () => {
+    const { permissions } = resolveProfiles(['DOCTOR']);
+    expect(permissions).toContain('VIEW_FORMULARY');
+    for (const code of ['MANAGE_FORMULARY', 'VIEW_INVENTORY', 'VIEW_PRESCRIPTIONS', 'DISPENSE', 'RECORD_STOCK_MOVEMENT', 'CANCEL_PRESCRIPTION']) {
+      expect(permissions).not.toContain(code);
+    }
+    expect(resolveProfiles(['NURSE']).permissions).not.toContain('VIEW_FORMULARY');
+    expect(resolveProfiles(['RECEPTION']).permissions).not.toContain('VIEW_FORMULARY');
+  });
+
   it('clinical-svc grants: DOCTOR and NURSE get their clinical actions, ADMIN only unlock, RECEPTION none', () => {
     const clinical = (profile) => resolveProfiles([profile]).permissions.filter((c) => PERMISSIONS.find((x) => x.code === c)?.portal === 'clinical');
     expect(clinical('DOCTOR')).toEqual(['CREATE_ENCOUNTER', 'VIEW_ENCOUNTER', 'WRITE_SOAP', 'RECORD_VITALS', 'MANAGE_DIAGNOSES', 'SEARCH_ICD10',

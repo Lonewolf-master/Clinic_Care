@@ -363,7 +363,7 @@ Through the gateway (`http://localhost:8000`) or directly (`http://localhost:300
 from identity-svc `POST /api/v1/auth/login`. Full contract: `/docs` (Swagger UI) and `openapi/openapi.yaml`.
 
 ```bash
-# Formulary (ADMIN changes; PHARMACY and ADMIN read)
+# Formulary (ADMIN changes; PHARMACY, ADMIN and DOCTOR read; DOCTOR read approved in OD-PHA-008)
 curl -X POST http://localhost:8000/api/v1/drugs -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"drugName":"Amoxicillin 500mg","brandName":"Amoxil","unit":"capsule","category":"Antibiotic","dosageForms":"capsule","isControlledSubstance":false,"minimumStockLevel":50}'
 curl "http://localhost:8000/api/v1/drugs?search=amox" -H "Authorization: Bearer $TOKEN"

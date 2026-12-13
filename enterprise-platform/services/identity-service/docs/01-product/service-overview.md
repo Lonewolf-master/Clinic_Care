@@ -50,6 +50,7 @@ Identity Service manages these **6 exact RBAC roles**:
 | **EMR — Write / SOAP notes** | ✓ | — | — | — | — | — |
 | **Lab — Order tests** | ✓ | — | — | — | — | — |
 | **Lab — Receive / Enter results** | — | — | ✓ | — | — | — |
+| **Pharmacy — Formulary (read)** | ✓ (to prescribe; migration 020) | — | — | ✓ | — | ✓ |
 | **Pharmacy — Dispense** | — | — | — | ✓ | — | — |
 | **Pharmacy — Inventory** | — | — | — | ✓ | — | ✓ |
 | **Billing — View invoice** | ✓ | — | — | — | ✓ | ✓ |

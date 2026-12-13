@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { IdentityUser } from './IdentityPortal';
+import { PHARMACY_WORK_PERMISSIONS } from './portals';
 
 /**
  * Unified dynamic portal home dashboard (PNG reference design).
@@ -94,7 +95,8 @@ export const HOME_MODULES: ModuleCardDef[] = [
     icon: <Glyph><rect x="3" y="9" width="18" height="7.5" rx="3.75" transform="rotate(-40 12 12)" /><path d="M9.2 8.1l5.6 5.6" /></Glyph>,
     name: { en: 'Pharmacy', fr: 'Pharmacie' },
     description: { en: 'Manage prescriptions, inventory and dispensing', fr: 'Gérez prescriptions, inventaire et dispensation' },
-    access: { anyOf: ['VIEW_FORMULARY', 'VIEW_PRESCRIPTIONS', 'DISPENSE', 'MANAGE_FORMULARY', 'VIEW_INVENTORY', 'RECORD_STOCK_MOVEMENT', 'CANCEL_PRESCRIPTION'] },
+    // VIEW_FORMULARY alone does not open the Pharmacy card (see PHARMACY_WORK_PERMISSIONS).
+    access: { anyOf: [...PHARMACY_WORK_PERMISSIONS] },
     to: '/portals/pharmacy/work/dispensing',
   },
   {

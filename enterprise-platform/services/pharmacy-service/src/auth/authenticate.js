@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authRequired, forbidden, tokenInvalid } from '../http/errors.js';
-import { ALL_ROLES, PERMISSIONS } from './roles.js';
+import { ALL_ROLES, PERMISSIONS, EXPLICIT_GRANT_ONLY } from './roles.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -49,13 +49,20 @@ export function authenticate(verify) {
   };
 }
 
-/** 403 unless the caller's role holds `action` (roles.js). */
+/**
+ * 403 unless the caller's role holds `action` (roles.js) and, when the token carries a `permissions` claim, the claim
+ * includes it. Roles in EXPLICIT_GRANT_ONLY must carry the signed code: no claim means no access for them.
+ */
 export const authorize = (action) => {
   const allowed = PERMISSIONS[action];
   if (!allowed) throw new Error(`Unknown permission ${action}`);
-  return (req, _res, next) => next(
-    (Array.isArray(req.user?.permissions) && !req.user.permissions.includes(action))
+  const explicitOnly = EXPLICIT_GRANT_ONLY[action] ?? [];
+  return (req, _res, next) => {
+    const signed = Array.isArray(req.user?.permissions) ? req.user.permissions : null;
+    const refused = (signed && !signed.includes(action))
+      || (!signed && explicitOnly.includes(req.user?.role))
       || req.user?.deniedPermissions?.includes(action)
-      || !allowed.includes(req.user?.role) ? forbidden() : undefined,
-  );
+      || !allowed.includes(req.user?.role);
+    return next(refused ? forbidden() : undefined);
+  };
 };

@@ -116,6 +116,17 @@
 
 ---
 
+### OD-PHA-008: Doctor read access to the formulary
+
+**Status:** APPROVED by the user on 2026-12-13
+**SRS Reference:** FR-PHA-06, FR-CLN-05; FRS §role matrix (Doctor: "Pharmacy (prescribe)")
+
+**Context:** The clinical workspace's Prescribe screen searches `GET /api/v1/drugs` to pick a drug by name, but `VIEW_FORMULARY` was PHARMACY and ADMIN only, so doctors had to type the formulary drug ID (a UUID).
+
+**Decision:** The default DOCTOR profile gets `VIEW_FORMULARY` (read only). identity-svc grants it (catalogue and migration 020) and pharmacy-svc allows the DOCTOR role for it (`src/auth/roles.js`); both checks are required. `MANAGE_FORMULARY`, inventory, the prescriptions queue, dispensing and cancellation stay with PHARMACY and ADMIN. The drug record carries no stock count or price. DOCTOR is an explicit-grant role for this action (`EXPLICIT_GRANT_ONLY` in `src/auth/roles.js`): a DOCTOR token without a signed `permissions` claim is refused, so the legacy role-only fallback still covers PHARMACY and ADMIN but never doctors. In the frontend, `VIEW_FORMULARY` alone does not show the Pharmacy home card or open the Pharmacy portal for doctors: they use the formulary only from the Prescribe screen. Pharmacy and Admin staff whose other pharmacy codes were denied can still open the portal's catalogue read actions.
+
+---
+
 ## Implementation notes (batch 1, [PROPOSED] — confirm with the Product Owner)
 
 - **Low-stock alert frequency.** `pharmacy.stock.low.v1` is raised when a drug *enters* the low state (stock ≤ threshold, threshold > 0), not on every later movement while it stays low. It fires again after the drug is replenished above the threshold and drops back. Raising a threshold above current stock also raises it.
