@@ -8,6 +8,7 @@ import { PatientDetailPage } from './PatientDetail';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
 import { CLINICAL_PERMISSIONS, ClinicalPage, type ClinicalMode, type ClinicalSection } from './ClinicalWorkspace';
+import { LABORATORY_PERMISSIONS, LaboratoryPage, type LabStatus, type LaboratoryMode } from './LaboratoryWorkspace';
 import { ActionWorkflowPage } from './ActionWorkflow';
 import { ReportExportPage } from './ReportExport';
 import { AppointmentWorkspacePage } from './AppointmentWorkspace';
@@ -123,6 +124,22 @@ const CLINICAL_TABS: Record<string, { mode: ClinicalMode; section?: ClinicalSect
   'encounter-unlock': { mode: 'unlock' },
 };
 
+/**
+ * Laboratory actions open the laboratory workspace. Request actions open the worklist filtered on the status where
+ * that step happens; every step is then taken on the request itself. Catalogue actions open the catalogue.
+ */
+const LAB_TABS: Record<string, { mode: LaboratoryMode; status?: LabStatus }> = {
+  'lab-worklist': { mode: 'worklist' },
+  'lab-request-detail': { mode: 'worklist' },
+  'lab-request-status': { mode: 'worklist', status: 'REQUESTED' },
+  'result-entry': { mode: 'worklist', status: 'IN_PROGRESS' },
+  'result-validation': { mode: 'worklist', status: 'RESULT_PENDING_VALIDATION' },
+  'result-report': { mode: 'worklist', status: 'AVAILABLE' },
+  'test-catalogue': { mode: 'catalogue' },
+  'test-detail': { mode: 'catalogue' },
+  'test-deactivate': { mode: 'catalogue' },
+};
+
 function requiredPermission(action: PortalAction): string | string[] | null {
   const endpoint = action.endpoint;
   if (!endpoint) return null;
@@ -156,12 +173,14 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return 'VIEW_CALENDAR';
   }
   if (moduleId === 'laboratory') {
-    if (path.includes('/status')) return 'UPDATE_LAB_STATUS';
-    if (path.includes('/validate')) return 'VALIDATE_RESULT';
-    if (path.includes('/result')) return 'ENTER_RESULT';
-    if (path.includes('/report')) return 'PRINT_REPORT';
-    if (path.includes('catalogue')) return method === 'get' ? 'VIEW_CATALOGUE' : 'MANAGE_CATALOGUE';
-    return 'VIEW_LAB_REQUESTS';
+    // Request steps are taken from the worklist, so each also needs VIEW_LAB_REQUESTS.
+    const onRequest = (code: string) => [code, LABORATORY_PERMISSIONS.view];
+    if (path.includes('/status')) return onRequest(LABORATORY_PERMISSIONS.status);
+    if (path.includes('/validate')) return onRequest(LABORATORY_PERMISSIONS.validate);
+    if (path.includes('/result')) return onRequest(LABORATORY_PERMISSIONS.result);
+    if (path.includes('/report')) return onRequest(LABORATORY_PERMISSIONS.report);
+    if (path.includes('catalogue')) return method === 'get' ? LABORATORY_PERMISSIONS.viewCatalogue : LABORATORY_PERMISSIONS.manageCatalogue;
+    return LABORATORY_PERMISSIONS.view;
   }
   if (moduleId === 'pharmacy') {
     if (path.endsWith('/dispense')) return 'DISPENSE';
@@ -341,6 +360,25 @@ export function PortalWorkspacePage({
     );
   }
 
+  const labTab = searchParams.get('tab');
+  if (labTab && LAB_TABS[labTab]) {
+    const labAction = area.actions.find((item) => item.id === labTab);
+    const allowed = labAction !== undefined
+      && isActionAllowed(labAction, permissions)
+      && actionState(labAction, operations, contractAvailable) !== 'unavailable';
+    if (!allowed) return <PortalNotFound language={language} />;
+    return (
+      <LaboratoryPage
+        key={labTab}
+        language={language}
+        mode={LAB_TABS[labTab].mode}
+        status={LAB_TABS[labTab].status}
+        permissions={permissions}
+        backTo={`/portals/${portal.id}/work/${area.id}`}
+      />
+    );
+  }
+
   const workflowActionId = searchParams.get('tab') === 'workflow' ? searchParams.get('action') : null;
   if (workflowActionId) {
     const workflowAction = area.actions.find((item) => item.id === workflowActionId);
@@ -410,7 +448,7 @@ export function PortalWorkspacePage({
               ? `/portals/${portal.id}/work/${area.id}?tab=patient-register`
               : item.id === 'billing-workspace'
                 ? '/billing'
-              : MATERNITY_TABS[item.id] || CLINICAL_TABS[item.id]
+              : MATERNITY_TABS[item.id] || CLINICAL_TABS[item.id] || LAB_TABS[item.id]
               ? `/portals/${portal.id}/work/${area.id}?tab=${item.id}`
               : operation
               ? `/portals/${portal.id}/work/${area.id}?tab=workflow&action=${encodeURIComponent(item.id)}`
