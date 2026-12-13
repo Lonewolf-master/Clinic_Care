@@ -110,6 +110,8 @@
 
 **Interim behaviour:** `patientName` is optional; `prescription.patient_name` is nullable (migration 004). The queue shows the patient by id when no name was sent.
 
+**Frontend (2026-12-13, decided by the user):** the pharmacy workspace queue does not look names up (option A is not used there), because each lookup is logged by PatientService as a PATIENT_VIEW. A row without a name shows "Name not on prescription" and a short patient ID. The patient record is read only when a prescription is opened, for the identity check before hand-over. The user prefers option B: clinical-svc should resolve and send the name, as a separate change. The OD-CLN-006 blocker may be outdated: PatientService now also verifies identity-svc RS256 tokens (`src/lib/tokens.js`).
+
 **Options for the final decision:** (A) keep it optional and have the pharmacy UI look the name up in the Patient Service; (B) clinical-svc resolves and sends the name once OD-CLN-006 is fixed, then make it required again; (C) the prescribing doctor's client sends the name with the prescription.
 
 **Decision needed from:** Product Owner / Architect

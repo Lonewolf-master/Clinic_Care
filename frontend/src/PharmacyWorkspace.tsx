@@ -92,7 +92,7 @@ const copy = {
     identityTitle: 'Patient', dateOfBirth: 'Date of birth', sex: 'Sex', recordNumber: 'Medical record number',
     years: (age: number): string => (age === 1 ? '1 year' : `${age} years`),
     identityUnavailable: 'The patient record could not be loaded. Check the patient’s identity with their card or another record before handing anything over.',
-    nameFromPrescription: 'Name on the prescription',
+    nameFromPrescription: 'Name on the prescription', nameNotOnPrescription: 'Name not on prescription',
     itemsTitle: 'Prescribed medicines',
     medicine: 'Medicine', directions: 'Directions', handedOver: 'Handed over', inStock: 'In stock', state: 'State',
     complete: 'Complete', openItem: 'Still to hand over', notStarted: 'Not started',
@@ -188,7 +188,7 @@ const copy = {
     identityTitle: 'Patient', dateOfBirth: 'Date de naissance', sex: 'Sexe', recordNumber: 'Numéro de dossier',
     years: (age: number): string => (age === 1 ? '1 an' : `${age} ans`),
     identityUnavailable: 'Le dossier du patient n’a pas pu être chargé. Vérifiez l’identité du patient avec sa carte ou un autre dossier avant toute remise.',
-    nameFromPrescription: 'Nom sur l’ordonnance',
+    nameFromPrescription: 'Nom sur l’ordonnance', nameNotOnPrescription: 'Nom absent de l’ordonnance',
     itemsTitle: 'Médicaments prescrits',
     medicine: 'Médicament', directions: 'Posologie', handedOver: 'Remis', inStock: 'En stock', state: 'État',
     complete: 'Terminé', openItem: 'Reste à remettre', notStarted: 'Pas commencé',
@@ -404,25 +404,6 @@ export function itemProgress(dispenses: Dispense[] = []) {
 
 interface PatientIdentity { name: string; dateOfBirth?: string; gender?: string; medicalRecordNumber?: string }
 
-function usePatientNames(ids: string[], canRead: boolean, text: Copy, language: Language) {
-  const [names, setNames] = useState<Record<string, string>>({});
-  const key = ids.join(',');
-  useEffect(() => {
-    if (!canRead) return undefined;
-    const missing = [...new Set(ids)].filter((id) => !(id in names));
-    if (!missing.length) return undefined;
-    const controller = new AbortController();
-    Promise.all(missing.map((id) => callPharmacyApi<unknown>(`/api/v1/PatientServices/${encodeURIComponent(id)}`, text, language, { signal: controller.signal })
-      .then((data) => [id, isRecord(data) ? personName(data) : ''] as const)
-      .catch(() => [id, ''] as const)))
-      .then((pairs) => { if (!controller.signal.aborted) setNames((current) => ({ ...current, ...Object.fromEntries(pairs) })); });
-    return () => controller.abort();
-    // `names` is read only to skip ids already resolved; re-running on every name update would loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, canRead, text, language]);
-  return names;
-}
-
 function usePatientIdentity(patientId: string, canRead: boolean, text: Copy, language: Language) {
   const [identity, setIdentity] = useState<PatientIdentity | null | 'failed'>(null);
   useEffect(() => {
@@ -510,9 +491,10 @@ function directions(item: PrescriptionItem) {
 
 /* ───────────────────────── Prescription queue ───────────────────────── */
 
-function PrescriptionQueue({ text, language, canReadPatients, initialStatus, onOpen }: {
-  text: Copy; language: Language; canReadPatients: boolean; initialStatus: PrescriptionStatus;
-  onOpen: (prescription: Prescription) => void;
+/** `onOpen` is left out when the prescription-detail operation is not in the loaded contract. */
+function PrescriptionQueue({ text, language, initialStatus, onOpen }: {
+  text: Copy; language: Language; initialStatus: PrescriptionStatus;
+  onOpen?: (prescription: Prescription) => void;
 }) {
   const [status, setStatus] = useState<PrescriptionStatus>(initialStatus);
   const [page, setPage] = useState(1);
@@ -533,9 +515,8 @@ function PrescriptionQueue({ text, language, canReadPatients, initialStatus, onO
     return () => controller.abort();
   }, [status, page, text, language]);
 
-  // The prescription may carry the patient's name (OD-PHA-007); look up only those that do not.
-  const ids = useMemo(() => (state?.items ?? []).filter((item) => !item.patientName).map((item) => item.patientId), [state]);
-  const names = usePatientNames(ids, canReadPatients, text, language);
+  // The queue shows only what the prescription carries (OD-PHA-007): it does not read patient records, each of which
+  // PatientService would log as a PATIENT_VIEW. The record is read when a prescription is opened, for the identity check.
   const pages = state ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1;
 
   return (
@@ -559,10 +540,16 @@ function PrescriptionQueue({ text, language, canReadPatients, initialStatus, onO
               </thead>
               <tbody>
                 {state.items.map((prescription) => {
-                  const name = prescription.patientName || names[prescription.patientId];
                   return (
                     <tr key={prescription.prescriptionId}>
-                      <td>{name ? <strong>{name}</strong> : <code>{prescription.patientId}</code>}</td>
+                      <td>
+                        {prescription.patientName ? <strong>{prescription.patientName}</strong> : (
+                          <>
+                            <span>{text.nameNotOnPrescription}</span>
+                            <small className="clinical-cell-note"><code title={prescription.patientId}>{prescription.patientId.slice(0, 8)}</code></small>
+                          </>
+                        )}
+                      </td>
                       <td>
                         <strong>{text.medicineCount(prescription.items?.length ?? 0)}</strong>
                         <small className="clinical-cell-note">{(prescription.items ?? []).map((item) => item.drugName).join(', ')}</small>
@@ -570,7 +557,7 @@ function PrescriptionQueue({ text, language, canReadPatients, initialStatus, onO
                       <td><StatusPill text={text} status={prescription.status} /></td>
                       <td>{formatDateTime(prescription.prescribedAt, language)}</td>
                       <td>
-                        <button type="button" className="button button-secondary" onClick={() => onOpen(prescription)}>{text.open}</button>
+                        {onOpen && <button type="button" className="button button-secondary" onClick={() => onOpen(prescription)}>{text.open}</button>}
                       </td>
                     </tr>
                   );
@@ -624,6 +611,8 @@ function PrescriptionRecord({ text, language, prescriptionId, patientId, can }: 
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState<ReactNode>(null);
   const [warning, setWarning] = useState('');
+  // One write at a time on a prescription: a hand-over and a cancellation are never in flight together.
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -641,8 +630,9 @@ function PrescriptionRecord({ text, language, prescriptionId, patientId, can }: 
   if (!prescription) return <p className="admin-loading" role="status">{text.loading}</p>;
 
   const progress = itemProgress(prescription.dispenses);
-  const reload = (message?: ReactNode) => { setNotice(message ?? null); setWarning(''); setRefresh((value) => value + 1); };
-  const reloadAfterRefusal = (message: string) => { setNotice(null); setWarning(message); setRefresh((value) => value + 1); };
+  // Reloading remounts the forms, so it only follows the outcome of the single write in flight (`pending`).
+  const reload = (message?: ReactNode) => { setPending(false); setNotice(message ?? null); setWarning(''); setRefresh((value) => value + 1); };
+  const reloadAfterRefusal = (message: string) => { setPending(false); setNotice(null); setWarning(message); setRefresh((value) => value + 1); };
   const dispensable = DISPENSABLE.has(prescription.status);
   const openItems = items.filter((item) => !progress.get(item.drugId)?.complete);
 
@@ -705,7 +695,7 @@ function PrescriptionRecord({ text, language, prescriptionId, patientId, can }: 
 
       {dispensable && can.dispense && openItems.length > 0 && (
         <DispenseForm key={`${refresh}-${openItems.length}`} text={text} language={language} prescriptionId={prescription.prescriptionId}
-          items={openItems} stock={can.viewStock ? stock : null} identity={identity}
+          items={openItems} stock={can.viewStock ? stock : null} identity={identity} locked={pending} onBusy={setPending}
           onDone={(result) => reload(
             <>
               {text.dispensed(result.status)}
@@ -721,16 +711,17 @@ function PrescriptionRecord({ text, language, prescriptionId, patientId, can }: 
       <History text={text} language={language} prescription={prescription} />
 
       {prescription.status === 'PENDING' && can.cancel && (
-        <CancelForm text={text} language={language} prescriptionId={prescription.prescriptionId}
+        <CancelForm text={text} language={language} prescriptionId={prescription.prescriptionId} locked={pending} onBusy={setPending}
           onDone={() => reload(text.cancelled)} onRefused={reloadAfterRefusal} />
       )}
     </>
   );
 }
 
-function DispenseForm({ text, language, prescriptionId, items, stock, identity, onDone, onRefused }: {
+function DispenseForm({ text, language, prescriptionId, items, stock, identity, locked, onBusy, onDone, onRefused }: {
   text: Copy; language: Language; prescriptionId: string; items: PrescriptionItem[]; stock: Record<string, number> | null;
-  identity: PatientIdentity | null | 'failed'; onDone: (result: DispenseResult) => void; onRefused: (message: string) => void;
+  identity: PatientIdentity | null | 'failed'; locked: boolean; onBusy: (busy: boolean) => void;
+  onDone: (result: DispenseResult) => void; onRefused: (message: string) => void;
 }) {
   const [lines, setLines] = useState<Record<string, { selected: boolean; quantity: string; batch: string }>>(
     () => Object.fromEntries(items.map((item) => [item.drugId, { selected: false, quantity: '', batch: '' }])),
@@ -756,8 +747,9 @@ function DispenseForm({ text, language, prescriptionId, items, stock, identity, 
     });
     if (!confirmed) next.confirm = text.identityRequired;
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length || locked) return;
     setBusy(true);
+    onBusy(true);
     setFailure('');
     try {
       const result = await callPharmacyApi<DispenseResult>(`/api/v1/prescriptions/${encodeURIComponent(prescriptionId)}/dispense`, text, language,
@@ -772,12 +764,13 @@ function DispenseForm({ text, language, prescriptionId, items, stock, identity, 
       }
       setFailure(problem.message);
       setBusy(false);
+      onBusy(false);
     }
   }
 
   return (
     <form className="patient-registration-form" onSubmit={submit} noValidate aria-label={text.dispenseTitle}>
-      <fieldset className="maternity-fieldset" disabled={busy}>
+      <fieldset className="maternity-fieldset" disabled={busy || locked}>
         <section className="patient-registration-section">
           <p className="eyebrow">{text.dispenseTitle}</p>
           <h2>{text.dispenseTitle}</h2>
@@ -862,8 +855,9 @@ function History({ text, language, prescription }: { text: Copy; language: Langu
 }
 
 /** With `prescriptionId` null (by-ID form, CANCEL_PRESCRIPTION without VIEW_PRESCRIPTIONS) the ID is typed in. */
-function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
-  text: Copy; language: Language; prescriptionId: string | null; onDone: () => void; onRefused?: (message: string) => void;
+function CancelForm({ text, language, prescriptionId, locked = false, onBusy, onDone, onRefused }: {
+  text: Copy; language: Language; prescriptionId: string | null; locked?: boolean; onBusy?: (busy: boolean) => void;
+  onDone: () => void; onRefused?: (message: string) => void;
 }) {
   const [idInput, setIdInput] = useState('');
   const target = prescriptionId ?? idInput.trim();
@@ -873,7 +867,9 @@ function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
   const [busy, setBusy] = useState(false);
 
   async function confirm() {
+    if (locked) return;
     setBusy(true);
+    onBusy?.(true);
     setError('');
     try {
       await callPharmacyApi(`/api/v1/prescriptions/${encodeURIComponent(target)}/cancel`, text, language,
@@ -885,6 +881,7 @@ function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
       setError(problem.message === text.notAllowedStep ? text.notCancellable : problem.message);
       setConfirming(false);
       setBusy(false);
+      onBusy?.(false);
     }
   }
 
@@ -910,11 +907,11 @@ function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
       <div className="patient-registration-actions">
         {confirming ? (
           <>
-            <button type="button" className="button button-danger-quiet" disabled={busy} onClick={confirm}>{text.confirmCancel}</button>
+            <button type="button" className="button button-danger-quiet" disabled={busy || locked} onClick={confirm}>{text.confirmCancel}</button>
             <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>{text.keep}</button>
           </>
         ) : (
-          <button type="button" className="button button-secondary"
+          <button type="button" className="button button-secondary" disabled={locked}
             onClick={() => {
               if (prescriptionId === null && !UUID.test(target)) { setError(text.invalidId); return; }
               if (!reason.trim()) { setError(text.reasonRequired); return; }
@@ -1035,8 +1032,9 @@ function StockList({ text, language, canReadCategories, onOpen }: {
   );
 }
 
-function StockRecord({ text, language, item, canReceive, canAdjust }: {
-  text: Copy; language: Language; item: StockItem; canReceive: boolean; canAdjust: boolean;
+/** `canHistory` is false when the movements operation is not in the loaded contract: the record then shows the listed stock. */
+function StockRecord({ text, language, item, canHistory, canReceive, canAdjust }: {
+  text: Copy; language: Language; item: StockItem; canHistory: boolean; canReceive: boolean; canAdjust: boolean;
 }) {
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
@@ -1046,6 +1044,7 @@ function StockRecord({ text, language, item, canReceive, canAdjust }: {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
+    if (!canHistory) return undefined;
     const controller = new AbortController();
     setError('');
     const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
@@ -1058,7 +1057,7 @@ function StockRecord({ text, language, item, canReceive, canAdjust }: {
       })
       .catch((loadError) => { if (!controller.signal.aborted) setError(failureOf(loadError, text).message); });
     return () => controller.abort();
-  }, [item.drugId, item.currentStock, type, page, refresh, text, language]);
+  }, [canHistory, item.drugId, item.currentStock, type, page, refresh, text, language]);
 
   const current = state?.currentStock ?? item.currentStock;
   const pages = state ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1;
@@ -1089,7 +1088,7 @@ function StockRecord({ text, language, item, canReceive, canAdjust }: {
           onDone={() => done(text.adjusted)} />
       )}
 
-      <section className="patient-registration-section" aria-label={text.movementsTitle}>
+      {canHistory && <section className="patient-registration-section" aria-label={text.movementsTitle}>
         <h2>{text.movementsTitle}</h2>
         <div className="clinical-filters">
           <label>
@@ -1125,7 +1124,7 @@ function StockRecord({ text, language, item, canReceive, canAdjust }: {
             <Pagination text={text} page={page} pages={pages} onPage={setPage} />
           </>
         )}
-      </section>
+      </section>}
     </>
   );
 }
@@ -1679,10 +1678,12 @@ function DrugUpdateById({ text, language, onDone }: { text: Copy; language: Lang
 
 /** Contract operations ("method path") behind each workspace step. */
 export const PHARMACY_OPERATIONS = {
-  viewPrescriptions: ['get /api/v1/prescriptions', 'get /api/v1/prescriptions/{id}'],
+  viewPrescriptions: ['get /api/v1/prescriptions'],
+  prescriptionDetail: ['get /api/v1/prescriptions/{id}'],
   dispense: ['post /api/v1/prescriptions/{id}/dispense'],
   cancel: ['post /api/v1/prescriptions/{id}/cancel'],
-  viewInventory: ['get /api/v1/inventory', 'get /api/v1/inventory/{drugId}/movements'],
+  viewInventory: ['get /api/v1/inventory'],
+  movements: ['get /api/v1/inventory/{drugId}/movements'],
   receive: ['post /api/v1/inventory/receive'],
   adjust: ['post /api/v1/inventory/adjust'],
   viewFormulary: ['get /api/v1/drugs'],
@@ -1705,9 +1706,11 @@ export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permi
   const offered = (step: keyof typeof PHARMACY_OPERATIONS) => !operations || PHARMACY_OPERATIONS[step].every((key) => operations.includes(key));
   const can = {
     viewPrescriptions: has(PHARMACY_PERMISSIONS.viewPrescriptions) && offered('viewPrescriptions'),
+    prescriptionDetail: has(PHARMACY_PERMISSIONS.viewPrescriptions) && offered('prescriptionDetail'),
     dispense: has(PHARMACY_PERMISSIONS.dispense) && offered('dispense'),
     cancel: has(PHARMACY_PERMISSIONS.cancel) && offered('cancel'),
     viewInventory: has(PHARMACY_PERMISSIONS.viewInventory) && offered('viewInventory'),
+    movements: has(PHARMACY_PERMISSIONS.viewInventory) && offered('movements'),
     receive: has(PHARMACY_PERMISSIONS.recordMovement) && offered('receive'),
     adjust: has(PHARMACY_PERMISSIONS.recordMovement) && offered('adjust'),
     viewFormulary: has(PHARMACY_PERMISSIONS.viewFormulary) && offered('viewFormulary'),
@@ -1743,8 +1746,8 @@ export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permi
         {mode === 'queue' && allowed && <p className="patient-search-privacy maternity-privacy">{text.privacy}</p>}
 
         {mode === 'queue' && allowed && !prescription && (
-          <PrescriptionQueue text={text} language={language} canReadPatients={can.readPatients} initialStatus={status}
-            onOpen={(item) => setPrescription({ id: item.prescriptionId, patientId: item.patientId })} />
+          <PrescriptionQueue text={text} language={language} initialStatus={status}
+            onOpen={can.prescriptionDetail ? (item) => setPrescription({ id: item.prescriptionId, patientId: item.patientId }) : undefined} />
         )}
         {mode === 'queue' && allowed && prescription && (
           <>
@@ -1764,7 +1767,7 @@ export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permi
             <nav className="maternity-crumbs">
               <button type="button" className="text-button" onClick={() => setStockItem(null)}>← {text.stockList}</button>
             </nav>
-            <StockRecord key={stockItem.drugId} text={text} language={language} item={stockItem} canReceive={can.receive} canAdjust={can.adjust} />
+            <StockRecord key={stockItem.drugId} text={text} language={language} item={stockItem} canHistory={can.movements} canReceive={can.receive} canAdjust={can.adjust} />
           </>
         )}
 
