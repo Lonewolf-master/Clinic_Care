@@ -560,7 +560,7 @@ components:
             code:
               type: string
               enum: [ERR_VALIDATION, ERR_AUTH_REQUIRED, ERR_TOKEN_INVALID, ERR_FORBIDDEN, ERR_NOT_FOUND, ERR_DUPLICATE,
-                ERR_BUSINESS_RULE, ERR_INTERNAL, ERR_SERVICE_UNAVAILABLE]
+                ERR_CONFLICT, ERR_BUSINESS_RULE, ERR_INTERNAL, ERR_SERVICE_UNAVAILABLE]
             message: { type: string, description: 'In the caller''s language. Never contains PHI (SRS-SEC-12).' }
             fields:
               type: array

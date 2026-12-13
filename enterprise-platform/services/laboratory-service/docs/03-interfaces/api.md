@@ -145,7 +145,7 @@ For each operation, a present signed JWT `permissions` array must include its ac
 | `resultFileUrl` | string | No | PHI — URL to report file |
 | `clinicalNotes` | string | No | PHI — encrypted at rest |
 | `outOfRangeAcknowledged` | boolean | Conditional | Required `true` if result outside reference range (SRS-ERR-06) |
-| `expectedResultRevision` | integer ≥ 0 | No | Precondition: the `resultRevision` the caller displayed (0 if no result). A result saved since returns `409 ERR_CONFLICT`, reason `RESULT_CHANGED`, and nothing is saved. Every result write increments `resultRevision` (migration 005) |
+| `expectedResultRevision` | integer ≥ 0 | No | Precondition: the `resultRevision` the caller displayed (0 if no result). A result saved since returns `409 ERR_CONFLICT`, reason `RESULT_CHANGED`, and nothing is saved. Every result change, by any service version, increments `resultRevision` (a database trigger, migration 005) |
 
 ### Out-of-Range Flow (SRS-ERR-06)
 

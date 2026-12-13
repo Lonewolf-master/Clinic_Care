@@ -195,6 +195,32 @@ describe('reviewed-revision precondition (expectedResultRevision)', () => {
     expect((await lab.get(`/api/v1/lab-requests/${id}`)).body.data.resultFileUrl).toBe('https://files.example/r2.pdf');
   });
 
+  it('the database advances the revision for any writer, so an older service cannot leave a stale token valid', async () => {
+    const { id } = await readyRequest();
+    // An older laboratory-service (no revision logic) enters the first result straight into the row,
+    // following SM-LAB-01 (the table's own transition guard).
+    await pool.query("UPDATE lab_request SET status = 'IN_PROGRESS' WHERE lab_request_id = $1", [id]);
+    expect((await raw(id)).result_revision).toBe(0);
+    await pool.query(
+      "UPDATE lab_request SET result_value = 'old-writer-1', result_entered_at = NOW(), status = 'RESULT_PENDING_VALIDATION' WHERE lab_request_id = $1",
+      [id],
+    );
+    expect((await raw(id)).result_revision).toBe(1);
+    // A first-entry form opened before that write still expects 0: refused.
+    expect((await enter(id, { resultValue: '12.0 g/dL', expectedResultRevision: 0 })).status).toBe(409);
+
+    // The older writer corrects it again; the validator's screen still shows revision 1.
+    await pool.query("UPDATE lab_request SET result_notes = 'old-writer-2' WHERE lab_request_id = $1", [id]);
+    expect((await raw(id)).result_revision).toBe(2);
+    expect((await validate(id, { expectedResultRevision: 1 })).status).toBe(409);
+    expect((await raw(id)).status).toBe('RESULT_PENDING_VALIDATION');
+    expect(await outbox(pool, 'lab.result.validated.v1')).toHaveLength(0);
+
+    // A writer cannot set or rewind the revision itself, and non-result updates leave it alone.
+    await pool.query('UPDATE lab_request SET result_revision = 0, specimen_type = $2 WHERE lab_request_id = $1', [id, 'Serum']);
+    expect((await raw(id)).result_revision).toBe(2);
+  });
+
   it('a first entry expecting no result (revision 0) is refused once someone else entered one', async () => {
     const { id } = await readyRequest();
     expect((await enter(id, { resultValue: '13.5 g/dL', expectedResultRevision: 0 })).status).toBe(200);
