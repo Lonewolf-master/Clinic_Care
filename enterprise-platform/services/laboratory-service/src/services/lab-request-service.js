@@ -117,6 +117,19 @@ export async function updateStatus({ pool, config }, id, input, actor) {
   });
 }
 
+/**
+ * Reviewed-revision precondition (result entry, correction and validation). `expected` is the resultRevision the
+ * caller displayed: undefined skips the check, 0 means "no result yet". A database trigger (migration 005) increments
+ * result_revision on every result change by any writer, including an older service version, under the row lock
+ * (FOR UPDATE), so two writes never share a revision and a stale correction or an unreviewed release is refused.
+ */
+function assertResultRevision(row, expected) {
+  if (expected === undefined) return;
+  if ((row.result_revision ?? 0) !== expected) {
+    throw new AppError(409, 'ERR_CONFLICT', 'RESULT_CHANGED', { details: { reason: 'RESULT_CHANGED', status: row.status } });
+  }
+}
+
 const rangeOf = (row) => ({
   low: row.ref_range_low === null ? null : Number(row.ref_range_low),
   high: row.ref_range_high === null ? null : Number(row.ref_range_high),
@@ -138,6 +151,7 @@ export async function enterResult({ pool, config }, id, input, actor) {
     if (!['SPECIMEN_RECEIVED', 'IN_PROGRESS', 'RESULT_PENDING_VALIDATION'].includes(row.status)) {
       throw businessRule('RESULT_NOT_EDITABLE', { params: { status: row.status }, details: { rule: 'SM-LAB-01', status: row.status } });
     }
+    assertResultRevision(row, input.expectedResultRevision);
     const range = rangeOf(row);
     const flag = classifyResult(input.resultValue, range);
     if (isOutOfRange(flag) && !input.outOfRangeAcknowledged) {
@@ -162,6 +176,7 @@ export async function enterResult({ pool, config }, id, input, actor) {
       outOfRangeAcknowledged: isOutOfRange(flag),
       resultEnteredAt: NOW,
       resultEnteredBy: actor.userId,
+      // result_revision is advanced by the database trigger (migration 005), for every writer.
     });
     await enqueueAudit(client, { actor, action: correction ? 'LAB_RESULT_CORRECTED' : 'LAB_RESULT_ENTERED', resourceType: 'LAB_REQUEST', resourceId: id, details: { resultFlag: flag } });
     if (isOutOfRange(flag)) {
@@ -187,6 +202,7 @@ export async function validateResult({ pool, config }, id, input, actor) {
     if (row.status !== 'RESULT_PENDING_VALIDATION') {
       throw businessRule('NOT_PENDING_VALIDATION', { params: { status: row.status }, details: { rule: 'SRS-BRL-04', status: row.status } });
     }
+    assertResultRevision(row, input.expectedResultRevision);
     const validated = await updateLabRequest(client, id, {
       status: 'VALIDATED', validatedBy: actor.userId, validatedAt: NOW,
       validationNotes: encryptPhi(config.phiKey, input.validationNotes ?? null),

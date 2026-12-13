@@ -5220,3 +5220,67 @@ a.portal-card:hover {
     flex-direction: column;
   }
 }
+
+/* Laboratory workspace */
+/* Paired fields line up even when only one of them carries a hint under its input. */
+.lab-workspace .identity-form-grid label {
+  align-content: start;
+}
+
+.lab-workspace .patient-search-hint {
+  margin-bottom: 14px;
+}
+
+.lab-workspace .clinical-filters input[type='search'] {
+  min-width: 260px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #dce5e4;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.lab-workspace .clinical-filters .maternity-check {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+}
+
+.lab-workspace .lab-identity-check {
+  margin-top: 16px;
+}
+
+.lab-workspace .lab-urgency-routine {
+  background: #eef2f3;
+  color: #42545b;
+}
+.lab-workspace .lab-out-of-range {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.lab-workspace .lab-report-frame {
+  width: 100%;
+  min-height: 560px;
+  margin-top: 14px;
+  border: 1px solid var(--line, #d7dee8);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.lab-workspace .lab-cancel .patient-registration-section {
+  border-top: 1px solid var(--line, #d7dee8);
+}
+
+.lab-workspace .lab-urgency-stat {
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .lab-workspace .lab-report-frame {
+    min-height: 420px;
+  }
+}

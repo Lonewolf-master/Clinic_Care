@@ -224,3 +224,17 @@ Flyway Community does not support automatic rollback. For rollback:
 - [ ] Apply to staging environment first; verify application boots cleanly
 - [ ] Apply to production; monitor logs for errors
 - [ ] Confirm `flyway info` shows all migrations as `Success`
+
+## As implemented (service code)
+
+The design above (Flyway, `V004.00x__…` under `src/db/migrations/`) is the original plan. The service applies plain SQL
+files from `migrations/` in name order with its own runner (`src/db/migrate.js`, `npm run migrate`), recording each in
+`schema_migrations`; readiness reports `pending` until all are applied.
+
+| File | Change |
+|------|--------|
+| `001_test_catalogue.sql` | Test catalogue |
+| `002_lab_request.sql` | Lab requests |
+| `003_outbox_and_processed_events.sql` | Event outbox and processed-event idempotency |
+| `004_result_notes.sql` | Lab notes on the result, kept apart from the doctor's order notes (expand-only) |
+| `005_result_revision.sql` | `result_revision` counter backing the `expectedResultRevision` precondition (409 `RESULT_CHANGED`). A database trigger, `trg_lab_request_result_revision`, advances it on every change to a result column by **any** writer, including an older laboratory-service still running during the deploy (the pipeline runs migrations before replacing the service) or after a rollback. Writers cannot set or rewind it. Expand-only and repeat-safe. The backfill numbers only **open** rows that already hold a result (they start at 1). Released (AVAILABLE) and cancelled rows are left at 0: migration 002 makes them immutable and they take no further result writes. This lets 005 apply on a database that already holds released results; an earlier draft updated them and failed. **Rollback: keep both the column and the trigger.** Older code ignores them, and dropping the trigger would let an old writer change a result without moving the revision. **Roll back the frontend with the service:** the workspace sends `expectedResultRevision`, which an older service rejects. If only the service is rolled back, the workspace detects it (no `resultRevision` in the response) and pauses result entry, correction and release with a message, but never saves without the check. Staff reload once the versions match again. |

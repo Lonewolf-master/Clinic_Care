@@ -158,6 +158,87 @@ describe('validation and release (INT-LAB-04, FR-LAB-04, SRS-BRL-04)', () => {
   });
 });
 
+describe('reviewed-revision precondition (expectedResultRevision)', () => {
+  it('every result write increments resultRevision; requests start at 0', async () => {
+    const { id } = await readyRequest();
+    expect((await lab.get(`/api/v1/lab-requests/${id}`)).body.data.resultRevision).toBe(0);
+    expect((await enter(id, { resultValue: '13.5 g/dL' })).body.data.resultRevision).toBe(1);
+    expect((await enter(id, { resultValue: '13.6 g/dL', expectedResultRevision: 1 })).body.data.resultRevision).toBe(2);
+  });
+
+  it('validation releases only the revision the validator reviewed', async () => {
+    const { id } = await readyRequest();
+    await enter(id, { resultValue: '13.5 g/dL' });
+    // Another technician corrects the result after the validator opened revision 1.
+    expect((await enter(id, { resultValue: '14.1 g/dL', expectedResultRevision: 1 })).status).toBe(200);
+
+    const stale = await validate(id, { expectedResultRevision: 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toMatchObject({ code: 'ERR_CONFLICT', details: { reason: 'RESULT_CHANGED' } });
+    expect(JSON.stringify(stale.body)).not.toContain('14.1');
+    expect((await raw(id)).status).toBe('RESULT_PENDING_VALIDATION');
+    expect(await outbox(pool, 'lab.result.validated.v1')).toHaveLength(0);
+
+    const fresh = await validate(id, { expectedResultRevision: 2 });
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.data).toMatchObject({ status: 'AVAILABLE', resultValue: '14.1 g/dL' });
+  });
+
+  it('a stale correction is refused even when both corrections carry the same timestamp', async () => {
+    const { id } = await readyRequest();
+    await enter(id, { resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf' });
+    expect((await enter(id, { resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r2.pdf', expectedResultRevision: 1 }, reviewer)).status).toBe(200);
+    // Simulate two writes stamped in the same millisecond: the timestamp no longer tells them apart, the revision does.
+    await pool.query('UPDATE lab_request SET result_entered_at = $2 WHERE lab_request_id = $1', [id, new Date('2026-12-13T09:40:00.123Z')]);
+    const stale = await enter(id, { resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf', resultNotes: 'Notes only', expectedResultRevision: 1 });
+    expect(stale.status).toBe(409);
+    expect((await lab.get(`/api/v1/lab-requests/${id}`)).body.data.resultFileUrl).toBe('https://files.example/r2.pdf');
+  });
+
+  it('the database advances the revision for any writer, so an older service cannot leave a stale token valid', async () => {
+    const { id } = await readyRequest();
+    // An older laboratory-service (no revision logic) enters the first result straight into the row,
+    // following SM-LAB-01 (the table's own transition guard).
+    await pool.query("UPDATE lab_request SET status = 'IN_PROGRESS' WHERE lab_request_id = $1", [id]);
+    expect((await raw(id)).result_revision).toBe(0);
+    await pool.query(
+      "UPDATE lab_request SET result_value = 'old-writer-1', result_entered_at = NOW(), status = 'RESULT_PENDING_VALIDATION' WHERE lab_request_id = $1",
+      [id],
+    );
+    expect((await raw(id)).result_revision).toBe(1);
+    // A first-entry form opened before that write still expects 0: refused.
+    expect((await enter(id, { resultValue: '12.0 g/dL', expectedResultRevision: 0 })).status).toBe(409);
+
+    // The older writer corrects it again; the validator's screen still shows revision 1.
+    await pool.query("UPDATE lab_request SET result_notes = 'old-writer-2' WHERE lab_request_id = $1", [id]);
+    expect((await raw(id)).result_revision).toBe(2);
+    expect((await validate(id, { expectedResultRevision: 1 })).status).toBe(409);
+    expect((await raw(id)).status).toBe('RESULT_PENDING_VALIDATION');
+    expect(await outbox(pool, 'lab.result.validated.v1')).toHaveLength(0);
+
+    // A writer cannot set or rewind the revision itself, and non-result updates leave it alone.
+    await pool.query('UPDATE lab_request SET result_revision = 0, specimen_type = $2 WHERE lab_request_id = $1', [id, 'Serum']);
+    expect((await raw(id)).result_revision).toBe(2);
+  });
+
+  it('a first entry expecting no result (revision 0) is refused once someone else entered one', async () => {
+    const { id } = await readyRequest();
+    expect((await enter(id, { resultValue: '13.5 g/dL', expectedResultRevision: 0 })).status).toBe(200);
+    expect((await enter(id, { resultValue: '12.0 g/dL', expectedResultRevision: 0 }, reviewer)).status).toBe(409);
+  });
+
+  it('is optional, and a malformed value is a validation error', async () => {
+    const { id } = await readyRequest();
+    expect((await enter(id, { resultValue: '13.5 g/dL' })).status).toBe(200);
+    for (const bad of [-1, 1.5, '1', '2026-12-13T09:40:00.000Z']) {
+      const res = await validate(id, { expectedResultRevision: bad });
+      expect(res.status).toBe(422);
+      expect(res.body.error.fields.map((f) => f.field)).toContain('expectedResultRevision');
+    }
+    expect((await validate(id, {})).status).toBe(200);
+  });
+});
+
 describe('printable report (FR-LAB-05)', () => {
   it('HTML report of a released result, escaped, not cached, audited', async () => {
     const { id, evt } = await readyRequest();
