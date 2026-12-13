@@ -103,6 +103,8 @@ const copy = {
     identityCheckFallback: 'Patient details are unavailable: I have checked the specimen label against the patient ID and the request form',
     identityLoading: 'Wait for the patient identity to load before recording receipt.',
     resultChanged: 'The result was changed by someone else since you opened it. It has been reloaded: review it again before saving or releasing.',
+    versionMismatchTitle: 'Result entry is paused',
+    versionMismatch: 'The laboratory service is running a different version from this screen, so results cannot be saved or released safely right now. You can still read the request. Reload the page in a few minutes; if this persists, contact the system administrator.',
     // receive
     receiveTitle: 'Receive the specimen', receiveHint: 'The receipt time is recorded by the server when you save.',
     specimenType: 'Specimen type', specimenTypeHint: 'Leave empty to use the test’s specimen type.',
@@ -195,6 +197,8 @@ const copy = {
     identityCheckFallback: 'Informations patient indisponibles : j’ai vérifié l’étiquette du prélèvement avec l’identifiant patient et le bon de demande',
     identityLoading: 'Attendez le chargement de l’identité du patient avant d’enregistrer la réception.',
     resultChanged: 'Le résultat a été modifié par quelqu’un d’autre depuis son ouverture. Il a été rechargé : relisez-le avant d’enregistrer ou de publier.',
+    versionMismatchTitle: 'Saisie des résultats suspendue',
+    versionMismatch: 'Le service de laboratoire ne fonctionne pas avec la même version que cet écran : les résultats ne peuvent pas être enregistrés ni publiés en toute sécurité pour le moment. Vous pouvez toujours consulter la demande. Rechargez la page dans quelques minutes ; si le problème persiste, contactez l’administrateur du système.',
     receiveTitle: 'Réceptionner le prélèvement', receiveHint: 'L’heure de réception est enregistrée par le serveur.',
     specimenType: 'Type de prélèvement', specimenTypeHint: 'Laissez vide pour utiliser le prélèvement de l’analyse.',
     collectedAt: 'Prélevé le (facultatif)', collectedFuture: 'L’heure de prélèvement ne peut pas être dans le futur.',
@@ -615,6 +619,7 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
   const range = request.referenceRange ?? {};
   const hasResult = Boolean(request.resultValue || request.resultFileUrl);
   const released = request.status === 'AVAILABLE' || request.status === 'VALIDATED';
+  const revisionAware = typeof request.resultRevision === 'number';
 
   return (
     <>
@@ -660,12 +665,21 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
 
           {request.status === 'REQUESTED' && can.progress && <ReceiveForm text={text} language={language} request={request} identity={identity} onDone={changed} />}
       {request.status === 'SPECIMEN_RECEIVED' && can.progress && <StartProcessing text={text} language={language} request={request} onDone={changed} />}
-      {request.status === 'RESULT_PENDING_VALIDATION' && can.validate && <ValidateForm key={request.resultRevision ?? 0} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict} />}
-      {RESULT_OPEN.has(request.status) && can.result && (request.status !== 'RESULT_PENDING_VALIDATION' || correcting) && (
+      {/* Result entry, correction and release send the revision the user reviewed. A service that does not report
+          resultRevision (an older version, e.g. after a backend-only rollback) would reject it, so those steps pause
+          instead of saving without the check. */}
+      {!revisionAware && RESULT_OPEN.has(request.status) && (can.result || can.validate) && (
+        <section className="patient-registration-section clinical-status-block" role="status">
+          <h2>{text.versionMismatchTitle}</h2>
+          <p className="patient-search-hint">{text.versionMismatch}</p>
+        </section>
+      )}
+      {revisionAware && request.status === 'RESULT_PENDING_VALIDATION' && can.validate && <ValidateForm key={request.resultRevision ?? 0} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict} />}
+      {revisionAware && RESULT_OPEN.has(request.status) && can.result && (request.status !== 'RESULT_PENDING_VALIDATION' || correcting) && (
         <ResultForm key={`${request.status}-${request.resultRevision ?? 0}`} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict}
           onClose={request.status === 'RESULT_PENDING_VALIDATION' ? () => setCorrecting(false) : undefined} />
       )}
-      {request.status === 'RESULT_PENDING_VALIDATION' && can.result && !correcting && (
+      {revisionAware && request.status === 'RESULT_PENDING_VALIDATION' && can.result && !correcting && (
         <section className="patient-registration-section clinical-status-block">
           <h2>{text.correctTitle}</h2>
           <p className="patient-search-hint">{text.correctHint}</p>

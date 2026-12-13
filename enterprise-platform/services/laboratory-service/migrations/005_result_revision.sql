@@ -9,10 +9,13 @@
 -- change a result without moving the revision, and a stale correction or an unreviewed release would pass the check.
 -- The trigger fires inside the writer's UPDATE, under the row lock the service already holds (FOR UPDATE).
 --
--- Existing rows with a result start at 1; rows without one stay at 0 ("no result yet"). Repeat-safe.
--- Rollback: keep the column AND the trigger (older code ignores both; dropping the trigger would reopen the gap).
+-- Backfill: open rows that already hold a result start at 1; rows without one stay at 0 ("no result yet").
+-- Released (AVAILABLE) and cancelled rows are NOT touched: migration 002's enforce_lab_request_rules() makes them
+-- immutable, and they accept no further result writes, so their revision is never compared. Leaving them at 0 keeps
+-- that guarantee intact and lets this migration run on a database that already holds released results.
+-- Repeat-safe. Rollback: keep the column AND the trigger (older code ignores both; dropping the trigger would let an
+-- older writer change a result without moving the revision).
 ALTER TABLE lab_request ADD COLUMN IF NOT EXISTS result_revision INTEGER NOT NULL DEFAULT 0;
-UPDATE lab_request SET result_revision = 1 WHERE result_entered_at IS NOT NULL AND result_revision = 0;
 
 CREATE OR REPLACE FUNCTION advance_lab_result_revision()
 RETURNS TRIGGER
@@ -35,7 +38,11 @@ BEGIN
 END;
 $$;
 
+-- Backfill with the revision trigger absent (it would otherwise keep the stored value on a re-run).
 DROP TRIGGER IF EXISTS trg_lab_request_result_revision ON lab_request;
+UPDATE lab_request SET result_revision = 1
+ WHERE result_entered_at IS NOT NULL AND result_revision = 0 AND status NOT IN ('AVAILABLE', 'CANCELLED');
+
 CREATE TRIGGER trg_lab_request_result_revision
     BEFORE UPDATE ON lab_request
     FOR EACH ROW

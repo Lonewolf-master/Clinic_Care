@@ -25,7 +25,7 @@ const ENTERED_AT = '2026-12-13T09:40:00.123Z';
 const REVISION = 2;
 const request = (overrides: Record<string, unknown> = {}) => ({
   ...summary(), referenceRange: { low: 11.5, high: 16.5, unit: 'g/dL' }, specimenType: 'Blood',
-  clinicalNotes: 'Pale, tired', resultValue: null, resultFileUrl: null, resultNotes: null, resultFlag: null, ...overrides,
+  clinicalNotes: 'Pale, tired', resultValue: null, resultFileUrl: null, resultNotes: null, resultFlag: null, resultRevision: 0, ...overrides,
 });
 const test = (overrides: Record<string, unknown> = {}) => ({
   testId: TEST_ID, testCode: 'HB', testName: 'Haemoglobin', specimenType: 'Blood', turnaroundTimeMinutes: 60,
@@ -387,7 +387,7 @@ describe('laboratory portal access', () => {
     return render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/portals/:portalId/work/:areaId" element={<PortalWorkspacePage language="en" operations={ops} contractAvailable permissions={permissions} />} />
+          <Route path="/portals/:portalId/work/:areaId" element={<PortalWorkspacePage language="en" operations={ops} contractAvailable permissions={permissions} activeRole="LABORATORY" />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -418,6 +418,18 @@ describe('laboratory portal access', () => {
     fetchMock.mockResolvedValueOnce(page([]));
     renderWorkspace(ADMIN, '/portals/laboratory/work/worklist?tab=test-catalogue');
     expect(screen.getByRole('heading', { name: 'Test catalogue', level: 1 })).toBeTruthy();
+  });
+
+  it('pauses result entry and release when the service does not report a result revision (older version)', async () => {
+    // As an older laboratory-service returns it: no resultRevision field.
+    const { resultRevision: _omitted, ...pending } = request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFlag: 'NORMAL', resultEnteredAt: ENTERED_AT });
+    void _omitted;
+    await openRequest(pending as ReturnType<typeof request>);
+    expect(await screen.findByRole('heading', { name: 'Result entry is paused' })).toBeTruthy();
+    expect(screen.getByText('13.5 g/dL')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Validate and release' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Correct the result' })).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')).toBe(false);
   });
 
   it('sends a typed generic-form address for a lab action to the laboratory workspace', async () => {
