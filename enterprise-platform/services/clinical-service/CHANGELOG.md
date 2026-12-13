@@ -4,6 +4,9 @@ All notable changes to this service are documented here (Keep a Changelog).
 
 ## [Unreleased]
 
+### Documentation
+- New open decision OD-CLN-009: a local patient copy fed by PatientService events. It would give encounter creation its active-patient check (SRS-BRL-02) and prescriptions their patient name (pharmacy OD-PHA-007 option B), without a hard dependency on PatientService being up. The user chose the design on 2026-12-13: events carry only the patient id, clinical-svc fetches name and status from a service-only endpoint, and an unknown patient gets one live check. It is blocked on the PatientService owners (their OD-08), and no code changed. Files: `docs/06-decisions/open-decisions.md`; cross-reference in PatientService OD-08. Validation: documentation only.
+
 ### Security
 - The staff routes now also enforce identity-svc's signed `permissions` allow-list and `deniedPermissions` veto
   (NFR-SEC-02, SRS-SEC-12), like the other services: an action needs the role (roles.js), the grant and no denial.

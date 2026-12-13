@@ -101,6 +101,21 @@ encounters unless the account also holds a DOCTOR or NURSE profile.
 (C) a narrower "encounter header" read for Admins (no SOAP text) so they can find the encounter to unlock.
 **Decision needed from:** Product Owner / Architect.
 
+## OD-CLN-009 — Local patient copy fed by PatientService events
+
+**Status:** Open — design chosen by the user on 2026-12-13; blocked on the PatientService owners (PatientService OD-08). Nothing is implemented.
+**SRS Reference:** SRS-BRL-02, FR-CLN-05, SRS-INT-21, SRS-INT-28; related OD-CLN-006, pharmacy-service OD-PHA-007.
+**Context:** production leaves `PATIENT_SVC_URL` empty (OD-CLN-006), so encounters are created without the SRS-BRL-02 active-patient check, and `prescription.created.v1` carries no patient name (OD-PHA-007). PatientService now accepts identity-svc tokens, so a live call per request would work. But making encounter creation fail closed on a live call would make clinical-svc unable to open encounters whenever PatientService is down. The user chose to avoid that coupling.
+**Chosen design (pending PatientService approval):**
+- clinical-svc keeps its own patient table: patient id, name (encrypted with the PHI key, like other clinical patient data) and status.
+- PatientService events (`patient.registered`, `patient.updated`, including the deactivation event with `changedFields: ['status']`) carry only the patient id and the changed fields, not names. clinical-svc is notified and then fetches name and status from a new service-only PatientService endpoint, retrying while PatientService is down. Names stay out of events, in line with PatientService's metadata-only rule.
+- Encounter creation checks the local table. For a patient not yet in it (e.g. registered seconds before), clinical-svc asks PatientService once, then stores the result. Encounters for known patients never depend on PatientService being up.
+- Prescriptions take the patient name from the local table, so `prescription.created.v1` carries it (OD-PHA-007 option B).
+- A one-time load fills the table with existing patients.
+**Needs from PatientService (its owners' decision, OD-08):** approve clinical-svc as an event consumer; forward the patient id and changed fields in the event envelope (today `data` is empty and events are `UNROUTED`); add a service-only read of name and status.
+**Still to decide when built:** the one-time load mechanism, and the live check's behaviour while PatientService is down for a patient not yet known (fail closed as SRS-BRL-02 requires, or create unverified as today).
+**Decision needed from:** PatientService owners and Architect (event consumer and endpoint); the user confirms implementation once approved.
+
 ## Implementation notes (clinical-svc batch 1)
 
 - OD-CLN-001: online, a new primary demotes the previous one (one transaction). The offline-sync case is still open.
