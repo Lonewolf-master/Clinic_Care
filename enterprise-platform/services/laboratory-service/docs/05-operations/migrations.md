@@ -224,3 +224,17 @@ Flyway Community does not support automatic rollback. For rollback:
 - [ ] Apply to staging environment first; verify application boots cleanly
 - [ ] Apply to production; monitor logs for errors
 - [ ] Confirm `flyway info` shows all migrations as `Success`
+
+## As implemented (service code)
+
+The design above (Flyway, `V004.00x__…` under `src/db/migrations/`) is the original plan. The service applies plain SQL
+files from `migrations/` in name order with its own runner (`src/db/migrate.js`, `npm run migrate`), recording each in
+`schema_migrations`; readiness reports `pending` until all are applied.
+
+| File | Change |
+|------|--------|
+| `001_test_catalogue.sql` | Test catalogue |
+| `002_lab_request.sql` | Lab requests |
+| `003_outbox_and_processed_events.sql` | Event outbox and processed-event idempotency |
+| `004_result_notes.sql` | Lab notes on the result, kept apart from the doctor's order notes (expand-only) |
+| `005_result_revision.sql` | `result_revision` counter, incremented by every result entry or correction; backs the `expectedResultRevision` precondition (409 `RESULT_CHANGED`). Expand-only and repeat-safe: rows with a result start at 1. Deploy before or with the workspace that sends the precondition; rollback leaves the column in place (older code ignores it). |

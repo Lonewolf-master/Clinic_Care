@@ -22,6 +22,7 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
   specimenReceivedAt: null, ...overrides,
 });
 const ENTERED_AT = '2026-12-13T09:40:00.123Z';
+const REVISION = 2;
 const request = (overrides: Record<string, unknown> = {}) => ({
   ...summary(), referenceRange: { low: 11.5, high: 16.5, unit: 'g/dL' }, specimenType: 'Blood',
   clinicalNotes: 'Pale, tired', resultValue: null, resultFileUrl: null, resultNotes: null, resultFlag: null, ...overrides,
@@ -199,7 +200,7 @@ describe('request lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save result' }));
     expect(await screen.findByText('This result is outside the reference range')).toBeTruthy();
     expect(screen.getByText(/Nothing was saved yet/)).toBeTruthy();
-    expect(call(4).body).toEqual({ resultValue: '21 g/dL', expectedResultEnteredAt: null });
+    expect(call(4).body).toEqual({ resultValue: '21 g/dL', expectedResultRevision: 0 });
     const save = screen.getByRole('button', { name: 'Save the confirmed result' });
     expect(save).toHaveProperty('disabled', true);
 
@@ -209,7 +210,7 @@ describe('request lifecycle', () => {
       .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '21 g/dL', resultFlag: 'CRITICAL_HIGH' })));
     fireEvent.click(save);
     expect(await screen.findByText('Result saved. It now awaits validation.')).toBeTruthy();
-    expect(call(5).body).toEqual({ resultValue: '21 g/dL', outOfRangeAcknowledged: true, expectedResultEnteredAt: null });
+    expect(call(5).body).toEqual({ resultValue: '21 g/dL', outOfRangeAcknowledged: true, expectedResultRevision: 0 });
     expect(await screen.findByText('Critically high')).toBeTruthy();
   });
 
@@ -235,7 +236,7 @@ describe('request lifecycle', () => {
   });
 
   it('validates only after the final-release confirmation', async () => {
-    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFlag: 'NORMAL', resultEnteredAt: ENTERED_AT }));
+    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFlag: 'NORMAL', resultEnteredAt: ENTERED_AT, resultRevision: REVISION }));
     const validate = screen.getByRole('button', { name: 'Validate and release' });
     expect(validate).toHaveProperty('disabled', true);
     // Correction stays folded away behind its own button until it is needed.
@@ -251,19 +252,19 @@ describe('request lifecycle', () => {
       .mockResolvedValueOnce(ok(request({ status: 'AVAILABLE', resultValue: '13.5 g/dL', validationNotes: 'Reviewed.' })));
     fireEvent.click(validate);
     expect(await screen.findByText('Result validated and released to the doctor.')).toBeTruthy();
-    expect(call(4)).toMatchObject({ method: 'PUT', body: { validationNotes: 'Reviewed.', expectedResultEnteredAt: ENTERED_AT } });
+    expect(call(4)).toMatchObject({ method: 'PUT', body: { validationNotes: 'Reviewed.', expectedResultRevision: REVISION } });
     expect(call(4).url.pathname).toBe(`/api/v1/lab-requests/${REQUEST_ID}/validate`);
     expect(await screen.findByRole('button', { name: 'Open report' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull();
   });
 
   it('reloads and asks for a fresh review when the result changed before release', async () => {
-    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultEnteredAt: ENTERED_AT }));
+    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultEnteredAt: ENTERED_AT, resultRevision: REVISION }));
     fireEvent.click(screen.getByLabelText('I have reviewed this result and want to release it'));
     const newer = '2026-12-13T09:45:00.000Z';
     fetchMock
       .mockResolvedValueOnce(fail(409, 'ERR_CONFLICT', 'changed', { reason: 'RESULT_CHANGED' }))
-      .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '14.1 g/dL', resultEnteredAt: newer })));
+      .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '14.1 g/dL', resultEnteredAt: newer, resultRevision: REVISION + 1 })));
     fireEvent.click(screen.getByRole('button', { name: 'Validate and release' }));
     expect(await screen.findByText(/changed by someone else since you opened it/)).toBeTruthy();
     expect(await screen.findByText('14.1 g/dL')).toBeTruthy();
@@ -274,15 +275,15 @@ describe('request lifecycle', () => {
   });
 
   it('sends the displayed revision with a correction and reloads on conflict', async () => {
-    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf', resultEnteredAt: ENTERED_AT }));
+    await openRequest(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r1.pdf', resultEnteredAt: ENTERED_AT, resultRevision: REVISION }));
     fireEvent.click(screen.getByRole('button', { name: 'Correct the result' }));
     fireEvent.change(screen.getByLabelText(/Lab notes/), { target: { value: 'Notes only' } });
     fetchMock
       .mockResolvedValueOnce(fail(409, 'ERR_CONFLICT', 'changed', { reason: 'RESULT_CHANGED' }))
-      .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r2.pdf', resultEnteredAt: '2026-12-13T09:45:00.000Z' })));
+      .mockResolvedValueOnce(ok(request({ status: 'RESULT_PENDING_VALIDATION', resultValue: '13.5 g/dL', resultFileUrl: 'https://files.example/r2.pdf', resultEnteredAt: '2026-12-13T09:45:00.000Z', resultRevision: REVISION + 1 })));
     fireEvent.click(screen.getByRole('button', { name: 'Save result' }));
     expect(await screen.findByText(/changed by someone else since you opened it/)).toBeTruthy();
-    expect(call(4).body).toMatchObject({ resultNotes: 'Notes only', expectedResultEnteredAt: ENTERED_AT });
+    expect(call(4).body).toMatchObject({ resultNotes: 'Notes only', expectedResultRevision: REVISION });
     expect(await screen.findByText('https://files.example/r2.pdf')).toBeTruthy();
     expect(screen.queryByLabelText(/Result value/)).toBeNull();
   });
@@ -417,6 +418,14 @@ describe('laboratory portal access', () => {
     fetchMock.mockResolvedValueOnce(page([]));
     renderWorkspace(ADMIN, '/portals/laboratory/work/worklist?tab=test-catalogue');
     expect(screen.getByRole('heading', { name: 'Test catalogue', level: 1 })).toBeTruthy();
+  });
+
+  it('sends a typed generic-form address for a lab action to the laboratory workspace', async () => {
+    fetchMock.mockResolvedValueOnce(page([]));
+    renderWorkspace(LAB, '/portals/laboratory/work/results?tab=workflow&action=result-validation');
+    expect(await screen.findByRole('heading', { name: 'Laboratory worklist', level: 1 })).toBeTruthy();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(call(0).url.searchParams.get('status')).toBe('RESULT_PENDING_VALIDATION');
   });
 
   it('still shows Coming soon when the gateway does not publish the laboratory contract', () => {

@@ -44,7 +44,7 @@ interface LabRequestSummary {
 interface LabRequest extends LabRequestSummary {
   referenceRange?: { low?: number | null; high?: number | null; unit?: string | null } | null;
   specimenType?: string | null; specimenCollectedAt?: string | null;
-  resultEnteredAt?: string | null; validatedAt?: string | null; releasedAt?: string | null;
+  resultEnteredAt?: string | null; resultRevision?: number; validatedAt?: string | null; releasedAt?: string | null;
   cancelledAt?: string | null; cancellationReason?: string | null;
   clinicalNotes?: string | null; resultValue?: string | null; resultFileUrl?: string | null; resultNotes?: string | null;
   resultFlag?: string | null; outOfRangeAcknowledged?: boolean; validationNotes?: string | null;
@@ -660,9 +660,9 @@ function RequestRecord({ text, language, labRequestId, patientId, canReadPatient
 
           {request.status === 'REQUESTED' && can.progress && <ReceiveForm text={text} language={language} request={request} identity={identity} onDone={changed} />}
       {request.status === 'SPECIMEN_RECEIVED' && can.progress && <StartProcessing text={text} language={language} request={request} onDone={changed} />}
-      {request.status === 'RESULT_PENDING_VALIDATION' && can.validate && <ValidateForm key={request.resultEnteredAt ?? ''} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict} />}
+      {request.status === 'RESULT_PENDING_VALIDATION' && can.validate && <ValidateForm key={request.resultRevision ?? 0} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict} />}
       {RESULT_OPEN.has(request.status) && can.result && (request.status !== 'RESULT_PENDING_VALIDATION' || correcting) && (
-        <ResultForm key={`${request.status}-${request.resultEnteredAt ?? ''}`} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict}
+        <ResultForm key={`${request.status}-${request.resultRevision ?? 0}`} text={text} language={language} request={request} onDone={changed} onConflict={reloadAfterConflict}
           onClose={request.status === 'RESULT_PENDING_VALIDATION' ? () => setCorrecting(false) : undefined} />
       )}
       {request.status === 'RESULT_PENDING_VALIDATION' && can.result && !correcting && (
@@ -833,7 +833,7 @@ function ResultForm({ text, language, request, onDone, onConflict, onClose }: {
     if (form.resultNotes.trim()) body.resultNotes = form.resultNotes.trim();
     if (warning && acknowledged) body.outOfRangeAcknowledged = true;
     // The service saves only over the revision this form was opened on, so a stale form never overwrites a newer result.
-    body.expectedResultEnteredAt = request.resultEnteredAt ?? null;
+    body.expectedResultRevision = request.resultRevision ?? 0;
     setSaving(true);
     setFailure(null);
     try {
@@ -925,7 +925,7 @@ function ValidateForm({ text, language, request, onDone, onConflict }: {
     try {
       await callLabApi(`/api/v1/lab-requests/${encodeURIComponent(request.labRequestId)}/validate`, text, language, {
         // Reviewed-revision precondition: only the result shown above can be released.
-        method: 'PUT', body: { ...(notes.trim() ? { validationNotes: notes.trim() } : {}), expectedResultEnteredAt: request.resultEnteredAt ?? null },
+        method: 'PUT', body: { ...(notes.trim() ? { validationNotes: notes.trim() } : {}), expectedResultRevision: request.resultRevision ?? 0 },
       });
       onDone(text.validated201);
     } catch (error) {

@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { ApiOperationEntry, OpenApiDocument } from './types';
 import { isProposedOperation } from './api';
@@ -380,6 +380,12 @@ export function PortalWorkspacePage({
   }
 
   const workflowActionId = searchParams.get('tab') === 'workflow' ? searchParams.get('action') : null;
+  // Laboratory actions always use the laboratory workspace, which sends the reviewed-revision precondition and the
+  // identity, release and cancellation confirmations. The generic form would fill those preconditions with example
+  // values and skip the confirmations, so a typed ?tab=workflow address is sent to the workspace instead.
+  if (workflowActionId && LAB_TABS[workflowActionId]) {
+    return <Navigate replace to={`/portals/${portal.id}/work/${area.id}?tab=${encodeURIComponent(workflowActionId)}`} />;
+  }
   if (workflowActionId) {
     const workflowAction = area.actions.find((item) => item.id === workflowActionId);
     const workflowOperation = workflowAction?.endpoint && operations.find((entry) =>

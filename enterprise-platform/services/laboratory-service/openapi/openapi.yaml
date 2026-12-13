@@ -332,13 +332,12 @@ paths:
                 resultNotes: { type: string, maxLength: 1000, description: PHI, encrypted at rest }
                 clinicalNotes: { type: string, maxLength: 1000, description: Alias of resultNotes (api.md) }
                 outOfRangeAcknowledged: { type: boolean, default: false }
-                expectedResultEnteredAt:
-                  type: string
-                  format: date-time
-                  nullable: true
+                expectedResultRevision:
+                  type: integer
+                  minimum: 0
                   description: |
-                    Optional precondition: the `resultEnteredAt` the caller displayed, or null when it showed no result.
-                    Checked under the row lock; if the stored result has changed, `409 ERR_CONFLICT` (reason
+                    Optional precondition: the `resultRevision` the caller displayed (0 when it showed no result).
+                    Checked under the row lock; if a result was saved since, `409 ERR_CONFLICT` (reason
                     `RESULT_CHANGED`) and nothing is saved, so a stale correction never overwrites a newer one.
             example: { resultValue: 13.5 g/dL, resultNotes: Sample slightly haemolysed }
       responses:
@@ -393,12 +392,11 @@ paths:
               additionalProperties: false
               properties:
                 validationNotes: { type: string, maxLength: 1000, nullable: true, description: Interpreting notes (PHI, printed on the report) }
-                expectedResultEnteredAt:
-                  type: string
-                  format: date-time
-                  nullable: true
+                expectedResultRevision:
+                  type: integer
+                  minimum: 0
                   description: |
-                    Optional reviewed-revision precondition: the `resultEnteredAt` of the result the validator reviewed.
+                    Optional reviewed-revision precondition: the `resultRevision` of the result the validator reviewed.
                     If a correction was saved since, `409 ERR_CONFLICT` (reason `RESULT_CHANGED`) and nothing is
                     released, so only the reviewed revision can be released. The workspace always sends it.
             example: { validationNotes: Result reviewed and confirmed. }
@@ -674,6 +672,7 @@ components:
             labTechnicianId: { type: string, format: uuid, nullable: true }
             resultEnteredAt: { type: string, format: date-time, nullable: true }
             resultEnteredBy: { type: string, format: uuid, nullable: true }
+            resultRevision: { type: integer, minimum: 0, description: 'Incremented by every result entry or correction (0 = no result yet). Send it back as expectedResultRevision.' }
             validatedBy: { type: string, format: uuid, nullable: true }
             validatedAt: { type: string, format: date-time, nullable: true }
             releasedAt: { type: string, format: date-time, nullable: true }
@@ -718,5 +717,5 @@ components:
       description: Another active test has this code.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     ResultChanged:
-      description: '`ERR_CONFLICT`, details.reason `RESULT_CHANGED`: the result changed after the caller read it (expectedResultEnteredAt). Nothing was saved or released; reload and review again. The value is not echoed.'
+      description: '`ERR_CONFLICT`, details.reason `RESULT_CHANGED`: the result changed after the caller read it (expectedResultRevision). Nothing was saved or released; reload and review again. The value is not echoed.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

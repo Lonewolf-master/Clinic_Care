@@ -7,16 +7,14 @@ export const URGENCIES = ['ROUTINE', 'URGENT', 'STAT'];
 const CLOCK_SKEW_MS = 5 * 60_000;
 
 /**
- * Optional reviewed-revision precondition: the `resultEnteredAt` the caller displayed (null when no result was
- * shown). Absent means no check (existing callers keep working). Compared under the row lock in the service.
+ * Optional reviewed-revision precondition: the `resultRevision` the caller displayed (0 when no result was shown).
+ * Absent means no check (existing callers keep working). Compared under the row lock in the service.
  */
 function expectedRevision(body, e) {
-  if (!body || !('expectedResultEnteredAt' in body)) return undefined;
-  const v = body.expectedResultEnteredAt;
-  if (v === null) return null;
-  const d = parseDate(v);
-  if (!d) { e.add('expectedResultEnteredAt', 'INVALID_DATE'); return undefined; }
-  return d;
+  if (!body || body.expectedResultRevision === undefined) return undefined;
+  const v = body.expectedResultRevision;
+  if (!Number.isInteger(v) || v < 0) { e.add('expectedResultRevision', 'INVALID_VALUE'); return undefined; }
+  return v;
 }
 
 export function validateLabRequestId(params) {
@@ -108,8 +106,8 @@ export function validateLabRequestEvent(body) {
 export function validateResultEntry(params, body) {
   const id = validateLabRequestId(params);
   const e = new FieldErrors();
-  rejectUnknown(body, ['resultValue', 'resultFileUrl', 'resultNotes', 'clinicalNotes', 'outOfRangeAcknowledged', 'expectedResultEnteredAt'], e);
-  const input = { expectedResultEnteredAt: expectedRevision(body, e) };
+  rejectUnknown(body, ['resultValue', 'resultFileUrl', 'resultNotes', 'clinicalNotes', 'outOfRangeAcknowledged', 'expectedResultRevision'], e);
+  const input = { expectedResultRevision: expectedRevision(body, e) };
   const str = (field, max) => {
     const v = body?.[field];
     if (v === undefined || v === null) return undefined;
@@ -133,13 +131,13 @@ export function validateResultEntry(params, body) {
   return { id, input };
 }
 
-/** INT-LAB-04 body: validationNotes (optional, ≤ 1000) and the optional expectedResultEnteredAt precondition. */
+/** INT-LAB-04 body: validationNotes (optional, ≤ 1000) and the optional expectedResultRevision precondition. */
 export function validateValidation(params, body) {
   const id = validateLabRequestId(params);
   const e = new FieldErrors();
-  rejectUnknown(body, ['validationNotes', 'expectedResultEnteredAt'], e);
+  rejectUnknown(body, ['validationNotes', 'expectedResultRevision'], e);
   const validationNotes = text(body ?? {}, 'validationNotes', e, { max: 1000, required: false, nullable: true }) ?? null;
-  const expectedResultEnteredAt = expectedRevision(body, e);
+  const expectedResultRevision = expectedRevision(body, e);
   e.throwIfAny();
-  return { id, input: { validationNotes, expectedResultEnteredAt } };
+  return { id, input: { validationNotes, expectedResultRevision } };
 }
