@@ -7,7 +7,7 @@ import { PatientSearchPage } from './PatientSearch';
 import { PatientDetailPage } from './PatientDetail';
 import { PatientRegistrationPage } from './PatientRegistration';
 import { MATERNITY_PERMISSIONS, MaternityPage, type MaternityMode } from './MaternityWorkspace';
-import { PHARMACY_PERMISSIONS, PharmacyPage, type PharmacyMode } from './PharmacyWorkspace';
+import { PHARMACY_PERMISSIONS, PharmacyPage, type PharmacyMode, type PharmacyStep } from './PharmacyWorkspace';
 import { CLINICAL_PERMISSIONS, ClinicalPage, type ClinicalMode, type ClinicalSection } from './ClinicalWorkspace';
 import { LABORATORY_PERMISSIONS, LaboratoryPage, type LabStatus, type LaboratoryMode } from './LaboratoryWorkspace';
 import { ActionWorkflowPage } from './ActionWorkflow';
@@ -157,6 +157,14 @@ const PHARMACY_TABS: Record<string, PharmacyMode> = {
   'drug-update': 'formulary',
 };
 
+/** Pharmacy writes that an account holding only the write code may still make, through a by-ID form (dispensing excluded). */
+const PHARMACY_STEPS: Record<string, PharmacyStep> = {
+  'prescription-cancel': 'cancel',
+  'stock-receive': 'receive',
+  'stock-adjust': 'adjust',
+  'drug-update': 'update',
+};
+
 function requiredPermission(action: PortalAction): string | string[] | null {
   const endpoint = action.endpoint;
   if (!endpoint) return null;
@@ -200,11 +208,12 @@ function requiredPermission(action: PortalAction): string | string[] | null {
     return LABORATORY_PERMISSIONS.view;
   }
   if (moduleId === 'pharmacy') {
-    // Prescription and stock steps are taken from the queue or the stock list, so each also needs the read code.
+    // Dispensing is done from the prescription (patient identity check), so it also needs the read code. Cancel and
+    // stock movements need only their write code: without the read code the workspace offers a by-ID form.
     if (path.endsWith('/dispense')) return [PHARMACY_PERMISSIONS.dispense, PHARMACY_PERMISSIONS.viewPrescriptions];
-    if (path.endsWith('/cancel') && path.includes('/prescriptions/')) return [PHARMACY_PERMISSIONS.cancel, PHARMACY_PERMISSIONS.viewPrescriptions];
+    if (path.endsWith('/cancel') && path.includes('/prescriptions/')) return PHARMACY_PERMISSIONS.cancel;
     if (path.includes('/prescriptions')) return 'VIEW_PRESCRIPTIONS';
-    if (path.endsWith('/receive') || path.endsWith('/adjust')) return [PHARMACY_PERMISSIONS.recordMovement, PHARMACY_PERMISSIONS.viewInventory];
+    if (path.endsWith('/receive') || path.endsWith('/adjust')) return PHARMACY_PERMISSIONS.recordMovement;
     if (path.includes('/inventory')) return 'VIEW_INVENTORY';
     if (path.startsWith('/api/v1/drugs')) return method === 'get' ? 'VIEW_FORMULARY' : 'MANAGE_FORMULARY';
     return 'VIEW_FORMULARY';
@@ -418,6 +427,8 @@ export function PortalWorkspacePage({
         language={language}
         mode={PHARMACY_TABS[pharmacyTab]}
         permissions={permissions}
+        operations={contractAvailable ? operations.map((entry) => `${entry.method} ${entry.path}`) : []}
+        step={PHARMACY_STEPS[pharmacyTab]}
         backTo={`/portals/${portal.id}/work/${area.id}`}
       />
     );

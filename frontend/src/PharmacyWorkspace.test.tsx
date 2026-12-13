@@ -50,10 +50,10 @@ function calls(method: string, pathPart: string) {
     .filter((entry) => entry.method === method && entry.url.pathname.includes(pathPart));
 }
 
-function renderPage(mode: PharmacyMode, permissions = PHARMACIST) {
+function renderPage(mode: PharmacyMode, permissions = PHARMACIST, operations?: string[]) {
   return render(
     <MemoryRouter>
-      <PharmacyPage language="en" mode={mode} permissions={permissions} backTo="/portals/pharmacy/work/dispensing" />
+      <PharmacyPage language="en" mode={mode} permissions={permissions} operations={operations} backTo="/portals/pharmacy/work/dispensing" />
     </MemoryRouter>,
   );
 }
@@ -265,6 +265,19 @@ describe('prescription queue and dispensing', () => {
     expect(calls('POST', '/cancel')[0].body).toEqual({ reason: 'Duplicate prescription' });
   });
 
+  it('reloads when the cancellation is refused because the prescription moved on (OD-PHA-004)', async () => {
+    routePrescription();
+    route((url, init) => (init?.method === 'POST' && url.pathname.endsWith('/cancel')
+      ? fail(422, 'ERR_BUSINESS_RULE', 'Not cancellable', { details: { rule: 'OD-PHA-004', status: 'PARTIALLY_DISPENSED' } }) : undefined));
+    await openPrescription();
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Duplicate' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel prescription' }));
+    const before = calls('GET', `/api/v1/prescriptions/${RX_ID}`).length;
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+    expect(await screen.findByText('This prescription can no longer be changed this way. It has been reloaded.')).toBeTruthy();
+    await waitFor(() => expect(calls('GET', `/api/v1/prescriptions/${RX_ID}`).length).toBeGreaterThan(before));
+  });
+
   it('shows an Admin with queue access no hand-over form (Admin does not dispense)', async () => {
     routePrescription();
     await openPrescription(['get', 'VIEW_PRESCRIPTIONS', 'CANCEL_PRESCRIPTION', 'VIEW_INVENTORY']);
@@ -348,6 +361,38 @@ describe('stock', () => {
     expect(calls('POST', '/inventory/adjust')[0].body).toEqual({ drugId: AMOX, movementType: 'ADJUSTED', quantity: 3, reason: 'Recount' });
   });
 
+  it('takes one stock movement at a time and releases the other form when it fails', async () => {
+    routeStock(12);
+    let failReceive: (response: Response) => void = () => undefined;
+    renderPage('stock');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText('+20');
+    const pendingReceive = new Promise<Response>((resolve) => { failReceive = resolve; });
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (init?.method === 'POST' && String(input).endsWith('/inventory/receive') ? pendingReceive : fallback(input, init)));
+    const receive = screen.getByRole('form', { name: 'Record a delivery' });
+    const adjust = screen.getByRole('form', { name: 'Record a correction or write-off' });
+    fireEvent.change(within(receive).getByLabelText('Quantity'), { target: { value: '5' } });
+    fireEvent.change(within(receive).getByLabelText('Reason'), { target: { value: 'Delivery' } });
+    fireEvent.click(within(receive).getByRole('button', { name: 'Record delivery' }));
+    await waitFor(() => expect((within(adjust).getByRole('button', { name: 'Record' }) as HTMLButtonElement).closest('fieldset')?.disabled).toBe(true));
+    failReceive(fail(503, 'ERR_UNAVAILABLE', 'Service unavailable'));
+    expect(await within(receive).findByText('Service unavailable')).toBeTruthy();
+    expect(within(adjust).getByRole('button', { name: 'Record' }).closest('fieldset')?.disabled).toBe(false);
+    expect(calls('POST', '/inventory/adjust')).toHaveLength(0);
+  });
+
+  it('offers only the stock steps present in the loaded contract', async () => {
+    routeStock();
+    renderPage('stock', PHARMACIST, ['get /api/v1/inventory', 'get /api/v1/inventory/{drugId}/movements', 'post /api/v1/inventory/receive']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    await screen.findByText('+20');
+    expect(screen.getByRole('form', { name: 'Record a delivery' })).toBeTruthy();
+    expect(screen.queryByRole('form', { name: 'Record a correction or write-off' })).toBeNull();
+    // The category filter is hidden too: its operation is not in this contract.
+    expect(calls('GET', '/api/v1/drugs/categories')).toHaveLength(0);
+  });
+
   it('shows the history read-only without RECORD_STOCK_MOVEMENT', async () => {
     routeStock();
     renderPage('stock', ['VIEW_INVENTORY', 'VIEW_FORMULARY']);
@@ -375,6 +420,13 @@ describe('formulary', () => {
     expect(screen.getByText('You can view the formulary. Only an Admin can change it.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add a medicine' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('offers adding a medicine only when its operation is in the contract', async () => {
+    routeFormulary();
+    renderPage('formulary', ADMIN_FORMULARY, ['get /api/v1/drugs', 'get /api/v1/drugs/categories', 'patch /api/v1/drugs/{id}']);
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add a medicine' })).toBeNull();
   });
 
   it('lets an Admin add a medicine', async () => {
@@ -461,6 +513,102 @@ describe('pharmacy portal access', () => {
     route((url) => (url.pathname === '/api/v1/inventory' ? page([]) : undefined));
     renderWorkspace(PHARMACIST, '/portals/pharmacy/work/stock?tab=workflow&action=stock-adjust');
     expect(await screen.findByRole('heading', { name: 'Stock', level: 1 })).toBeTruthy();
+  });
+
+  describe('writes without the matching read code (by ID, no record read)', () => {
+    const OTHER = '77777777-7777-4777-8777-777777777777';
+
+    it('never offers dispensing without VIEW_PRESCRIPTIONS', () => {
+      renderWorkspace(['DISPENSE'], '/portals/pharmacy/work/dispensing');
+      expect(screen.queryByRole('heading', { name: 'Dispense a prescription' })).toBeNull();
+      cleanup();
+      renderWorkspace(['DISPENSE'], '/portals/pharmacy/work/dispensing?tab=dispense');
+      expect(screen.getByText(/not found/i)).toBeTruthy();
+    });
+
+    it('cancels a prescription by ID after a reason and a confirmation, and explains a refusal', async () => {
+      route((url, init) => {
+        if (init?.method !== 'POST' || !url.pathname.endsWith('/cancel')) return undefined;
+        return url.pathname.includes(OTHER)
+          ? fail(422, 'ERR_BUSINESS_RULE', 'Not cancellable', { details: { rule: 'OD-PHA-004', status: 'DISPENSED' } })
+          : ok({ prescriptionId: RX_ID, status: 'CANCELLED' });
+      });
+      renderWorkspace(['CANCEL_PRESCRIPTION'], '/portals/pharmacy/work/dispensing', 'ADMIN');
+      expect(within(card('Cancel a prescription')).getByRole('link').getAttribute('href')).toBe('/portals/pharmacy/work/dispensing?tab=prescription-cancel');
+      cleanup();
+      renderWorkspace(['CANCEL_PRESCRIPTION'], '/portals/pharmacy/work/dispensing?tab=prescription-cancel', 'ADMIN');
+      expect(screen.getByText(/cannot read these records/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Prescription ID'), { target: { value: 'not-an-id' } });
+      fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Duplicate' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel prescription' }));
+      expect(screen.getByText('Enter a valid ID (UUID).')).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Prescription ID'), { target: { value: RX_ID } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel prescription' }));
+      expect(calls('POST', '/cancel')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+      expect(await screen.findByText('The prescription was cancelled.')).toBeTruthy();
+      expect(calls('POST', '/cancel')[0].url.pathname).toBe(`/api/v1/prescriptions/${RX_ID}/cancel`);
+      expect(calls('POST', '/cancel')[0].body).toEqual({ reason: 'Duplicate' });
+
+      fireEvent.change(screen.getByLabelText('Prescription ID'), { target: { value: OTHER } });
+      fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Duplicate' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel prescription' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+      expect(await screen.findByText(/only a prescription that is still waiting can be cancelled/)).toBeTruthy();
+      // Nothing is read: no prescription, queue or patient request.
+      expect(fetchMock.mock.calls.every(([, init]) => init?.method === 'POST')).toBe(true);
+    });
+
+    it('records a delivery and a write-off by medicine ID; the service enforces the zero floor', async () => {
+      route((url, init) => (init?.method === 'POST' && url.pathname.startsWith('/api/v1/inventory/') ? ok({}, 201) : undefined));
+      renderWorkspace(['RECORD_STOCK_MOVEMENT'], '/portals/pharmacy/work/stock?tab=stock-receive');
+      const receive = screen.getByRole('form', { name: 'Record a delivery' });
+      fireEvent.change(within(receive).getByLabelText('Medicine ID'), { target: { value: AMOX } });
+      fireEvent.change(within(receive).getByLabelText('Quantity'), { target: { value: '40' } });
+      fireEvent.change(within(receive).getByLabelText('Reason'), { target: { value: 'Delivery 9' } });
+      fireEvent.click(within(receive).getByRole('button', { name: 'Record delivery' }));
+      expect(await screen.findByText('Delivery recorded.')).toBeTruthy();
+      expect(calls('POST', '/inventory/receive')[0].body).toEqual({ drugId: AMOX, quantity: 40, reason: 'Delivery 9' });
+      cleanup();
+
+      renderWorkspace(['RECORD_STOCK_MOVEMENT'], '/portals/pharmacy/work/stock?tab=stock-adjust');
+      const adjust = screen.getByRole('form', { name: 'Record a correction or write-off' });
+      fireEvent.change(within(adjust).getByLabelText('What happened'), { target: { value: 'DAMAGED' } });
+      fireEvent.change(within(adjust).getByLabelText(/^Quantity removed/), { target: { value: '500' } });
+      fireEvent.change(within(adjust).getByLabelText('Reason'), { target: { value: 'Broken box' } });
+      fireEvent.click(within(adjust).getByRole('button', { name: 'Record' }));
+      expect(await within(adjust).findByText('Enter a valid ID (UUID).')).toBeTruthy();
+      fireEvent.change(within(adjust).getByLabelText(/^Medicine ID/), { target: { value: AMOX } });
+      fireEvent.click(within(adjust).getByRole('button', { name: 'Record' }));
+      expect(await screen.findByText('Recorded.')).toBeTruthy();
+      expect(calls('POST', '/inventory/adjust')[0].body).toEqual({ drugId: AMOX, movementType: 'DAMAGED', quantity: -500, reason: 'Broken box' });
+      expect(calls('GET', '/api/v1/inventory')).toHaveLength(0);
+    });
+
+    it('updates a medicine by ID for an Admin without formulary read access, confirming a withdrawal', async () => {
+      route((url, init) => (init?.method === 'PATCH' && url.pathname === `/api/v1/drugs/${AMOX}` ? ok(drug()) : undefined));
+      renderWorkspace(['MANAGE_FORMULARY'], '/portals/pharmacy/work/stock?tab=drug-update', 'ADMIN');
+      const form = screen.getByRole('form', { name: 'Update a medicine by ID' });
+      fireEvent.change(within(form).getByLabelText('Medicine ID'), { target: { value: AMOX } });
+      fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+      expect(await within(form).findByText('Nothing has changed.')).toBeTruthy();
+      fireEvent.change(within(form).getByLabelText('Low-stock alert level'), { target: { value: '25' } });
+      fireEvent.change(within(form).getByLabelText('Formulary status'), { target: { value: 'withdraw' } });
+      fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+      expect(screen.getByText(/Withdraw this medicine\?/)).toBeTruthy();
+      expect(calls('PATCH', '/api/v1/drugs/')).toHaveLength(0);
+      fireEvent.click(within(form).getByRole('button', { name: 'Confirm' }));
+      expect(await screen.findByText('Saved.')).toBeTruthy();
+      expect(calls('PATCH', '/api/v1/drugs/')[0].body).toEqual({ minimumStockLevel: 25, isActive: false });
+      expect(calls('GET', '/api/v1/drugs')).toHaveLength(0);
+    });
+
+    it('keeps the normal workspace when the read code is held too', async () => {
+      route((url) => (url.pathname === '/api/v1/inventory' ? page([]) : undefined));
+      renderWorkspace(PHARMACIST, '/portals/pharmacy/work/stock?tab=stock-adjust');
+      expect(await screen.findByText('No medicines match.')).toBeTruthy();
+      expect(screen.queryByLabelText('Medicine ID')).toBeNull();
+    });
   });
 
   it('keeps doctors out of the Pharmacy portal (OD-PHA-008)', () => {

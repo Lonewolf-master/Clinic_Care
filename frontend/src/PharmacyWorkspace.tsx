@@ -10,6 +10,9 @@ import { ACCESS_TOKEN_KEY, API_BASE_URL } from './api';
 
 type Language = 'en' | 'fr';
 export type PharmacyMode = 'queue' | 'stock' | 'formulary';
+/** The write a portal action names. An account holding the write code but not the matching read code gets a by-ID form. */
+export type PharmacyStep = 'cancel' | 'receive' | 'adjust' | 'update';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Action codes signed into the identity token; pharmacy-service enforces the same codes (and roles) on every request. */
 export const PHARMACY_PERMISSIONS = {
@@ -152,6 +155,15 @@ const copy = {
     noToken: 'Your session has ended. Sign in again.',
     notAllowedStep: 'This prescription can no longer be changed this way. It has been reloaded.',
     noAccess: 'Your account cannot open this part of the pharmacy.',
+    byIdNote: 'Your account can make this change but cannot read these records, so enter the ID you were given. No record details are shown.',
+    prescriptionIdLabel: 'Prescription ID', drugIdLabel: 'Medicine ID', invalidId: 'Enter a valid ID (UUID).',
+    notCancellable: 'This prescription was not cancelled: only a prescription that is still waiting can be cancelled.',
+    updateByIdTitle: 'Update a medicine by ID',
+    updateByIdHint: 'Fill in only what should change. Empty fields stay as they are.',
+    unchanged: 'No change', formularyStatus: 'Formulary status', yesValue: 'Yes', noValue: 'No',
+    confirmWithdrawById: 'Withdraw this medicine? It can no longer be prescribed, dispensed or moved in stock. It is never deleted and can be reactivated.',
+    confirmReactivateById: 'Reactivate this medicine?',
+    confirmChange: 'Confirm', keepAsIs: 'Go back',
   },
   fr: {
     back: 'Retour à la pharmacie',
@@ -239,6 +251,15 @@ const copy = {
     noToken: 'Votre session est terminée. Reconnectez-vous.',
     notAllowedStep: 'Cette ordonnance ne peut plus être modifiée ainsi. Elle a été rechargée.',
     noAccess: 'Votre compte ne peut pas ouvrir cette partie de la pharmacie.',
+    byIdNote: 'Votre compte peut faire cette modification mais ne peut pas lire ces dossiers : saisissez l’identifiant fourni. Aucun détail n’est affiché.',
+    prescriptionIdLabel: 'Identifiant de l’ordonnance', drugIdLabel: 'Identifiant du médicament', invalidId: 'Saisissez un identifiant valide (UUID).',
+    notCancellable: 'L’ordonnance n’a pas été annulée : seule une ordonnance encore en attente peut l’être.',
+    updateByIdTitle: 'Modifier un médicament par identifiant',
+    updateByIdHint: 'Renseignez seulement ce qui doit changer. Les champs vides restent inchangés.',
+    unchanged: 'Inchangé', formularyStatus: 'Statut au formulaire', yesValue: 'Oui', noValue: 'Non',
+    confirmWithdrawById: 'Retirer ce médicament ? Il ne pourra plus être prescrit, délivré ni mouvementé en stock. Il n’est jamais supprimé et peut être réactivé.',
+    confirmReactivateById: 'Réactiver ce médicament ?',
+    confirmChange: 'Confirmer', keepAsIs: 'Revenir',
   },
 };
 
@@ -285,7 +306,9 @@ function readFailure(payload: unknown, status: number, text: Copy): ApiFailure {
   const fallback = status === 403 ? text.forbidden
     : status === 502 || status === 503 || status === 504 ? text.unavailable
       : text.requestFailed(status);
-  const message = rule === 'SM-PHA-01' ? text.notAllowedStep
+  // SM-PHA-01 refuses a hand-over and OD-PHA-004 a cancellation once the prescription has moved on: both mean the
+  // record on screen is stale, so callers reload it.
+  const message = rule === 'SM-PHA-01' || rule === 'OD-PHA-004' ? text.notAllowedStep
     : typeof error.message === 'string' && error.message.trim() ? error.message : fallback;
   return { status, code, message, fields };
 }
@@ -838,9 +861,12 @@ function History({ text, language, prescription }: { text: Copy; language: Langu
   );
 }
 
+/** With `prescriptionId` null (by-ID form, CANCEL_PRESCRIPTION without VIEW_PRESCRIPTIONS) the ID is typed in. */
 function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
-  text: Copy; language: Language; prescriptionId: string; onDone: () => void; onRefused: (message: string) => void;
+  text: Copy; language: Language; prescriptionId: string | null; onDone: () => void; onRefused?: (message: string) => void;
 }) {
+  const [idInput, setIdInput] = useState('');
+  const target = prescriptionId ?? idInput.trim();
   const [reason, setReason] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
@@ -850,13 +876,13 @@ function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
     setBusy(true);
     setError('');
     try {
-      await callPharmacyApi(`/api/v1/prescriptions/${encodeURIComponent(prescriptionId)}/cancel`, text, language,
+      await callPharmacyApi(`/api/v1/prescriptions/${encodeURIComponent(target)}/cancel`, text, language,
         { method: 'POST', body: { reason: reason.trim() } });
       onDone();
     } catch (cancelError) {
       const problem = failureOf(cancelError, text);
-      if (problem.message === text.notAllowedStep) { onRefused(problem.message); return; }
-      setError(problem.message);
+      if (problem.message === text.notAllowedStep && onRefused) { onRefused(problem.message); return; }
+      setError(problem.message === text.notAllowedStep ? text.notCancellable : problem.message);
       setConfirming(false);
       setBusy(false);
     }
@@ -868,6 +894,12 @@ function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
         <h2>{text.cancelTitle}</h2>
         <p className="patient-search-hint">{text.cancelHint}</p>
         {error && <Alert kind="error">{error}</Alert>}
+        {prescriptionId === null && (
+          <label className="maternity-wide">
+            <span>{text.prescriptionIdLabel}</span>
+            <input value={idInput} maxLength={36} disabled={confirming} onChange={(event) => setIdInput(event.target.value)} />
+          </label>
+        )}
         <label className="maternity-wide">
           <span>{text.cancelReason}</span>
           <textarea value={reason} maxLength={500} rows={2} disabled={confirming}
@@ -883,7 +915,11 @@ function CancelForm({ text, language, prescriptionId, onDone, onRefused }: {
           </>
         ) : (
           <button type="button" className="button button-secondary"
-            onClick={() => { if (!reason.trim()) { setError(text.reasonRequired); return; } setError(''); setConfirming(true); }}>
+            onClick={() => {
+              if (prescriptionId === null && !UUID.test(target)) { setError(text.invalidId); return; }
+              if (!reason.trim()) { setError(text.reasonRequired); return; }
+              setError(''); setConfirming(true);
+            }}>
             {text.cancelPrescription}
           </button>
         )}
@@ -999,7 +1035,9 @@ function StockList({ text, language, canReadCategories, onOpen }: {
   );
 }
 
-function StockRecord({ text, language, item, canMove }: { text: Copy; language: Language; item: StockItem; canMove: boolean }) {
+function StockRecord({ text, language, item, canReceive, canAdjust }: {
+  text: Copy; language: Language; item: StockItem; canReceive: boolean; canAdjust: boolean;
+}) {
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -1024,7 +1062,9 @@ function StockRecord({ text, language, item, canMove }: { text: Copy; language: 
 
   const current = state?.currentStock ?? item.currentStock;
   const pages = state ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1;
-  const done = (message: string) => { setNotice(message); setPage(1); setRefresh((value) => value + 1); };
+  // One movement at a time: a success remounts both forms, so the other one must not be mid-submission.
+  const [pending, setPending] = useState(false);
+  const done = (message: string) => { setPending(false); setNotice(message); setPage(1); setRefresh((value) => value + 1); };
 
   return (
     <>
@@ -1039,12 +1079,14 @@ function StockRecord({ text, language, item, canMove }: { text: Copy; language: 
         </dl>
       </section>
 
-      {canMove && !item.isActive && <Alert kind="warning">{text.inactiveNoMoves}</Alert>}
-      {canMove && item.isActive && (
-        <>
-          <ReceiveForm key={`r-${refresh}`} text={text} language={language} drugId={item.drugId} onDone={() => done(text.received_)} />
-          <AdjustForm key={`a-${refresh}`} text={text} language={language} drugId={item.drugId} currentStock={current} onDone={() => done(text.adjusted)} />
-        </>
+      {(canReceive || canAdjust) && !item.isActive && <Alert kind="warning">{text.inactiveNoMoves}</Alert>}
+      {item.isActive && canReceive && (
+        <ReceiveForm key={`r-${refresh}`} text={text} language={language} drugId={item.drugId} locked={pending} onBusy={setPending}
+          onDone={() => done(text.received_)} />
+      )}
+      {item.isActive && canAdjust && (
+        <AdjustForm key={`a-${refresh}`} text={text} language={language} drugId={item.drugId} currentStock={current} locked={pending} onBusy={setPending}
+          onDone={() => done(text.adjusted)} />
       )}
 
       <section className="patient-registration-section" aria-label={text.movementsTitle}>
@@ -1088,7 +1130,12 @@ function StockRecord({ text, language, item, canMove }: { text: Copy; language: 
   );
 }
 
-function ReceiveForm({ text, language, drugId, onDone }: { text: Copy; language: Language; drugId: string; onDone: () => void }) {
+/** With `drugId` null (by-ID form, RECORD_STOCK_MOVEMENT without VIEW_INVENTORY) the medicine ID is typed in. */
+function ReceiveForm({ text, language, drugId, locked, onBusy, onDone }: {
+  text: Copy; language: Language; drugId: string | null; locked: boolean; onBusy: (busy: boolean) => void; onDone: () => void;
+}) {
+  const [idInput, setIdInput] = useState('');
+  const target = drugId ?? idInput.trim();
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
   const [batch, setBatch] = useState('');
@@ -1100,15 +1147,18 @@ function ReceiveForm({ text, language, drugId, onDone }: { text: Copy; language:
     event.preventDefault();
     const amount = wholeNumber(quantity, 1);
     const next: Record<string, string> = {};
+    if (drugId === null && !UUID.test(target)) next.drugId = text.invalidId;
     if (amount === null) next.quantity = text.quantityInvalid;
     if (!reason.trim()) next.reason = text.reasonRequired;
     setErrors(next);
     if (Object.keys(next).length) return;
+    if (locked) return;
     setBusy(true);
+    onBusy(true);
     setFailure('');
     try {
       await callPharmacyApi('/api/v1/inventory/receive', text, language, {
-        method: 'POST', body: { drugId, quantity: amount, reason: reason.trim(), ...(batch.trim() ? { batchNumber: batch.trim() } : {}) },
+        method: 'POST', body: { drugId: target, quantity: amount, reason: reason.trim(), ...(batch.trim() ? { batchNumber: batch.trim() } : {}) },
       });
       onDone();
     } catch (submitError) {
@@ -1116,17 +1166,25 @@ function ReceiveForm({ text, language, drugId, onDone }: { text: Copy; language:
       setFailure(problem.message);
       setErrors({ quantity: problem.fields.quantity ?? '', reason: problem.fields.reason ?? '' });
       setBusy(false);
+      onBusy(false);
     }
   }
 
   return (
     <form className="patient-registration-form" onSubmit={submit} noValidate aria-label={text.receiveTitle}>
-      <fieldset className="maternity-fieldset" disabled={busy}>
+      <fieldset className="maternity-fieldset" disabled={busy || locked}>
         <section className="patient-registration-section">
           <h2>{text.receiveTitle}</h2>
           <p className="patient-search-hint">{text.receiveHint}</p>
           {failure && <Alert kind="error">{failure}</Alert>}
           <div className="identity-form-grid patient-registration-grid">
+            {drugId === null && (
+              <label className="maternity-wide">
+                <span>{text.drugIdLabel}</span>
+                <input value={idInput} maxLength={36} onChange={(event) => setIdInput(event.target.value)} />
+                <FieldError message={errors.drugId} />
+              </label>
+            )}
             <label><span>{text.quantity}</span><input inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value)} /><FieldError message={errors.quantity} /></label>
             <label><span>{text.batch}</span><input value={batch} maxLength={100} onChange={(event) => setBatch(event.target.value)} /></label>
             <label className="maternity-wide"><span>{text.reason}</span><input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} /><FieldError message={errors.reason} /></label>
@@ -1140,9 +1198,12 @@ function ReceiveForm({ text, language, drugId, onDone }: { text: Copy; language:
   );
 }
 
-function AdjustForm({ text, language, drugId, currentStock, onDone }: {
-  text: Copy; language: Language; drugId: string; currentStock: number; onDone: () => void;
+/** By ID (`drugId` null) the stock is unknown, so pharmacy-service alone enforces the zero floor. */
+function AdjustForm({ text, language, drugId, currentStock, locked, onBusy, onDone }: {
+  text: Copy; language: Language; drugId: string | null; currentStock?: number; locked: boolean; onBusy: (busy: boolean) => void; onDone: () => void;
 }) {
+  const [idInput, setIdInput] = useState('');
+  const target = drugId ?? idInput.trim();
   const [type, setType] = useState<AdjustmentType>('ADJUSTED');
   const [direction, setDirection] = useState<'add' | 'remove'>('remove');
   const [quantity, setQuantity] = useState('');
@@ -1158,34 +1219,45 @@ function AdjustForm({ text, language, drugId, currentStock, onDone }: {
     event.preventDefault();
     const amount = wholeNumber(quantity, 1);
     const next: Record<string, string> = {};
+    if (drugId === null && !UUID.test(target)) next.drugId = text.invalidId;
     if (amount === null) next.quantity = text.quantityInvalid;
-    else if (removes && amount > currentStock) next.quantity = text.belowZero(currentStock);
+    else if (removes && currentStock !== undefined && amount > currentStock) next.quantity = text.belowZero(currentStock);
     if (!reason.trim()) next.reason = text.reasonRequired;
     setErrors(next);
     if (Object.keys(next).length || amount === null) return;
+    if (locked) return;
     setBusy(true);
+    onBusy(true);
     setFailure('');
     try {
       await callPharmacyApi('/api/v1/inventory/adjust', text, language, {
         method: 'POST',
-        body: { drugId, movementType: type, quantity: removes ? -amount : amount, reason: reason.trim(), ...(batch.trim() ? { batchNumber: batch.trim() } : {}) },
+        body: { drugId: target, movementType: type, quantity: removes ? -amount : amount, reason: reason.trim(), ...(batch.trim() ? { batchNumber: batch.trim() } : {}) },
       });
       onDone();
     } catch (submitError) {
       const problem = failureOf(submitError, text);
       setFailure(problem.message);
       setBusy(false);
+      onBusy(false);
     }
   }
 
   return (
     <form className="patient-registration-form" onSubmit={submit} noValidate aria-label={text.adjustTitle}>
-      <fieldset className="maternity-fieldset" disabled={busy}>
+      <fieldset className="maternity-fieldset" disabled={busy || locked}>
         <section className="patient-registration-section">
           <h2>{text.adjustTitle}</h2>
           <p className="patient-search-hint">{text.adjustHint}</p>
           {failure && <Alert kind="error">{failure}</Alert>}
           <div className="identity-form-grid patient-registration-grid">
+            {drugId === null && (
+              <label className="maternity-wide">
+                <span>{text.drugIdLabel}</span>
+                <input value={idInput} maxLength={36} onChange={(event) => setIdInput(event.target.value)} />
+                <FieldError message={errors.drugId} />
+              </label>
+            )}
             <label>
               <span>{text.adjustType}</span>
               <select value={type} onChange={(event) => setType(event.target.value as AdjustmentType)}>
@@ -1322,7 +1394,9 @@ function DrugForm({ text, language, drug, onSaved, onCancel }: {
   );
 }
 
-function Formulary({ text, language, canManage }: { text: Copy; language: Language; canManage: boolean }) {
+function Formulary({ text, language, canReadCategories, canCreate, canUpdate }: {
+  text: Copy; language: Language; canReadCategories: boolean; canCreate: boolean; canUpdate: boolean;
+}) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [withdrawn, setWithdrawn] = useState(false);
@@ -1335,7 +1409,7 @@ function Formulary({ text, language, canManage }: { text: Copy; language: Langua
   const [toggling, setToggling] = useState<Drug | null>(null);
   const [busy, setBusy] = useState(false);
   const query = useDebounced(search.trim());
-  const categories = useCategories(text, language, true, refresh);
+  const categories = useCategories(text, language, canReadCategories, refresh);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1371,14 +1445,14 @@ function Formulary({ text, language, canManage }: { text: Copy; language: Langua
   const pages = state ? Math.max(1, Math.ceil(state.total / PAGE_SIZE)) : 1;
   return (
     <section className="patient-registration-section" aria-label={text.titles.formulary}>
-      {!canManage && <p className="patient-search-hint">{text.readOnly}</p>}
+      {!canCreate && !canUpdate && <p className="patient-search-hint">{text.readOnly}</p>}
       {notice && <Alert kind="success">{notice}</Alert>}
       {editing && (
         <DrugForm key={editing === 'new' ? 'new' : editing.drugId} text={text} language={language} drug={editing === 'new' ? undefined : editing}
           onCancel={() => setEditing(null)}
           onSaved={() => { setEditing(null); setNotice(text.saved); setRefresh((value) => value + 1); }} />
       )}
-      {canManage && !editing && (
+      {canCreate && !editing && (
         <div className="patient-registration-actions clinical-actions-left">
           <button type="button" className="button button-primary" onClick={() => { setNotice(''); setEditing('new'); }}>{text.addDrug}</button>
         </div>
@@ -1417,7 +1491,7 @@ function Formulary({ text, language, canManage }: { text: Copy; language: Langua
         <>
           <div className="admin-table-scroll">
             <table className="admin-users-table">
-              <thead><tr><th>{text.medicine}</th><th>{text.category}</th><th>{text.dosageForms}</th><th>{text.unit}</th><th>{text.status}</th>{canManage && <th />}</tr></thead>
+              <thead><tr><th>{text.medicine}</th><th>{text.category}</th><th>{text.dosageForms}</th><th>{text.unit}</th><th>{text.status}</th>{canUpdate && <th />}</tr></thead>
               <tbody>
                 {state.items.map((drug) => (
                   <tr key={drug.drugId}>
@@ -1430,7 +1504,7 @@ function Formulary({ text, language, canManage }: { text: Copy; language: Langua
                     <td>{drug.dosageForms}</td>
                     <td>{drug.unit}</td>
                     <td><span className={`status-pill status-${drug.isActive ? 'active' : 'deactivated'}`}>{drug.isActive ? text.active : text.withdrawn}</span></td>
-                    {canManage && (
+                    {canUpdate && (
                       <td className="clinical-row-actions">
                         <button type="button" className="button button-secondary" onClick={() => { setNotice(''); setEditing(drug); }}>{text.editDrug}</button>
                         <button type="button" className="button button-secondary" onClick={() => { setNotice(''); setToggling(drug); }}>
@@ -1440,7 +1514,7 @@ function Formulary({ text, language, canManage }: { text: Copy; language: Langua
                     )}
                   </tr>
                 ))}
-                {!state.items.length && <tr><td colSpan={canManage ? 6 : 5} className="admin-empty">{text.noDrugs}</td></tr>}
+                {!state.items.length && <tr><td colSpan={canUpdate ? 6 : 5} className="admin-empty">{text.noDrugs}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -1451,26 +1525,206 @@ function Formulary({ text, language, canManage }: { text: Copy; language: Langua
   );
 }
 
+/* ───────────────────────── Writes by ID ───────────────────────── */
+
+/**
+ * For an account holding a pharmacy write code without the matching read code (custom grants or denials; no default
+ * profile). The form takes the record's ID, reads nothing, and keeps the write's own checks and confirmations.
+ * Dispensing has no by-ID form: it needs the prescription and the patient identity check.
+ */
+function WriteById({ text, language, step }: { text: Copy; language: Language; step: PharmacyStep }) {
+  const [round, setRound] = useState(0);
+  const [notice, setNotice] = useState('');
+  const [pending, setPending] = useState(false);
+  const done = (message: string) => { setPending(false); setNotice(message); setRound((value) => value + 1); };
+  return (
+    <>
+      <p className="patient-search-hint">{text.byIdNote}</p>
+      {notice && <Alert kind="success">{notice}</Alert>}
+      {step === 'cancel' && <CancelForm key={round} text={text} language={language} prescriptionId={null} onDone={() => done(text.cancelled)} />}
+      {step === 'receive' && (
+        <ReceiveForm key={round} text={text} language={language} drugId={null} locked={pending} onBusy={setPending} onDone={() => done(text.received_)} />
+      )}
+      {step === 'adjust' && (
+        <AdjustForm key={round} text={text} language={language} drugId={null} locked={pending} onBusy={setPending} onDone={() => done(text.adjusted)} />
+      )}
+      {step === 'update' && <DrugUpdateById key={round} text={text} language={language} onDone={() => done(text.saved)} />}
+    </>
+  );
+}
+
+const DRUG_TEXT_FIELDS = ['drugName', 'brandName', 'unit', 'category', 'dosageForms'] as const;
+
+/** PATCH /drugs/{id} without reading the medicine: only the filled-in fields are sent; a status change is confirmed first. */
+function DrugUpdateById({ text, language, onDone }: { text: Copy; language: Language; onDone: () => void }) {
+  const [drugId, setDrugId] = useState('');
+  const [fields, setFields] = useState<Record<(typeof DRUG_TEXT_FIELDS)[number], string>>({ drugName: '', brandName: '', unit: '', category: '', dosageForms: '' });
+  const [level, setLevel] = useState('');
+  const [controlled, setControlled] = useState<'' | 'yes' | 'no'>('');
+  const [status, setStatus] = useState<'' | 'withdraw' | 'reactivate'>('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const labels: Record<(typeof DRUG_TEXT_FIELDS)[number], string> = {
+    drugName: text.drugName, brandName: text.brandName, unit: text.unit, category: text.category, dosageForms: text.dosageForms,
+  };
+
+  function body(): Record<string, unknown> | null {
+    const next: Record<string, string> = {};
+    if (!UUID.test(drugId.trim())) next.drugId = text.invalidId;
+    const out: Record<string, unknown> = {};
+    for (const field of DRUG_TEXT_FIELDS) {
+      const value = fields[field].trim();
+      if (!value) continue;
+      if (value.length > LIMITS[field]) next[field] = text.tooLong(LIMITS[field]);
+      else out[field] = value;
+    }
+    if (level.trim()) {
+      const value = wholeNumber(level, 0);
+      if (value === null) next.minimumStockLevel = text.levelInvalid;
+      else out.minimumStockLevel = value;
+    }
+    if (controlled) out.isControlledSubstance = controlled === 'yes';
+    if (status) out.isActive = status === 'reactivate';
+    if (!next.drugId && !Object.keys(next).length && !Object.keys(out).length) next.form = text.nothingChanged;
+    setErrors(next);
+    return Object.keys(next).length ? null : out;
+  }
+
+  async function send(payload: Record<string, unknown>) {
+    setBusy(true);
+    setFailure('');
+    try {
+      await callPharmacyApi(`/api/v1/drugs/${encodeURIComponent(drugId.trim())}`, text, language, { method: 'PATCH', body: payload });
+      onDone();
+    } catch (saveError) {
+      const problem = failureOf(saveError, text);
+      setFailure(problem.message);
+      setErrors(problem.fields);
+      setConfirming(false);
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const payload = body();
+    if (!payload) return;
+    if (status && !confirming) { setConfirming(true); return; }
+    void send(payload);
+  }
+
+  return (
+    <form className="patient-registration-form" onSubmit={submit} noValidate aria-label={text.updateByIdTitle}>
+      <fieldset className="maternity-fieldset" disabled={busy}>
+        <section className="patient-registration-section">
+          <h2>{text.updateByIdTitle}</h2>
+          <p className="patient-search-hint">{text.updateByIdHint}</p>
+          {failure && <Alert kind="error">{failure}</Alert>}
+          {errors.form && <Alert kind="error">{errors.form}</Alert>}
+          <div className="identity-form-grid patient-registration-grid">
+            <label className="maternity-wide">
+              <span>{text.drugIdLabel}</span>
+              <input value={drugId} maxLength={36} disabled={confirming} onChange={(event) => setDrugId(event.target.value)} />
+              <FieldError message={errors.drugId} />
+            </label>
+            {DRUG_TEXT_FIELDS.map((field) => (
+              <label key={field}>
+                <span>{labels[field]}</span>
+                <input value={fields[field]} disabled={confirming} onChange={(event) => setFields((current) => ({ ...current, [field]: event.target.value }))} />
+                <FieldError message={errors[field]} />
+              </label>
+            ))}
+            <label>
+              <span>{text.minimumLevel}</span>
+              <input inputMode="numeric" value={level} disabled={confirming} onChange={(event) => setLevel(event.target.value)} />
+              <FieldError message={errors.minimumStockLevel} />
+            </label>
+            <label>
+              <span>{text.controlledSubstance}</span>
+              <select value={controlled} disabled={confirming} onChange={(event) => setControlled(event.target.value as '' | 'yes' | 'no')}>
+                <option value="">{text.unchanged}</option>
+                <option value="yes">{text.yesValue}</option>
+                <option value="no">{text.noValue}</option>
+              </select>
+            </label>
+            <label>
+              <span>{text.formularyStatus}</span>
+              <select value={status} disabled={confirming} onChange={(event) => setStatus(event.target.value as '' | 'withdraw' | 'reactivate')}>
+                <option value="">{text.unchanged}</option>
+                <option value="withdraw">{text.withdraw}</option>
+                <option value="reactivate">{text.reactivate}</option>
+              </select>
+            </label>
+          </div>
+          {confirming && <Alert kind="warning">{status === 'withdraw' ? text.confirmWithdrawById : text.confirmReactivateById}</Alert>}
+        </section>
+        <div className="patient-registration-actions">
+          {confirming ? (
+            <>
+              <button type="submit" className={`button ${status === 'withdraw' ? 'button-danger-quiet' : 'button-primary'}`}>{busy ? text.saving : text.confirmChange}</button>
+              <button type="button" className="button button-secondary" onClick={() => setConfirming(false)}>{text.keepAsIs}</button>
+            </>
+          ) : (
+            <button type="submit" className="button button-primary">{busy ? text.saving : text.save}</button>
+          )}
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
 /* ───────────────────────── Page ───────────────────────── */
 
-export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permissions }: {
-  language: Language; backTo: string; mode: PharmacyMode; status?: PrescriptionStatus; permissions: string[];
+/** Contract operations ("method path") behind each workspace step. */
+export const PHARMACY_OPERATIONS = {
+  viewPrescriptions: ['get /api/v1/prescriptions', 'get /api/v1/prescriptions/{id}'],
+  dispense: ['post /api/v1/prescriptions/{id}/dispense'],
+  cancel: ['post /api/v1/prescriptions/{id}/cancel'],
+  viewInventory: ['get /api/v1/inventory', 'get /api/v1/inventory/{drugId}/movements'],
+  receive: ['post /api/v1/inventory/receive'],
+  adjust: ['post /api/v1/inventory/adjust'],
+  viewFormulary: ['get /api/v1/drugs'],
+  categories: ['get /api/v1/drugs/categories'],
+  createDrug: ['post /api/v1/drugs'],
+  updateDrug: ['patch /api/v1/drugs/{id}'],
+} as const;
+
+/**
+ * `operations` lists the pharmacy operations present in the loaded contract ("method path"). A step is offered only
+ * when the account holds its code and its operation is in the contract, so a rollout that leaves one out hides that
+ * step instead of failing after submission. Omitted (direct use), every operation is treated as present.
+ */
+export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permissions, operations, step }: {
+  language: Language; backTo: string; mode: PharmacyMode; status?: PrescriptionStatus; permissions: string[]; operations?: string[];
+  step?: PharmacyStep;
 }) {
   const text = copy[language];
   const has = (code: string) => permissions.includes(code);
+  const offered = (step: keyof typeof PHARMACY_OPERATIONS) => !operations || PHARMACY_OPERATIONS[step].every((key) => operations.includes(key));
   const can = {
-    viewPrescriptions: has(PHARMACY_PERMISSIONS.viewPrescriptions),
-    dispense: has(PHARMACY_PERMISSIONS.dispense),
-    cancel: has(PHARMACY_PERMISSIONS.cancel),
-    viewInventory: has(PHARMACY_PERMISSIONS.viewInventory),
-    recordMovement: has(PHARMACY_PERMISSIONS.recordMovement),
-    viewFormulary: has(PHARMACY_PERMISSIONS.viewFormulary),
-    manageFormulary: has(PHARMACY_PERMISSIONS.manageFormulary),
+    viewPrescriptions: has(PHARMACY_PERMISSIONS.viewPrescriptions) && offered('viewPrescriptions'),
+    dispense: has(PHARMACY_PERMISSIONS.dispense) && offered('dispense'),
+    cancel: has(PHARMACY_PERMISSIONS.cancel) && offered('cancel'),
+    viewInventory: has(PHARMACY_PERMISSIONS.viewInventory) && offered('viewInventory'),
+    receive: has(PHARMACY_PERMISSIONS.recordMovement) && offered('receive'),
+    adjust: has(PHARMACY_PERMISSIONS.recordMovement) && offered('adjust'),
+    viewFormulary: has(PHARMACY_PERMISSIONS.viewFormulary) && offered('viewFormulary'),
+    categories: has(PHARMACY_PERMISSIONS.viewFormulary) && offered('categories'),
+    createDrug: has(PHARMACY_PERMISSIONS.manageFormulary) && offered('createDrug'),
+    updateDrug: has(PHARMACY_PERMISSIONS.manageFormulary) && offered('updateDrug'),
     readPatients: has('get'),
   };
   const [prescription, setPrescription] = useState<{ id: string; patientId: string } | null>(null);
   const [stockItem, setStockItem] = useState<StockItem | null>(null);
-  const allowed = mode === 'queue' ? can.viewPrescriptions : mode === 'stock' ? can.viewInventory : can.viewFormulary || can.manageFormulary;
+  // Write code without the matching read code: the by-ID form for the action that was opened (never dispensing).
+  const byId: PharmacyStep | null = step === 'cancel' && can.cancel && !can.viewPrescriptions ? 'cancel'
+    : step === 'receive' && can.receive && !can.viewInventory ? 'receive'
+      : step === 'adjust' && can.adjust && !can.viewInventory ? 'adjust'
+        : step === 'update' && can.updateDrug && !can.viewFormulary ? 'update'
+          : null;
+  const allowed = !byId && (mode === 'queue' ? can.viewPrescriptions : mode === 'stock' ? can.viewInventory : can.viewFormulary);
 
   return (
     <div className="portal-workspace patient-search-workspace patient-registration-workspace maternity-workspace clinical-workspace lab-workspace pharmacy-workspace page-enter">
@@ -1484,7 +1738,8 @@ export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permi
       </header>
 
       <section className="patient-registration-panel admin-panel" aria-label={text.titles[mode]}>
-        {!allowed && <Alert kind="error">{text.noAccess}</Alert>}
+        {byId && <WriteById text={text} language={language} step={byId} />}
+        {!byId && !allowed && <Alert kind="error">{text.noAccess}</Alert>}
         {mode === 'queue' && allowed && <p className="patient-search-privacy maternity-privacy">{text.privacy}</p>}
 
         {mode === 'queue' && allowed && !prescription && (
@@ -1502,18 +1757,20 @@ export function PharmacyPage({ language, backTo, mode, status = 'PENDING', permi
         )}
 
         {mode === 'stock' && allowed && !stockItem && (
-          <StockList text={text} language={language} canReadCategories={can.viewFormulary} onOpen={setStockItem} />
+          <StockList text={text} language={language} canReadCategories={can.categories} onOpen={setStockItem} />
         )}
         {mode === 'stock' && allowed && stockItem && (
           <>
             <nav className="maternity-crumbs">
               <button type="button" className="text-button" onClick={() => setStockItem(null)}>← {text.stockList}</button>
             </nav>
-            <StockRecord key={stockItem.drugId} text={text} language={language} item={stockItem} canMove={can.recordMovement} />
+            <StockRecord key={stockItem.drugId} text={text} language={language} item={stockItem} canReceive={can.receive} canAdjust={can.adjust} />
           </>
         )}
 
-        {mode === 'formulary' && allowed && <Formulary text={text} language={language} canManage={can.manageFormulary} />}
+        {mode === 'formulary' && allowed && (
+          <Formulary text={text} language={language} canReadCategories={can.categories} canCreate={can.createDrug} canUpdate={can.updateDrug} />
+        )}
       </section>
     </div>
   );
